@@ -89,6 +89,8 @@ export interface HudState {
 }
 
 const PARTS: Record<SectionId, string> = { head: 'HEAD', ct: 'CENTRE TORSO', lt: 'LEFT TORSO', rt: 'RIGHT TORSO', la: 'LEFT ARM', ra: 'RIGHT ARM', ll: 'LEFT LEG', rl: 'RIGHT LEG' };
+/** The two parts of a tower */
+const TOWER_PARTS: Partial<Record<SectionId, string>> = { head: 'GUNS', ct: 'BASE' };
 
 /** The goal of the moment first, then what else is to be done, at last what is settled. */
 const rank = (o: Objective) => (o.state !== 'active' ? 3 : o.step ? 0 : o.bonus ? 2 : 1);
@@ -120,6 +122,8 @@ export class Hud {
   private hits: { angle: number; age: number }[] = [];
   private hitMark = 9;
   private killMark = 9;
+  /** How the last enemy was beaten */
+  private beaten = '';
   /** Whether the last hit went through the armor. */
   private hard = false;
   /** Parts of the target that were hit a moment ago. */
@@ -190,11 +194,12 @@ export class Hud {
       else if (e.type === 'order') this.ordered = 0;
       else if (e.type === 'denied') this.say(e.text, AMBER);
       else if (e.type === 'notice') this.say(e.text, '#fff');
+      else if (e.type === 'toppled' && e.unit.team === 1) this.say('LEGS DESTROYED', '#fff');
       else if (e.type === 'marked') this.say(e.on ? t('{0} marked', t(e.unit.name)) : 'MARK REMOVED', '#fff');
       else if (e.type === 'staggered' && e.unit !== player) this.say('KNOCKED OFF BALANCE', '#fff');
       if ((e.type === 'fire' || e.type === 'swing') && e.unit === player && e.spec.level !== undefined) this.force = { level: e.spec.level, age: 0 };
       if (e.type === 'denied' || e.type === 'notice' || e.type === 'marked' || e.type === 'staggered') continue;
-      else if (e.type === 'section' && e.unit === player.target) this.say(t('{0} destroyed', t(SECTION_NAMES[e.section])), AMBER);
+      else if (e.type === 'section' && e.unit === player.target && e.unit.chassis.kind === 'mech') this.say(t('{0} destroyed', t(SECTION_NAMES[e.section])), AMBER);
       else if (e.type === 'impact' && e.owner === player && e.target) {
         if (this.hitMark > 0.1 || e.breach) this.hard = e.breach || e.target.sections[e.section!]!.armor <= 0;
         this.hitMark = 0;
@@ -206,7 +211,10 @@ export class Hud {
         const m = player.mech;
         this.hits.push({ angle: bearing(m, e.owner.mech) - m.heading - m.torsoYaw, age: 0 });
         if (this.hits.length > 5) this.hits.shift();
-      } else if (e.type === 'destroyed' && e.unit.team === 1) this.killMark = 0;
+      } else if ((e.type === 'destroyed' || e.type === 'disabled') && e.unit.team === 1) {
+        this.killMark = 0;
+        this.beaten = e.type !== 'disabled' ? 'TARGET DESTROYED' : e.cause === 'pilot' ? 'PILOT ELIMINATED' : e.cause === 'guns' ? 'TOWER DISARMED' : 'ENEMY SURRENDERED';
+      }
     }
   }
 
@@ -568,7 +576,7 @@ export class Hud {
       c.globalAlpha = base * alpha;
       c.drawImage(picture, x, y, w, h);
     };
-    const whole = u.chassis.kind !== 'mech';
+    const whole = !u.sections.head;
     for (const id of ['ct', 'lt', 'rt', 'head', 'll', 'rl', 'la', 'ra'] as const) {
       const s = u.sections[id];
       if (!s || !shape.parts[id]) continue;
@@ -1084,7 +1092,7 @@ export class Hud {
     const y = r.y + r.h - 7;
     const left = condition(target);
     this.text(`${Math.round(distance2d(b.player.mech, target.mech))} m`, box.x, y, 9.5, GREEN);
-    this.text(target.shutdown ? 'SHUT DOWN' : `${Math.round(left * 100)} %`, r.x + r.w - 5, y, 9.5, target.shutdown ? AMBER : this.health(left), 'right', true);
+    this.text(target.shutdown ? 'SHUT DOWN' : target.fallen !== null ? 'IMMOBILE' : `${Math.round(left * 100)} %`, r.x + r.w - 5, y, 9.5, target.shutdown || target.fallen !== null ? AMBER : this.health(left), 'right', true);
     if (b.player.mounts.some((m) => m.spec.shot === 'guided' && mountAlive(b.player, m))) {
       const locked = b.player.lock >= 1;
       this.bar(box.x + 46, y - 2, r.w - 96, 4, b.player.lock, locked ? RED : AMBER);
@@ -1129,7 +1137,7 @@ export class Hud {
     c.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
     if (!b.aimed || !b.aimedPart) return;
     const s = b.aimed.sections[b.aimedPart]!;
-    this.text(`${t(PARTS[b.aimedPart])} ${Math.round(((s.armor + s.core) / (s.maxArmor + s.maxCore)) * 100)} %`, x, y + 60, 10, AMBER, 'center', true);
+    this.text(`${t((b.aimed.chassis.kind === 'turret' && TOWER_PARTS[b.aimedPart]) || PARTS[b.aimedPart])} ${Math.round(((s.armor + s.core) / (s.maxArmor + s.maxCore)) * 100)} %`, x, y + 60, 10, AMBER, 'center', true);
   }
 
   /** The reticle changes with what lies under it: an enemy turns it red, with a name and a turning wheel. */
@@ -1210,7 +1218,7 @@ export class Hud {
       }
       c.globalAlpha = 1;
     }
-    if (this.killMark < 1.6) this.text('TARGET DESTROYED', x, y - 62, 14, AMBER, 'center', true);
+    if (this.killMark < 1.6) this.text(this.beaten, x, y - 62, 14, AMBER, 'center', true);
     else if (this.notice.age < 1.5) this.text(this.notice.text, x, y - 60, 11, this.notice.color, 'center', true);
     for (const e of this.hits) {
       c.strokeStyle = `rgba(255,70,40,${1 - e.age / 1.2})`;

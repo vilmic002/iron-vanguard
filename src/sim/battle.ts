@@ -9,7 +9,7 @@ import { Infantry, type Squad } from './infantry';
 import { CLOAK_START, DEVICES, SHIELD, type Loadout } from './loadout';
 import { NO_CONTROLS, stepAircraft, stepMech, type MechControls } from './mech';
 import {
-  alive, centre, cloakReach, cloaked, createMechUnit, createVehicle, hitSection, mountAlive, muzzle, rayUnit, sectionAlive,
+  alive, centre, cloakReach, cloaked, createMechUnit, createVehicle, hitSection, mountAlive, muzzle, rayUnit, sectionAlive, solid,
   type Mount, type Order, type Team, type Unit,
 } from './unit';
 import { LEVELS, levelFor, type Tactics } from './tactics';
@@ -39,6 +39,8 @@ export type BattleEvent =
   | { type: 'intercept'; at: Vec3; unit: Unit }
   | { type: 'section'; unit: Unit; section: SectionId }
   | { type: 'shutdown' | 'restart' | 'destroyed' | 'flush'; unit: Unit }
+  | { type: 'disabled'; unit: Unit; cause: 'pilot' | 'guns' | 'surrender' }
+  | { type: 'toppled'; unit: Unit }
   | { type: 'device' | 'deviceOver' | 'absorbed'; unit: Unit }
   | { type: 'collapse'; building: Building }
   | { type: 'radio'; text: string; from: 'command' | 'wing' }
@@ -119,6 +121,10 @@ const PACE = { mech: 0.62, tank: 0.8, turret: 1, air: 0.68 } as const;
 const LUNGE = { time: 0.32, speed: 34, reach: 14 } as const;
 /** A target stays in the same order for the button X for this long. */
 const CYCLE = 2.5;
+/** Seconds after which a fallen pilot gives up: without anybody to shoot at, and without anything to shoot with */
+const GIVE_UP = { alone: 20, unarmed: 3 } as const;
+/** Abandoned mechs that stay on the map; beyond that the oldest are cleared away. */
+const ABANDONED = 6;
 const COOLING: Record<string, number> = { desert: 0.85, arctic: 1.3, city: 1, moon: 0.8, mesa: 1, forest: 1.05 };
 
 export class Battle {
@@ -255,7 +261,7 @@ export class Battle {
   /** Small arms: they do next to nothing to armour. */
   graze(u: Unit, damage: number, by: Unit): void {
     if (u.chassis.kind === 'mech') damage *= 0.25;
-    this.damageUnit(u, u.chassis.kind === 'mech' ? (this.random() < 0.5 ? 'll' : 'rl') : 'ct', damage * by.power, by);
+    this.damageUnit(u, u.chassis.kind === 'mech' && u.fallen === null ? (this.random() < 0.5 ? 'll' : 'rl') : 'ct', damage * by.power, by);
   }
 
   /** Nearest place that is not taken by a building, a cliff or another unit. */
@@ -809,6 +815,7 @@ export class Battle {
     this.time += dt;
     if (this.phase === 'fighting') this.script.update(this, dt);
     for (const u of this.units) {
+      if (u.fallen !== null) u.fallen += dt;
       if (u.deadFor !== null) {
         u.deadFor += dt;
         // Wrecks fall to the ground.
@@ -836,6 +843,7 @@ export class Battle {
       this.stepDevice(u, dt);
       this.updateLock(u, dt);
       this.stepMounts(u, dt);
+      if (u.fallen !== null) this.giveUp(u, dt);
     }
     this.separate();
     this.unload();
@@ -844,7 +852,8 @@ export class Battle {
     this.stepStealth(dt);
     this.stepKit(dt);
     this.contacts.step(this, dt);
-    this.units = this.units.filter((u) => u.player || (u.deadFor ?? 0) < 45);
+    const newest = this.units.filter((u) => u.disabled && u.chassis.kind === 'mech').sort((a, b) => a.deadFor! - b.deadFor!).slice(0, ABANDONED);
+    this.units = this.units.filter((u) => u.player || (u.deadFor ?? 0) < 45 || (u.deadFor! < 900 && u.disabled && (u.chassis.kind === 'turret' || newest.includes(u))));
   }
 
   /** Carriers let their squad out when they meet somebody or have arrived. */
@@ -987,6 +996,7 @@ export class Battle {
 
   private move(u: Unit, controls: MechControls, dt: number): void {
     const m = u.mech;
+    if (u.fallen !== null) u.lunge = 0;
     const before = Math.floor(m.cycle * 2);
     const limping = u.chassis.kind === 'mech' && (!sectionAlive(u, 'll') || !sectionAlive(u, 'rl'));
     const helped = u.player && this.kit.working > 0 ? (u.chassis.id === 'rys' ? SPRINT : u.chassis.id === 'kolos' ? BULWARK.speed : 1) : 1;
@@ -1039,11 +1049,11 @@ export class Battle {
     this.aimed = null;
     this.aimedBuilding = hit?.building ?? null;
     for (const u of this.units) {
-      if (u.team === 0 || !alive(u)) continue;
+      if (u.team === 0 || !solid(u)) continue;
       const t = rayUnit(origin, dir, distance, u, AIM_PAD);
       if (t !== null) {
         distance = t;
-        this.aimed = u;
+        this.aimed = alive(u) ? u : null;
         this.aimedBuilding = null;
       }
     }
@@ -1056,7 +1066,7 @@ export class Battle {
       this.aimed = null;
     }
     this.hold(origin, dir);
-    this.aimedPart = this.precise && this.aimed?.chassis.kind === 'mech' ? hitSection(this.aimed, this.player.aim, this.random, true) : null;
+    this.aimedPart = this.precise && this.aimed?.sections.head ? hitSection(this.aimed, this.player.aim, this.random, true) : null;
     if (this.precise) return;
     const cone = ASSIST_CONE[this.assist] ?? 0;
     if (cone === 0) return;
@@ -1292,7 +1302,7 @@ export class Battle {
     let distance = hit?.distance ?? null;
     let unit: Unit | null = null;
     for (const u of this.units) {
-      if (u.team === owner.team || !alive(u)) continue;
+      if (u.team === owner.team || !solid(u)) continue;
       const t = rayUnit(from, dir, distance ?? length, u, HIT_PAD);
       if (t !== null) {
         distance = t;
@@ -1374,7 +1384,7 @@ export class Battle {
     if (this.phase !== 'fighting') return;
     // Buildings of the enemy and soldiers count as hits, houses in the way do not.
     const hostile = building?.team === 1 && !building.dead;
-    const counts = target !== null || hostile;
+    const counts = (target !== null && alive(target)) || hostile;
     if (owner.player && counts) this.record.damage[weapon] = (this.record.damage[weapon] ?? 0) + damage;
     const struck = this.infantry.hit(this, at, spec, owner) || counts;
     if (owner.player && struck) this.record.hits[weapon] = (this.record.hits[weapon] ?? 0) + 1;
@@ -1382,8 +1392,8 @@ export class Battle {
     if (spec.blast) this.blast(weapon, spec.blast, at, owner, target, damage, struck);
     if (!target) return;
     if (target.player) this.record.damageTaken += damage;
-    this.provoke(target, owner, spec);
-    if (spec.burn && !(target.device === 'shield' && target.active > 0)) {
+    if (alive(target)) this.provoke(target, owner, spec);
+    if (spec.burn && alive(target) && !(target.device === 'shield' && target.active > 0)) {
       target.heat += spec.burn;
       this.overheat(target);
     }
@@ -1460,6 +1470,12 @@ export class Battle {
     }
     const legless = u.chassis.kind === 'mech' && !sectionAlive(u, 'll') && !sectionAlive(u, 'rl');
     if (id !== 'ct' && id !== 'head' && !legless) return;
+    // Losing the head or the legs is not the end of the machine. For the player it is the end of the mission.
+    if (id !== 'ct' && !u.player && u.hologram === null) {
+      if (id !== 'head') this.topple(u, by);
+      else if (alive(u)) this.disable(u, by, u.chassis.kind === 'turret' ? 'guns' : 'pilot');
+      return;
+    }
     if (u.player) this.record.fatal = { part: legless ? 'Both legs' : SECTION_NAMES[id], by: by.name, weapon: weapon ? WEAPONS[weapon].name : 'Small arms' };
     this.destroy(u, by);
   }
@@ -1470,12 +1486,49 @@ export class Battle {
     this.events.push({ type: 'hologramOver', unit: u });
   }
 
+  /** Without legs it falls, and goes on shooting from the ground. */
+  private topple(u: Unit, by: Unit): void {
+    if (u.fallen !== null) return;
+    u.fallen = 0;
+    u.felledBy = by;
+    u.mech.speed = 0;
+    // Whatever it was going to do, it cannot get there any more.
+    if (u.ai) u.ai.plan = null;
+    u.mobility = { ...u.mobility, maxSpeed: 0, jetTime: 0 };
+    this.events.push({ type: 'toppled', unit: u });
+  }
+
+  /** A fallen enemy gives up when it is left behind or has nothing to shoot with, so that no mission waits for it. */
+  private giveUp(u: Unit, dt: number): void {
+    if (u.team !== 1 || !u.ai || !alive(u)) return;
+    const armed = u.mounts.some((m) => !m.spec.melee && mountAlive(u, m));
+    u.idle = armed && u.target && u.ai.canSee ? 0 : u.idle + dt;
+    if (u.idle > (armed ? GIVE_UP.alone : GIVE_UP.unarmed)) this.disable(u, u.felledBy ?? u, 'surrender');
+  }
+
+  /** The machine is out of the fight, but it stays there in one piece. */
+  private disable(u: Unit, by: Unit, cause: 'pilot' | 'guns' | 'surrender'): void {
+    u.disabled = true;
+    u.active = 0;
+    u.mech.thrusting = false;
+    this.events.push({ type: 'disabled', unit: u, cause });
+    this.lose(u, by);
+  }
+
   private destroy(u: Unit, by: Unit): void {
     if (u.hologram !== null) return this.vanish(u);
-    u.deadFor = 0;
-    u.mech.vy = 0;
     this.events.push({ type: 'destroyed', unit: u });
     if (u.team === 1) this.disturb(u.mech, 170, 0.5);
+    if (!u.disabled) return this.lose(u, by);
+    // An abandoned machine has been counted already.
+    u.disabled = false;
+    u.deadFor = 0;
+  }
+
+  /** It does not fight any more. */
+  private lose(u: Unit, by: Unit): void {
+    u.deadFor = 0;
+    u.mech.vy = 0;
     if (u.player) this.finish('lost');
     else if (u.team === 0) {
       if (u.chassis.kind !== 'mech') return;
@@ -1486,7 +1539,7 @@ export class Battle {
 
   /** Push overlapping units apart. */
   private separate(): void {
-    const list = this.units.filter((u) => alive(u) && u.hologram === null);
+    const list = this.units.filter((u) => solid(u) && u.hologram === null);
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
         const a = list[i]!;
@@ -1497,7 +1550,7 @@ export class Battle {
         if (overlap <= 0) continue;
         const nx = gap > 0.01 ? (a.mech.x - b.mech.x) / gap : 1;
         const nz = gap > 0.01 ? (a.mech.z - b.mech.z) / gap : 0;
-        const fixed = (u: Unit) => u.chassis.kind === 'turret';
+        const fixed = (u: Unit) => u.chassis.kind === 'turret' || u.disabled || u.fallen !== null;
         if (!fixed(a)) this.shift(a, nx * overlap * 0.5, nz * overlap * 0.5);
         if (!fixed(b)) this.shift(b, -nx * overlap * 0.5, -nz * overlap * 0.5);
       }

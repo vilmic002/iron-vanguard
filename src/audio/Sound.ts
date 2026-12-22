@@ -408,6 +408,17 @@ export class Sound {
           this.effect('tear', e.unit.player ? 0.9 : Math.max(0.2, 0.9 * p.gain), p);
           break;
         }
+        case 'toppled': {
+          const p = this.place(e.unit.mech, listener);
+          this.effect('land', Math.max(0.3, p.gain), p, 0.8, 1.6);
+          break;
+        }
+        case 'disabled': {
+          // The reactor runs down.
+          const p = this.place(e.unit.mech, listener);
+          this.tone('sawtooth', 240, 24, 1.6, 0.2 * Math.max(0.3, p.gain), p.pan);
+          break;
+        }
         case 'destroyed': {
           const p = this.place(e.unit.mech, listener);
           const gain = Math.max(0.4, p.gain);

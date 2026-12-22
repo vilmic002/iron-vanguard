@@ -80,7 +80,10 @@ export function silhouette(chassis: Chassis, root: Matrix4, pieces: readonly { m
   };
   const parts: Shape['parts'] = {};
   const torso = lists.get('torso') ?? [];
-  if (chassis.kind !== 'mech') parts.ct = paint(torso, null);
+  if (chassis.kind !== 'mech') {
+    parts.ct = paint(torso, null);
+    if (lists.has('head')) parts.head = paint(lists.get('head')!, null);
+  }
   else {
     // The same borders as those that decide which part a shot hits
     const { radius, height } = chassis;
