@@ -5,11 +5,13 @@ import type { Battle, MissionScript } from './battle';
 import { VEHICLES, type ChassisId, type VehicleId } from './chassis';
 import type { Unit } from './unit';
 import { defaultGroup, defaultLoadout, type Loadout } from './loadout';
+import { cityBlocks } from './city';
+import { standing } from './infantry';
 import { Terrain, type BiomeId, type Flat, type Road } from './terrain';
-import { createRandom, distance2d, type Vec2 } from './vec';
+import { distance2d, type Vec2 } from './vec';
 import type { WeaponId } from './weapons';
 
-export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range';
+export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber';
 
 export interface MissionDef {
   id: MissionId;
@@ -22,6 +24,8 @@ export interface MissionDef {
   pay: number;
   brief: string;
   goals: string[];
+  /** Where the first goals are, for the map in the briefing. */
+  route?: Vec2[];
   start: Vec2;
   heading: number;
   wingman: ChassisId | null;
@@ -47,211 +51,413 @@ function variant(chassis: ChassisId, weapons: Record<string, WeaponId | null> = 
 const near = (b: Battle, p: Vec2, r: number) => distance2d(b.player.mech, p) < r;
 const at = (kind: BuildingKind, x: number, z: number, o: Omit<BuildingSpec, 'kind' | 'x' | 'z'> = {}): BuildingSpec => ({ kind, x, z, ...o });
 
+// ---- Stages ---------------------------------------------------------------------------------
+
+/** A mission is a row of stages; there is always exactly one main goal. */
+interface Stage {
+  text: string;
+  /** Radio message at its beginning */
+  say?: string;
+  marker?: Vec2 | ((b: Battle) => Vec2 | null);
+  /** Seconds of rest before it begins */
+  delay?: number;
+  begin?(b: Battle): void;
+  update?(b: Battle, dt: number): void;
+  progress?(b: Battle): string;
+  done(b: Battle): boolean;
+  /** The chance is gone, and the mission goes on without it. */
+  missed?(b: Battle): boolean;
+  /** Runs once when it is over. */
+  after?(b: Battle): void;
+}
+
+function staged(list: Stage[], also: { start?(b: Battle): void; update?(b: Battle, dt: number, stage: number): void } = {}): MissionScript {
+  let index = 0;
+  let open = false;
+  let wait = 0;
+  const id = () => `s${index}`;
+  const begin = (b: Battle) => {
+    const s = list[index]!;
+    open = true;
+    s.begin?.(b);
+    b.addObjective({ id: id(), text: s.text, marker: typeof s.marker === 'function' ? s.marker(b) : (s.marker ?? null), step: index + 1, steps: list.length });
+    if (s.say) b.radio(s.say);
+  };
+  return {
+    start(b) {
+      begin(b);
+      also.start?.(b);
+    },
+    update(b, dt) {
+      also.update?.(b, dt, index);
+      if (b.phase !== 'fighting') return;
+      const s = list[index]!;
+      if (!open) {
+        wait -= dt;
+        if (wait <= 0) begin(b);
+        return;
+      }
+      s.update?.(b, dt);
+      const o = b.objective(id());
+      if (typeof s.marker === 'function') o.marker = s.marker(b);
+      if (s.progress) o.progress = s.progress(b);
+      const done = s.done(b);
+      if (!done && !s.missed?.(b)) return;
+      b.settle(id(), done ? 'done' : 'failed');
+      s.after?.(b);
+      index++;
+      open = false;
+      if (index === list.length) {
+        index--;
+        open = true;
+        b.finish('won');
+      } else wait = list[index]!.delay ?? 2;
+    },
+  };
+}
+
+/** Machines and squads with a tag that still fight; a squad with one or two people left has given up. */
+const left = (b: Battle, tag: string) => b.hostiles(tag).length + b.infantry.of(1, tag).filter((s) => standing(s) > 2).length;
+const count = (tag: string) => (b: Battle) => t('{0} left', left(b, tag));
+/** Whoever with this tag is nearest to the player */
+const nearest = (tag: string, otherwise: Vec2 | null = null) => (b: Battle): Vec2 | null => {
+  const list = [...b.hostiles(tag).map((u) => u.mech), ...b.infantry.of(1, tag).filter((s) => standing(s) > 2)];
+  const p = list.sort((x, y) => distance2d(x, b.player.mech) - distance2d(y, b.player.mech))[0];
+  return p ? { x: p.x, z: p.z } : otherwise;
+};
+/** A place to hold; once only stragglers are left, wherever the nearest of them is. */
+const around = (tag: string, place: Vec2) => (b: Battle): Vec2 => (left(b, tag) > 0 && left(b, tag) <= 2 ? nearest(tag, place)(b)! : place);
+/** Ordinary machines that go with the player's mech. */
+function escort(b: Battle, kinds: VehicleId[], at: Vec2): void {
+  kinds.forEach((kind, i) => {
+    b.addVehicle(0, kind, { x: at.x + (i - kinds.length / 2) * 16, z: at.z }, { tag: 'company' }).ai!.leader = b.player;
+  });
+}
+/** Send the squads of the company on. */
+function advance(b: Battle, way: Vec2[]): void {
+  b.infantry.of(0, 'company').forEach((s, i) => {
+    s.route = way.map((p) => ({ x: p.x + ((i % 3) - 1) * 9, z: p.z + (i >> 1) * 8 }));
+  });
+}
+const drive = (u: Unit, way: Vec2[], pace: number) => Object.assign(u.ai!, { patrol: way, leg: 0, pace });
+
 // ---- Desert: raid ---------------------------------------------------------------------------
 
 const BASE = { x: 90, z: -400 };
 const PICKUP = { x: -330, z: -120 };
+const GATE = { x: -60, z: 330 };
+const CROSS = { x: -20, z: 60 };
+const EAST = { x: 640, z: -60 };
 
 function canyon(): MissionScript {
   let reinforced = false;
-  return {
-    start(b) {
-      b.addObjective({ id: 'raid', text: 'Destroy the fuel tanks and generators', marker: BASE });
-      b.addObjective({ id: 'comms', text: 'Destroy the comms tower', marker: { x: 150, z: -455 }, bonus: true });
-      b.addVehicle(1, 'turret', { x: 40, z: -318 });
-      b.addVehicle(1, 'flak', { x: 170, z: -330 });
-      b.addVehicle(1, 'scout', { x: -20, z: 40 }, { sight: 330 });
-      b.addVehicle(1, 'truck', { x: 140, z: -400 });
-      b.addVehicle(1, 'tank', { x: 60, z: -350 });
-      b.addVehicle(1, 'tank', { x: 130, z: -360 });
-      b.addVehicle(1, 'heli', { x: 40, z: -200 }, { sight: 300 });
-      b.addMech(1, variant('rys'), { x: 20, z: -60 }, { skill: 0.3 });
-      b.addMech(1, variant('sakal', { la1: 'laserM' }), { x: 100, z: -380 }, { skill: 0.35 });
-      b.radio('The base is to the north. That fuel has to burn.');
+  const raid = (b: Battle) => b.arena.buildings.filter((x) => x.tag === 'raid');
+  const arrived = (b: Battle) => b.hostiles('convoy').some((u) => distance2d(u.mech, BASE) < 70);
+  return staged([
+    {
+      text: 'Break through the checkpoint', say: 'A checkpoint blocks the gorge. Clear the way for the tanks.', marker: around('gate', GATE), progress: count('gate'),
+      begin(b) {
+        b.addVehicle(1, 'turret', { x: -92, z: 300 }, { tag: 'gate' });
+        b.addVehicle(1, 'tank', { x: -40, z: 305 }, { tag: 'gate' });
+        b.addVehicle(1, 'scout', { x: -60, z: 350 }, { tag: 'gate', sight: 330 });
+        b.addSquad(1, { x: -78, z: 345 }, { tag: 'gate' });
+        b.addSquad(1, { x: -36, z: 335 }, { tag: 'gate' });
+      },
+      done: (b) => left(b, 'gate') === 0,
     },
-    update(b) {
-      const raid = b.arena.buildings.filter((x) => x.tag === 'raid');
-      const left = raid.filter((x) => !x.dead).length;
-      b.objective('raid').progress = `${raid.length - left}/${raid.length}`;
-      if (b.arena.buildings.some((x) => x.tag === 'comms' && x.dead)) b.settle('comms', 'done');
-      if (!reinforced && left <= 2) {
+    {
+      text: 'Stop the supply convoy', say: 'A convoy is coming from the east. Stop it before it reaches the base.', marker: nearest('convoy', CROSS), progress: count('convoy'),
+      begin(b) {
+        (['scout', 'apc', 'truck', 'apc', 'tank'] as const).forEach((kind, i) => {
+          const u = b.addVehicle(1, kind, { x: EAST.x + i * 15, z: EAST.z - i * 9 }, { tag: 'convoy', sight: 210 });
+          drive(u, [CROSS, BASE], kind === 'scout' ? 0.45 : kind === 'tank' ? 0.8 : kind === 'apc' ? 0.6 : 0.9);
+        });
+      },
+      done: (b) => left(b, 'convoy') === 0, missed: arrived,
+    },
+    {
+      text: 'Destroy the fuel tanks and generators', say: 'The base is to the north. That fuel has to burn.', marker: BASE,
+      progress: (b) => `${raid(b).filter((x) => x.dead).length}/${raid(b).length}`,
+      update(b) {
+        if (reinforced || raid(b).filter((x) => !x.dead).length > 2) return;
         reinforced = true;
         b.addVehicle(1, 'heli', { x: 380, z: -340 }, { sight: 2000 });
         const jammed = b.objective('comms').state === 'done';
         b.radio(jammed ? 'Without the tower they only reached one. Coming in from the east.' : 'Heads up, reinforcements from the east!');
         b.addMech(1, variant('sakal', { lt1: null, ra1: 'cannonL' }), { x: 420, z: -300 }, { skill: 0.45, sight: 2000 });
-        if (!jammed) b.addMech(1, variant('rys'), { x: 440, z: -260 }, { skill: 0.4, sight: 2000 });
-      }
-      if (left === 0 && b.objective('raid').state === 'active') {
-        b.settle('raid', 'done');
+        if (!jammed) b.addMech(1, variant('sakal', { ra1: 'saw', la1: 'laserM' }), { x: 440, z: -260 }, { skill: 0.4, sight: 2000 });
+      },
+      done: (b) => raid(b).every((x) => x.dead),
+      after(b) {
         if (b.objective('comms').state === 'active') b.objective('comms').marker = null;
-        b.addObjective({ id: 'leave', text: 'Get to the extraction point', marker: PICKUP });
-        b.radio('Good work. The dropship is waiting in the west.');
-      }
-      if (b.objectives.some((o) => o.id === 'leave') && near(b, PICKUP, 40)) {
-        b.settle('leave', 'done');
-        b.finish('won');
-      }
+      },
     },
-  };
+    { text: 'Get to the extraction point', say: 'Good work. The dropship is waiting in the west.', marker: PICKUP, done: (b) => near(b, PICKUP, 40) },
+  ], {
+    start(b) {
+      b.addObjective({ id: 'comms', text: 'Destroy the comms tower', marker: { x: 150, z: -455 }, bonus: true });
+      escort(b, ['tank', 'tank', 'apc'], { x: -60, z: 655 });
+      b.addVehicle(1, 'turret', { x: 40, z: -318 });
+      b.addVehicle(1, 'flak', { x: 170, z: -330 });
+      b.addVehicle(1, 'tank', { x: 60, z: -350 });
+      b.addVehicle(1, 'tank', { x: 130, z: -360 });
+      b.addVehicle(1, 'heli', { x: 40, z: -200 }, { sight: 300 });
+      for (const [x, z] of [[60, -335], [120, -345], [30, -410], [140, -420]] as const) b.addSquad(1, { x, z });
+      b.addMech(1, variant('sakal', { la1: 'laserM' }, 1.15), { x: 100, z: -380 }, { skill: 0.35 });
+    },
+    update(b) {
+      if (b.arena.buildings.some((x) => x.tag === 'comms' && x.dead)) b.settle('comms', 'done');
+    },
+  });
 }
 
 // ---- Arctic: defence ------------------------------------------------------------------------
 
-const WAVES: { delay: number; text: string; spawn(b: Battle): void }[] = [
-  {
-    delay: 14, text: 'Tanks from the north, two units.',
-    spawn(b) {
-      siege(b, b.addVehicle(1, 'tank', { x: -40, z: -420 }));
-      siege(b, b.addVehicle(1, 'tank', { x: 40, z: -430 }));
-      b.addMech(1, variant('rys'), { x: 0, z: -460 }, { skill: 0.45, sight: 2000 });
-      b.addVehicle(1, 'scout', { x: 20, z: -470 }, { sight: 2000 });
-    },
-  },
-  {
-    delay: 12, text: 'Second wave coming from the northeast.',
-    spawn(b) {
-      siege(b, b.addMech(1, variant('sakal', { ra1: 'cannonL', rt1: null }), { x: 330, z: -330 }, { skill: 0.5 }));
-      b.addMech(1, variant('sakal'), { x: 345, z: -350 }, { skill: 0.35, sight: 2000 });
-      b.addMech(1, variant('rys', { rt1: null, ct1: 'gun' }), { x: 360, z: -290 }, { skill: 0.4, sight: 2000 });
-      b.addVehicle(1, 'heli', { x: 300, z: -350 }, { sight: 2000 });
-      b.addVehicle(1, 'heli', { x: 320, z: -370 }, { sight: 2000 });
-    },
-  },
-  {
-    delay: 14, text: 'Final wave! A heavy mech is leading it.',
-    spawn(b) {
-      siege(b, b.addMech(1, variant('kondor'), { x: -340, z: -300 }, { skill: 0.55 }));
-      b.addMech(1, variant('sakal', { lt1: 'rockets6' }), { x: -300, z: -340 }, { skill: 0.5, sight: 2000 });
-      b.addMech(1, variant('rys'), { x: -320, z: -320 }, { skill: 0.5, sight: 2000 });
-      siege(b, b.addVehicle(1, 'truck', { x: -260, z: -360 }));
-    },
-  },
-];
+const NORTH = { x: 0, z: -600 };
+const PASS = { x: 470, z: -420 };
+const WEST = { x: -560, z: -250 };
 
 /** Send a unit against the nearest building of the defended base. */
-function siege(b: Battle, u: ReturnType<Battle['addMech']>): void {
-  u.tag = 'siege';
+function siege(b: Battle, u: Unit, tag = u.tag): void {
+  u.tag = tag;
   u.ai!.sight = 230;
   retarget(b, u);
 }
-function retarget(b: Battle, u: ReturnType<Battle['addMech']>): void {
+function retarget(b: Battle, u: Unit): void {
   const goals = b.arena.buildings.filter((x) => x.tag === 'defend' && !x.dead);
   u.ai!.siege = goals.sort((p, q) => distance2d(p, u.mech) - distance2d(q, u.mech))[0] ?? null;
 }
 
 function icefield(): MissionScript {
-  let wave = 0;
-  let timer = WAVES[0]!.delay;
-  return {
-    start(b) {
-      b.addObjective({ id: 'defend', text: 'Protect the reactor', marker: { x: 0, z: 0 } });
-      b.addObjective({ id: 'intact', text: 'Save all generators', bonus: true });
-      b.addObjective({ id: 'waves', text: 'Repel the attack waves' });
-      b.addVehicle(0, 'turret', { x: -60, z: -75 });
-      b.addVehicle(0, 'flak', { x: 65, z: -70 });
-      b.radio('Seismic sensors show movement. Take up defence.');
+  const column = (b: Battle, from: Vec2, kinds: VehicleId[]) => kinds.forEach((kind, i) => {
+    const u = b.addVehicle(1, kind, { x: from.x + (i % 3) * 16 - 16, z: from.z - Math.floor(i / 3) * 18 }, { tag: 'wave', sight: 2000 });
+    if (kind === 'tank' || kind === 'truck') siege(b, u);
+    else if (kind === 'apc') u.ai!.post = { x: from.x * 0.2, z: from.z * 0.2 };
+  });
+  const troops = (b: Battle, from: Vec2, n: number) => {
+    for (let i = 0; i < n; i++) b.addSquad(1, { x: from.x + (i - n / 2) * 22, z: from.z + 40 }, { tag: 'wave', route: [{ x: from.x * 0.25 + (i - n / 2) * 20, z: from.z * 0.25 }] });
+  };
+  const beaten = (b: Battle) => left(b, 'wave') === 0;
+  return staged([
+    {
+      text: 'Stop the armoured column from the north', say: 'Armoured column from the north. Tanks and troop carriers.', marker: nearest('wave', NORTH), progress: count('wave'), done: beaten,
+      begin(b) {
+        column(b, NORTH, ['tank', 'tank', 'scout', 'tank', 'apc', 'apc']);
+      },
     },
-    update(b, dt) {
+    {
+      text: 'Throw back the attack from the northeast', say: 'Second wave coming from the northeast.', marker: nearest('wave', PASS), progress: count('wave'), done: beaten, delay: 11,
+      begin(b) {
+        siege(b, b.addMech(1, variant('sakal', { ra1: 'cannonL', rt1: null }, 1.15), PASS, { skill: 0.5 }), 'wave');
+        b.addMech(1, variant('sakal'), { x: PASS.x + 25, z: PASS.z - 20 }, { skill: 0.35, sight: 2000, tag: 'wave' });
+        column(b, PASS, ['heli', 'heli', 'apc']);
+        troops(b, PASS, 3);
+      },
+    },
+    {
+      text: 'Stop the landing in the west', say: 'They are landing infantry in the west. Do not let them into the station.', marker: nearest('wave', WEST), progress: count('wave'), done: beaten, delay: 11,
+      begin(b) {
+        column(b, WEST, ['tank', 'apc', 'apc', 'tank', 'apc', 'scout']);
+        troops(b, WEST, 4);
+      },
+    },
+    {
+      text: 'Destroy the heavy mech and its escort', say: 'Final wave! A heavy mech is leading it.', marker: nearest('wave', NORTH), progress: count('wave'), done: beaten, delay: 13,
+      begin(b) {
+        siege(b, b.addMech(1, variant('kondor', {}, 1.1), { x: -340, z: -300 }, { skill: 0.55 }), 'wave');
+        b.addMech(1, variant('sakal', { lt1: 'rockets6' }), { x: -300, z: -340 }, { skill: 0.5, sight: 2000, tag: 'wave' });
+        column(b, { x: -330, z: -360 }, ['tank', 'truck', 'tank']);
+        troops(b, NORTH, 2);
+      },
+      after(b) {
+        for (const id of ['defend', 'intact']) b.settle(id, 'done');
+      },
+    },
+  ], {
+    start(b) {
+      b.addObjective({ id: 'defend', text: 'Protect the reactor' });
+      b.addObjective({ id: 'intact', text: 'Save all generators', bonus: true });
+      b.addVehicle(0, 'turret', { x: -60, z: -75 });
+      b.addVehicle(0, 'turret', { x: -95, z: 0 });
+      b.addVehicle(0, 'flak', { x: 65, z: -70 });
+      for (const [x, z] of [[-30, -100], [40, -95]] as const) b.addVehicle(0, 'tank', { x, z }).ai!.post = { x, z };
+      for (const [x, z] of [[-15, -115], [80, -85], [-105, -30], [-110, 40]] as const) b.addSquad(0, { x, z });
+    },
+    update(b) {
       const defended = b.arena.buildings.filter((x) => x.tag === 'defend');
       const reactor = defended.find((x) => x.kind === 'reactor')!;
       b.objective('defend').progress = `${Math.ceil((reactor.hp / reactor.maxHp) * 100)} %`;
       if (defended.some((x) => x.kind === 'generator' && x.dead)) b.settle('intact', 'failed');
-      if (reactor.dead) {
-        b.settle('defend', 'failed');
-        b.radio('The reactor is gone. Mission failed.');
-        b.finish('lost');
-        return;
-      }
-      for (const u of b.hostiles('siege')) if (!u.ai!.siege || u.ai!.siege.dead) retarget(b, u);
-      b.objective('waves').progress = `${wave}/${WAVES.length}`;
-      if (b.hostiles().length > 0) return;
-      if (wave === WAVES.length) {
-        for (const id of ['defend', 'waves', 'intact']) b.settle(id, 'done');
-        b.finish('won');
-        return;
-      }
-      timer -= dt;
-      if (timer > 0) return;
-      const w = WAVES[wave++]!;
-      b.radio(w.text);
-      w.spawn(b);
-      timer = WAVES[wave]?.delay ?? 0;
+      for (const u of b.hostiles()) if (u.ai!.siege?.dead) retarget(b, u);
+      if (!reactor.dead) return;
+      b.settle('defend', 'failed');
+      b.radio('The reactor is gone. Mission failed.');
+      b.finish('lost');
     },
-  };
+  });
 }
 
 // ---- City at night: assassination -----------------------------------------------------------
 
-const PLAZA = { x: 0, z: -330 };
-const DOCKS = { x: 330, z: 60 };
+const PLAZA = { x: -80, z: -330 };
+const DOCKS = { x: 655, z: 40 };
+const BLOCKADE = { x: -14, z: 396 };
+const TOWERS = [{ x: 450, z: -45 }, { x: -380, z: -300 }] as const;
+/** From the southern gate over the bridge into the old town */
+const MAIN = [{ x: 55, z: 640 }, { x: -12, z: 410 }, { x: 25, z: 230 }, { x: 30, z: 90 }, { x: -20, z: -60 }, { x: -62, z: -190 }];
 
 function harbor(): MissionScript {
   let warned = false;
-  return {
-    start(b) {
-      b.addObjective({ id: 'kill', text: 'Destroy the garrison commander', marker: PLAZA });
-      b.addObjective({ id: 'escort', text: 'Destroy the whole garrison', bonus: true });
-      const boss = b.addMech(1, variant('kolos', { la2: null, ra2: null }, 0.75), PLAZA, { skill: 0.35, tag: 'boss', name: 'Commander Colossus', sight: 300 });
-      boss.ai!.post = PLAZA;
-      b.addMech(1, variant('sakal'), { x: 60, z: -290 }, { skill: 0.3, sight: 280 });
-      b.addMech(1, variant('rys'), { x: -130, z: 30 }, { skill: 0.35, sight: 300 });
-      b.addVehicle(1, 'tank', { x: 0, z: -60 }, { sight: 300 });
-      b.addVehicle(1, 'tank', { x: 130, z: -130 }, { sight: 260 });
-      b.addVehicle(1, 'flak', { x: -33, z: -262 });
-      b.addVehicle(1, 'scout', { x: -66, z: 130 }, { sight: 300 });
-      b.radio('The commander is in the square to the north. Use the buildings for cover.');
+  return staged([
+    {
+      text: 'Clear the roadblock', say: 'Infantry and tanks hold the main street. One rocket is enough for a whole squad.', marker: around('block', BLOCKADE), progress: count('block'),
+      begin(b) {
+        b.addVehicle(1, 'tank', { x: -20, z: 385 }, { tag: 'block', sight: 330 });
+        b.addVehicle(1, 'scout', { x: 0, z: 430 }, { tag: 'block', sight: 330 });
+        for (const [x, z] of [[-8, 415], [-24, 392], [2, 440], [-6, 372]] as const) b.addSquad(1, { x, z }, { tag: 'block' });
+      },
+      done: (b) => left(b, 'block') === 0,
     },
-    update(b) {
-      const boss = b.hostiles('boss')[0];
-      if (boss) {
-        // The marker follows the commander once he has been found.
-        if (!warned && distance2d(boss.mech, b.player.mech) < 260) {
-          warned = true;
-          b.radio('That\'s him. Get around him, he turns slowly.');
-        }
-        if (warned) b.objective('kill').marker = { x: boss.mech.x, z: boss.mech.z };
-      } else if (b.objective('kill').state === 'active') {
-        b.settle('kill', 'done');
-        b.addObjective({ id: 'leave', text: 'Withdraw to the harbour', marker: DOCKS });
-        b.radio('Commander down! Withdraw to the harbour.');
-      }
-      if (b.hostiles().length === 0) b.settle('escort', 'done');
-      if (b.objectives.some((o) => o.id === 'leave') && near(b, DOCKS, 40)) {
-        b.settle('leave', 'done');
+    {
+      text: 'Destroy both AA towers', say: 'Two anti-aircraft towers keep our gunships away. Take them out.', marker: nearest('tower'), progress: (b) => `${2 - b.hostiles('tower').length}/2`,
+      done: (b) => b.hostiles('tower').length === 0,
+      after(b) {
+        b.radio('The sky is clear. Two gunships are joining you.');
+        for (const x of [-20, 20]) b.addVehicle(0, 'heli', { x: b.player.mech.x + x, z: Math.min(800, b.player.mech.z + 200) }).ai!.leader = b.player;
+      },
+    },
+    {
+      text: 'Destroy the garrison commander', say: 'The commander is in the square on the hill. Use the buildings for cover.', marker: (b) => (warned ? nearest('boss')(b) : PLAZA), delay: 5,
+      update(b) {
+        const boss = b.hostiles('boss')[0];
+        if (warned || !boss || distance2d(boss.mech, b.player.mech) > 260) return;
+        warned = true;
+        b.radio('That\'s him. Get around him, he turns slowly.');
+      },
+      done: (b) => b.hostiles('boss').length === 0,
+    },
+    {
+      text: 'Withdraw to the harbour', say: 'Commander down! Withdraw to the harbour.', marker: DOCKS, done: (b) => near(b, DOCKS, 40),
+      begin(b) {
+        b.addSquad(1, { x: 330, z: -150 });
+        b.addSquad(1, { x: 598, z: 20 });
+        b.addVehicle(1, 'apc', { x: 540, z: -10 }, { sight: 500 });
+        b.addVehicle(1, 'tank', { x: 600, z: -40 }, { sight: 400 });
+      },
+      after(b) {
         b.settle('escort', b.hostiles().length === 0 ? 'done' : 'failed');
-        b.finish('won');
-      }
+      },
     },
-  };
+  ], {
+    start(b) {
+      b.addObjective({ id: 'escort', text: 'Destroy all machines of the garrison', bonus: true });
+      const boss = b.addMech(1, variant('kolos', { la2: null, ra2: null }, 0.85), PLAZA, { skill: 0.35, tag: 'boss', name: 'Commander Colossus', sight: 300 });
+      boss.ai!.post = PLAZA;
+      b.addMech(1, variant('sakal'), { x: -20, z: -300 }, { skill: 0.3, sight: 280 });
+      for (const p of TOWERS) {
+        b.addVehicle(1, 'flak', p, { tag: 'tower' });
+        for (const k of [-1, 1]) b.addSquad(1, { x: p.x + 14 * k, z: p.z + 12 });
+      }
+      const patrol = (kind: VehicleId, way: Vec2[], sight = 270) => drive(b.addVehicle(1, kind, way[0]!, { sight }), way, kind === 'scout' ? 0.45 : 0.5);
+      patrol('scout', [{ x: 330, z: -150 }, { x: 598, z: 20 }]);
+      patrol('tank', [{ x: 30, z: 90 }, { x: 25, z: 230 }]);
+      patrol('apc', [{ x: 282, z: 60 }, { x: 286, z: 215 }]);
+      patrol('tank', [{ x: 200, z: -200 }, { x: 440, z: -50 }]);
+      patrol('apc', [{ x: -380, z: -280 }, { x: -520, z: -270 }]);
+      patrol('tank', [{ x: -62, z: -190 }, { x: -20, z: -60 }], 300);
+      b.addVehicle(1, 'heli', { x: 300, z: 300 }, { sight: 300 });
+      for (const [x, z] of [[27, 250], [30, 100], [-20, -60], [-60, -185], [200, -205], [420, -70], [-300, -125], [-100, -300], [-55, -345], [-110, -350], [310, 160], [-330, -400]] as const) b.addSquad(1, { x, z });
+      escort(b, ['tank', 'tank', 'apc'], { x: 66, z: 800 });
+      MAIN.slice(0, 3).forEach((_, i) => b.addSquad(0, { x: 52 + i * 9, z: 705 + i * 6 }, { tag: 'company', route: MAIN.map((p) => ({ x: p.x + i * 8 - 8, z: p.z + i * 7 })) }));
+    },
+  });
 }
 
-function cityBlocks(): BuildingSpec[] {
-  const random = createRandom(4711);
-  const sizes = createRandom(77);
-  const list: BuildingSpec[] = [
-    at('crane', 372, 25, { tall: 1.1 }), at('crane', 372, 95, { tall: 0.9, turned: true }), at('bunker', 372, 60, { turned: true }),
-    at('stack', -392, -70, { tall: 1.3 }), at('stack', -392, -100), at('stack', -392, -130, { tall: 1.5 }),
-  ];
-  const kinds: BuildingKind[] = ['towerA', 'towerB', 'blockA', 'blockB', 'blockA', 'blockB', 'factory'];
-  for (let j = -6; j <= 5; j++) {
-    for (let i = -5; i <= 5; i++) {
-      const x = i * 66;
-      const z = j * 66 - 33;
-      if (Math.hypot(x - PLAZA.x, z - PLAZA.z) < 60 || Math.hypot(x - DOCKS.x, z - DOCKS.z) < 60 || Math.hypot(x, z - 330) < 50) continue;
-      if (random() < 0.13) {
-        list.push(at('crates', x - 8, z, { turned: random() < 0.5 }), at('crates', x + 10, z + 8, { turned: random() < 0.5 }));
-        if (sizes() < 0.4) list.push(at('crane', x + 2, z - 18, { tall: 0.8 + sizes() * 0.5 }));
-        continue;
+// ---- Forest: assault with the whole company -------------------------------------------------
+
+const VILLAGE = { x: -60, z: 330 };
+const FORK = { x: 60, z: -60 };
+const GUNS_WEST = { x: -420, z: -180 };
+const GUNS_EAST = { x: 430, z: -140 };
+const HQ = { x: 40, z: -620 };
+
+function timber(): MissionScript {
+  let shells = 9;
+  let second = false;
+  const hq = (b: Battle) => b.arena.buildings.filter((x) => x.tag === 'hq');
+  return staged([
+    {
+      text: 'Take the village', say: 'The whole company is moving out. You are the spearhead. Take the village.', marker: around('village', VILLAGE), progress: count('village'),
+      begin(b) {
+        b.addVehicle(1, 'tank', { x: -45, z: 300 }, { tag: 'village' });
+        b.addVehicle(1, 'tank', { x: -95, z: 285 }, { tag: 'village' });
+        b.addVehicle(1, 'apc', { x: -30, z: 260 }, { tag: 'village', sight: 260 });
+        for (const [x, z] of [[-60, 375], [-100, 345], [-15, 340], [-60, 300]] as const) b.addSquad(1, { x, z }, { tag: 'village' });
+      },
+      done: (b) => left(b, 'village') === 0,
+      after: (b) => advance(b, [VILLAGE, FORK]),
+    },
+    {
+      text: 'Silence both gun batteries', say: 'Artillery in the woods has our range. Find both batteries and keep moving.', marker: nearest('guns'), progress: count('guns'),
+      update(b, dt) {
+        shells -= dt;
+        const guns = b.hostiles('guns').filter((u) => u.chassis.id === 'truck');
+        if (shells > 0 || !guns.length) return;
+        // Shells fall around the place where the player will be, so that whoever keeps moving is safe.
+        shells = 9 + b.random() * 5;
+        const { x, z } = b.player.mech;
+        for (let i = 0; i < 5; i++) b.bombard({ x: x + (b.random() - 0.5) * 60, z: z + (b.random() - 0.5) * 60 }, guns[0]!, 90 + i * 45);
+      },
+      done: (b) => b.hostiles('guns').length === 0,
+    },
+    {
+      text: 'Hold the crossroads', say: 'Good. Now they will want the crossroads back. Hold it.', marker: around('counter', FORK), delay: 4, progress: count('counter'),
+      begin(b) {
+        for (const [i, kind] of (['tank', 'scout', 'tank', 'apc', 'apc'] as const).entries()) {
+          const u = b.addVehicle(1, kind, { x: 40 + (i % 2) * 16, z: -400 - i * 16 }, { tag: 'counter', sight: 500 });
+          u.ai!.post = { x: FORK.x + i * 9 - 18, z: FORK.z - 25 };
+        }
+        for (const x of [20, 60]) b.addSquad(1, { x, z: -330 }, { tag: 'counter', route: [{ x: FORK.x + (x - 40) / 2, z: FORK.z - 20 }] });
+      },
+      update(b) {
+        if (second || left(b, 'counter') > 2) return;
+        second = true;
+        b.radio('A second group is coming, two mechs with it.');
+        b.addMech(1, variant('sakal', { la1: 'laserM' }, 1.1), { x: 45, z: -420 }, { skill: 0.45, sight: 2000, tag: 'counter' });
+        b.addMech(1, variant('rys', { rt1: null, ct1: 'gun' }), { x: 380, z: -170 }, { skill: 0.45, sight: 2000, tag: 'counter' });
+        b.addVehicle(1, 'heli', { x: 60, z: -480 }, { sight: 2000, tag: 'counter' });
+      },
+      done: (b) => second && left(b, 'counter') === 0,
+      after: (b) => advance(b, [FORK, { x: 45, z: -400 }, { x: 40, z: -560 }]),
+    },
+    {
+      text: 'Destroy the headquarters', say: 'The headquarters is up the road. A Colossus guards it. Finish this.', marker: HQ, delay: 5,
+      progress: (b) => `${hq(b).filter((x) => x.dead).length}/${hq(b).length}`,
+      done: (b) => hq(b).every((x) => x.dead),
+    },
+  ], {
+    start(b) {
+      b.addObjective({ id: 'guard', text: 'Destroy the Colossus', bonus: true });
+      escort(b, ['tank', 'apc', 'tank'], { x: -120, z: 830 });
+      for (const [x, z] of [[-140, 745], [-100, 745], [-120, 765]] as const) b.addSquad(0, { x, z }, { tag: 'company', route: [{ x: -90, z: 560 }, { x: VILLAGE.x, z: VILLAGE.z + 70 }] });
+      for (const p of [GUNS_WEST, GUNS_EAST]) {
+        for (const dx of [-14, 14]) b.addVehicle(1, 'truck', { x: p.x + dx, z: p.z - 8 }, { tag: 'guns', sight: 330 });
+        b.addVehicle(1, 'turret', { x: p.x, z: p.z + 24 });
+        for (const dx of [-18, 18]) b.addSquad(1, { x: p.x + dx, z: p.z + 12 });
       }
-      // Tall buildings stand in the middle of the city.
-      const tall = Math.hypot(x, z + 60) < 190;
-      const kind = kinds[Math.floor(random() * (tall ? 4 : 5)) + (tall ? 0 : 2)]!;
-      const size = { wide: 0.82 + sizes() * 0.24, tall: kind === 'factory' ? 0.9 + sizes() * 0.5 : 0.6 + sizes() ** 1.4 * 1.05 };
-      list.push(at(kind, x + (random() - 0.5) * 5, z + (random() - 0.5) * 5, { turned: random() < 0.5, ...size }));
-    }
-  }
-  return list;
+      b.addVehicle(1, 'scout', { x: 40, z: 60 }, { sight: 300 });
+      b.addSquad(1, FORK);
+      const boss = b.addMech(1, variant('kolos', { la2: null }, 0.9), { x: HQ.x, z: HQ.z + 40 }, { skill: 0.4, tag: 'boss', sight: 330 });
+      boss.ai!.post = { x: HQ.x, z: HQ.z + 40 };
+      b.addVehicle(1, 'turret', { x: HQ.x - 45, z: HQ.z + 65 });
+      b.addVehicle(1, 'flak', { x: HQ.x + 50, z: HQ.z + 55 });
+      b.addVehicle(1, 'tank', { x: HQ.x + 25, z: HQ.z + 70 });
+      for (const [x, z] of [[-30, 60], [30, 75], [0, 20], [55, 10]] as const) b.addSquad(1, { x: HQ.x + x, z: HQ.z + z });
+    },
+    update(b) {
+      if (b.hostiles('boss').length === 0) b.settle('guard', 'done');
+    },
+  });
 }
 
 // ---- Moon: endless arena --------------------------------------------------------------------
@@ -391,7 +597,7 @@ function valley(): MissionScript {
   return {
     start(b) {
       b.guarded = true;
-      b.addObjective({ id: 'kill', text: 'Destroy the command vehicle', marker: CAMP });
+      b.addObjective({ id: 'kill', text: 'Destroy the command vehicle', marker: CAMP, step: 1, steps: 2 });
       b.addObjective({ id: 'data', text: 'Copy the data at the bunker', marker: DATA, bonus: true });
       b.addObjective({ id: 'power', text: 'Cut the power for the radars', marker: POWER, bonus: true });
       b.addObjective({ id: 'ghost', text: 'Do not raise the alarm', bonus: true });
@@ -414,6 +620,7 @@ function valley(): MissionScript {
       b.addVehicle(1, 'turret', { x: 118, z: -625 }, { sight: 440 });
       // Not at the bunker itself: whoever sneaks in there must have a chance.
       guard(b, 'tank', [{ x: 75, z: -590 }], 340);
+      for (const [x, z] of [[40, -575], [-40, -690], [95, -650]] as const) b.addSquad(1, { x, z });
       b.radio('Nobody knows you are here. Keep to the valleys and stay out of their sight.');
     },
     update(b, dt) {
@@ -423,7 +630,7 @@ function valley(): MissionScript {
         if (distance2d(officer.mech, b.player.mech) < 700) kill.marker = { x: officer.mech.x, z: officer.mech.z };
       } else if (kill.state === 'active') {
         b.settle('kill', 'done');
-        b.addObjective({ id: 'leave', text: 'Get to the extraction point', marker: HOME });
+        b.addObjective({ id: 'leave', text: 'Get to the extraction point', marker: HOME, step: 2, steps: 2 });
         b.radio('Command vehicle destroyed. Now get out of there.');
       }
       const power = b.arena.buildings.find((x) => x.tag === 'power')!;
@@ -571,11 +778,11 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   },
   canyon: {
     id: 'canyon', name: 'Dry Gulch', place: 'Desert canyon, noon', type: 'Raid', biome: 'desert', threat: 2, pay: 2_600_000,
-    brief: 'The enemy has built a supply base in the canyon. Fight past the guards, destroy the fuel and generators and get to the extraction point. The heat slows your cooling.',
-    goals: ['Destroy 5 supply structures', 'Reach the extraction point', 'Bonus: destroy the comms tower'],
-    start: { x: -60, z: 330 }, heading: 0, wingman: 'sakal', seed: 21,
-    flats: [{ ...BASE, radius: 105 }, { x: -60, z: 330, radius: 45 }, { ...PICKUP, radius: 40 }, { x: 420, z: -300, radius: 35 }],
-    roads: [[1, 0], [0, 2], [3, 0], [1, 2]],
+    brief: 'The enemy has built a supply base in the canyon. A platoon of tanks goes with you. Fight past the guards, burn the fuel and get to the extraction point. The heat slows your cooling.',
+    goals: ['Break through the checkpoint in the gorge', 'Stop the convoy before it reaches the base', 'Destroy 5 supply structures', 'Reach the extraction point', 'Bonus: destroy the comms tower'],
+    start: { x: -60, z: 620 }, heading: 0, wingman: 'sakal', seed: 21, route: [GATE, CROSS, BASE, PICKUP],
+    flats: [{ ...BASE, radius: 110 }, { x: -60, z: 620, radius: 50, level: 12 }, { ...PICKUP, radius: 40 }, { x: 420, z: -300, radius: 35 }, { ...GATE, radius: 42 }, { ...CROSS, radius: 40 }, { ...EAST, radius: 32 }],
+    roads: [[1, 4], [4, 5], [5, 0], [0, 2], [3, 0], [6, 5], [4, 2]],
     buildings: [
       at('fuel', 40, -420, { team: 1, tag: 'raid' }), at('fuel', 62, -440, { team: 1, tag: 'raid' }), at('fuel', 40, -462, { team: 1, tag: 'raid' }),
       at('generator', 110, -430, { team: 1, tag: 'raid' }), at('generator', 110, -462, { team: 1, tag: 'raid' }),
@@ -585,17 +792,17 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
       at('bunker', -22, -478, { team: 1 }), at('crane', 82, -478, { team: 1, tall: 0.75 }), at('shed', -18, -392, { team: 1 }), at('shed', -18, -404, { team: 1, turned: true }), at('shed', 150, -352, { team: 1, wide: 1.3 }),
       // Left over from an older settlement along the way
       at('ruin', 160, -30, { turned: true }), at('ruin', 158, 30, { wide: 0.6, tall: 0.7 }), at('shed', 135, 0), at('ruin', -290, -160, { tall: 1.25 }), at('stack', -250, -130, { tall: 0.7 }),
-      at('shed', -100, 352, { turned: true }), at('shed', -92, 305, { wide: 1.3 }), at('crates', -20, 358), at('gantry', 360, -600, { tall: 1.4 }), at('gantry', -320, -600, { tall: 1.2 }), at('stack', 520, -100, { tall: 1.4 }),
+      at('shed', -100, 352, { turned: true }), at('bunker', -60, 295, { team: 1, wide: 0.4, tall: 0.7 }), at('crates', -20, 358), at('crates', -84, 322, { team: 1 }), at('crates', -34, 318, { team: 1, turned: true }), at('comms', -110, 322, { team: 1, tall: 0.5 }), at('gantry', 360, -600, { tall: 1.4 }), at('gantry', -320, -600, { tall: 1.2 }), at('stack', 520, -100, { tall: 1.4 }),
     ],
     script: canyon,
   },
   icefield: {
     id: 'icefield', name: 'White Line', place: 'Polar station, dawn', type: 'Defence', biome: 'arctic', threat: 3, pay: 3_200_000,
-    brief: 'The polar station powers the whole region. Hold the reactor until you have beaten three attack waves. The frost cools your mech, so you can fire more.',
-    goals: ['Protect the reactor building', 'Beat three waves', 'Bonus: save all generators'],
-    start: { x: 0, z: 70 }, heading: 0, wingman: 'sakal', seed: 34,
-    flats: [{ x: 0, z: 0, radius: 130 }, { x: -340, z: -300, radius: 40 }, { x: 330, z: -330, radius: 40 }, { x: 0, z: -430, radius: 40 }],
-    roads: [[1, 0], [2, 0], [3, 0]],
+    brief: 'The polar station powers the whole region. Its garrison is small. Hold the reactor with it until you have beaten four attack waves, each from another side. The frost cools your mech, so you can fire more.',
+    goals: ['Beat the column from the north', 'Throw back the attack from the northeast', 'Stop the landing in the west', 'Destroy the heavy mech', 'Bonus: save all generators'],
+    start: { x: 0, z: 70 }, heading: 0, wingman: 'sakal', seed: 34, route: [NORTH, PASS, WEST, { x: -340, z: -300 }],
+    flats: [{ x: 0, z: 0, radius: 130 }, { x: -340, z: -300, radius: 45 }, { ...PASS, radius: 45 }, { ...NORTH, radius: 45 }, { ...WEST, radius: 45 }],
+    roads: [[1, 0], [2, 0], [3, 0], [4, 0], [4, 1]],
     buildings: [
       at('reactor', 0, 0, { team: 0, tag: 'defend' }), at('generator', -55, -25, { team: 0, tag: 'defend' }),
       at('generator', 55, -25, { team: 0, tag: 'defend' }), at('generator', 0, -58, { team: 0, tag: 'defend' }),
@@ -609,11 +816,35 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
     script: icefield,
   },
   harbor: {
-    id: 'harbor', name: 'Night Shift', place: 'Industrial city, night', type: 'Assassination', biome: 'city', threat: 4, pay: 4_400_000,
-    brief: 'A garrison led by the pilot of a Colossus holds the city. Go through the streets, find him in the square and destroy him. Jump jets will take you onto the roofs.',
-    goals: ['Destroy the commander', 'Withdraw to the harbour area', 'Bonus: destroy the whole garrison'],
-    start: { x: 0, z: 330 }, heading: 0, wingman: 'kondor', seed: 5,
-    flats: [], roads: [], buildings: cityBlocks(), script: harbor,
+    id: 'harbor', name: 'Night Shift', place: 'Port city, night', type: 'Assassination', biome: 'city', threat: 4, pay: 4_400_000,
+    brief: 'A garrison led by the pilot of a Colossus holds the city. Infantry waits in the narrow streets. Clear the way for the gunships, find him in the square on the hill and destroy him. Jump jets will take you onto the roofs.',
+    size: 2016,
+    goals: ['Clear the roadblock', 'Destroy both AA towers', 'Destroy the commander', 'Withdraw to the harbour area', 'Bonus: destroy the whole garrison'],
+    start: { x: 62, z: 745 }, heading: 0, wingman: 'kondor', seed: 5, route: [BLOCKADE, TOWERS[0], PLAZA, DOCKS],
+    flats: [], roads: [], buildings: [
+      ...cityBlocks([{ ...PLAZA, radius: 62 }, { ...DOCKS, radius: 34 }, ...TOWERS.map((p) => ({ ...p, radius: 14 }))]),
+      at('crates', -26, 404), at('crates', 8, 418, { turned: true }), at('ruin', -128, -352, { wide: 0.6, tall: 0.8, turned: true }), at('bunker', -60, -384, { team: 1, wide: 0.7 }), at('comms', -30, -368, { team: 1 }),
+    ], script: harbor,
+  },
+  timber: {
+    id: 'timber', name: 'Timberline', place: 'Forest highlands, morning', type: 'Assault', biome: 'forest', threat: 3, pay: 4_000_000,
+    brief: 'The whole company attacks along the forest road, and your mech leads it. Tanks and infantry follow you. Take the village, silence the artillery in the woods, hold the crossroads and destroy the headquarters.',
+    goals: ['Take the village', 'Silence both gun batteries', 'Hold the crossroads', 'Destroy the headquarters', 'Bonus: destroy the Colossus'],
+    start: { x: -120, z: 790 }, heading: 0, wingman: 'sakal', seed: 14, size: 2016, route: [VILLAGE, GUNS_WEST, FORK, HQ],
+    flats: [
+      { x: -120, z: 790, radius: 60, level: 10 }, { ...VILLAGE, radius: 95, level: 14 }, { ...FORK, radius: 55, level: 18 }, { ...GUNS_WEST, radius: 42, level: 26 }, { ...GUNS_EAST, radius: 42, level: 26 },
+      { ...HQ, radius: 105, level: 30 }, { x: 45, z: -380, radius: 34, level: 24 },
+    ],
+    roads: [[0, 1], [1, 2], [1, 3], [2, 3], [2, 4], [2, 6], [6, 5], [4, 5]],
+    buildings: [
+      ...([[-105, 380, 0], [-15, 385, 1], [-112, 335, 1], [-8, 315, 1], [-95, 262, 0], [-28, 285, 0], [-118, 300, 1]] as const).map(([x, z, k]) => at(k ? 'blockA' : 'blockB', x, z, { wide: 0.55, tall: k ? 0.36 : 0.5, turned: k === 1 })),
+      at('ruin', -60, 262, { wide: 0.55, tall: 0.6 }), at('shed', -40, 372), at('shed', -84, 312, { turned: true }), at('barracks', -30, 245), at('crates', -72, 352), at('stack', -135, 260, { tall: 0.5 }),
+      ...[GUNS_WEST, GUNS_EAST].flatMap((p) => [at('crates', p.x - 30, p.z), at('crates', p.x + 30, p.z, { turned: true }), at('shed', p.x, p.z - 30)]),
+      at('ruin', 105, -85, { wide: 0.6, tall: 0.5, turned: true }), at('shed', 20, -90),
+      at('bunker', HQ.x, HQ.z - 35, { team: 1, tag: 'hq', tall: 1.2 }), at('comms', HQ.x + 40, HQ.z - 20, { team: 1, tag: 'hq' }), at('generator', HQ.x - 45, HQ.z - 10, { team: 1, tag: 'hq' }),
+      at('barracks', HQ.x - 60, HQ.z + 30, { team: 1, turned: true }), at('barracks', HQ.x - 75, HQ.z + 30, { team: 1, turned: true }), at('hangar', HQ.x + 72, HQ.z + 10, { team: 1, turned: true }), at('fuel', HQ.x + 62, HQ.z - 40, { team: 1 }), at('crates', HQ.x + 5, HQ.z + 48, { team: 1 }),
+    ],
+    script: timber,
   },
   arena: {
     id: 'arena', name: 'Crater', place: 'Lunar arena', type: 'Survival', biome: 'moon', threat: 1, pay: 450_000,
@@ -624,7 +855,7 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   },
 };
 /** Missions with pay; the training stands apart. */
-export const MISSION_IDS: MissionId[] = ['canyon', 'icefield', 'harbor', 'valley', 'arena'];
+export const MISSION_IDS: MissionId[] = ['canyon', 'timber', 'icefield', 'harbor', 'valley', 'arena'];
 
 export const createArena = (m: MissionDef) => new Arena(new Terrain(m.biome, m.seed, m.flats, m.roads, m.size), m.buildings);
 

@@ -1,4 +1,4 @@
-import { MAX_SLOPE, type Arena } from './arena';
+import { MAX_SLOPE, depth, type Arena } from './arena';
 import type { Chassis } from './chassis';
 import { approach, clamp, type Vec3 } from './vec';
 
@@ -128,7 +128,10 @@ function walk(m: MechState, c: MechControls, u: Mobility, arena: Arena, dt: numb
   const dx = -Math.sin(m.heading) * distance;
   const dz = -Math.cos(m.heading) * distance;
   // Slide along obstacles instead of sticking to them.
-  for (const [x, z, slide] of [[dx, dz, false], [dx, 0, true], [0, dz, true]] as const) {
+  const wall = arena.obstacle(m.x + dx, m.z + dz, m.y, u.chassis.radius);
+  const side = wall && depth(wall, m.x, m.z).along;
+  const k = side ? dx * side.x + dz * side.z : 0;
+  for (const [x, z, slide] of [[dx, dz, false], ...(side ? [[side.x * k, side.z * k, true] as const] : []), [dx, 0, true], [0, dz, true]] as const) {
     const length = Math.hypot(x, z);
     if (length < 1e-6) continue;
     const nx = m.x + x;
@@ -136,7 +139,12 @@ function walk(m: MechState, c: MechControls, u: Mobility, arena: Arena, dt: numb
     if (Math.abs(nx) > arena.edge || Math.abs(nz) > arena.edge) continue;
     if (blocked(arena, m, nx, nz, u.chassis.radius)) continue;
     const y = arena.ground(nx, nz, m.y);
-    if (y - m.y > MAX_SLOPE * length + 1e-3) continue;
+    const rise = y - m.y;
+    if (rise > MAX_SLOPE * length + 1e-3) {
+      if (rise > arena.climb(m.x, m.z) * length + 1e-3) continue;
+      // Climbing out of a hole takes its time.
+      m.speed = clamp(m.speed, -3.5, 3.5);
+    }
     const drop = m.y - y;
     m.x = nx;
     m.z = nz;
@@ -154,7 +162,7 @@ function blocked(arena: Arena, m: MechState, x: number, z: number, radius: numbe
   const b = arena.obstacle(x, z, m.y, radius);
   if (!b) return false;
   if (arena.obstacle(m.x, m.z, m.y, radius) !== b) return true;
-  return Math.max(Math.abs(x - b.x) / b.w, Math.abs(z - b.z) / b.d) < Math.max(Math.abs(m.x - b.x) / b.w, Math.abs(m.z - b.z) / b.d);
+  return depth(b, x, z).depth < depth(b, m.x, m.z).depth;
 }
 
 function fly(m: MechState, c: MechControls, u: Mobility, arena: Arena, dt: number): number {

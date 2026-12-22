@@ -1,4 +1,4 @@
-import type { Arena } from '../sim/arena';
+import { covers, type Arena } from '../sim/arena';
 import type { MissionDef } from '../sim/missions';
 import type { Unit } from '../sim/unit';
 import { clamp, type Vec2, type Vec3 } from '../sim/vec';
@@ -25,7 +25,7 @@ const HANG = 5;
 
 function above(arena: Arena, x: number, z: number, h: number): Vec3 {
   let y = arena.terrain.height(x, z) + h;
-  for (const b of arena.buildings) if (!b.dead && Math.abs(b.x - x) < b.w / 2 + 4 && Math.abs(b.z - z) < b.d / 2 + 4) y = Math.max(y, b.y + b.h + 5);
+  for (const b of arena.buildings) if (!b.dead && covers(b, x, z, 4)) y = Math.max(y, b.y + b.h + 5);
   return { x, y, z };
 }
 

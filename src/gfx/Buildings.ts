@@ -25,6 +25,18 @@ const SHAPES: Record<BuildingKind, () => Parts> = {
       glow: new ShapeBuilder().box(0.8, 0.8, 0.8, [-4, h + 13.6, -3], { color: 0xff2010 }).box(8, 1.1, 0.3, [0, 6, d / 2 + 0.7], { color: 0x30b0ff }).build(),
     };
   },
+  deck() {
+    const { w, d, h } = BUILDINGS.deck;
+    const b = new ShapeBuilder(6).box(w, h * 0.45, d, [0, h * 0.78, 0], { color: 0x4a4c50 }).box(w * 0.62, h * 0.8, d, [0, h * 0.3, 0], { color: CONCRETE });
+    for (const s of [-1, 1]) b.box(0.5, 1.1, d, [s * (w / 2 - 0.3), h + 0.5, 0], { color: 0x8a867c }).box(0.14, 0.05, d * 0.94, [s * 0.3, h + 0.02, 0], { color: 0xc0a860 });
+    const glow = new ShapeBuilder();
+    for (const s of [-1, 1]) glow.box(0.1, 0.16, 3.4, [s * (w / 2 + 0.02), h * 0.4, 0], { color: 0xffa040 });
+    return { metal: b.build(), glow: glow.build() };
+  },
+  pier() {
+    const { w, d, h } = BUILDINGS.pier;
+    return { metal: new ShapeBuilder(6).box(w, h + 4, d * 0.8, [0, h / 2 - 2, 0], { color: CONCRETE, bevel: 0.5 }).box(w * 2.5, 2.2, d, [0, h - 1.1, 0], { color: 0x98948a, bevel: 0.4 }).box(w * 1.2, 1.6, d * 1.2, [0, 0.4, 0], { color: 0x86827a, bevel: 0.3 }).build() };
+  },
   towerB() {
     const { w, d, h } = BUILDINGS.towerB;
     return {
@@ -225,10 +237,17 @@ export class Buildings {
       glow: new MeshBasicMaterial({ vertexColors: true, color: night ? new Color(1.6, 1.6, 1.6) : new Color(0.8, 0.8, 0.8) }),
     };
     this.lights = [materials.office, materials.flat].map((m) => (m as MeshStandardMaterial).emissive).concat((materials.glow as MeshBasicMaterial).color);
-    const byKind = new Map<BuildingKind, Building[]>();
-    for (const b of arena.buildings) byKind.set(b.kind, [...(byKind.get(b.kind) ?? []), b]);
-    for (const [kind, list] of byKind) {
-      const meshes = Object.entries(SHAPES[kind]()).map(([finish, g]) => {
+    // Sorted by kind and part of the map, so that only those in view are drawn
+    const groups = new Map<string, Building[]>();
+    for (const b of arena.buildings) {
+      const key = `${b.kind} ${Math.floor((b.x + 1200) / 480)} ${Math.floor((b.z + 1200) / 480)}`;
+      groups.set(key, [...(groups.get(key) ?? []), b]);
+    }
+    const shapes = new Map<BuildingKind, Parts>();
+    for (const list of groups.values()) {
+      const { kind } = list[0]!;
+      if (!shapes.has(kind)) shapes.set(kind, SHAPES[kind]());
+      const meshes = Object.entries(shapes.get(kind)!).map(([finish, g]) => {
         const mesh = new InstancedMesh(g, materials[finish as Finish], list.length);
         mesh.castShadow = mesh.receiveShadow = finish !== 'glow';
         this.group.add(mesh);
@@ -256,9 +275,9 @@ export class Buildings {
     const tilt = (1 - scale) * 0.12;
     const m = new Matrix4().compose(
       new Vector3(b.x, b.y - (1 - scale) * b.h * 0.25, b.z),
-      new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), b.turned ? Math.PI / 2 : 0)
+      new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), b.yaw + (b.turned ? Math.PI / 2 : 0))
         .premultiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0.6).normalize(), tilt)),
-      new Vector3(b.wide, Math.max(0.0001, scale * b.tall), b.wide),
+      new Vector3(b.wide, Math.max(0.0001, scale * b.tall), b.deep),
     );
     for (const mesh of meshes) {
       mesh.setMatrixAt(index, m);

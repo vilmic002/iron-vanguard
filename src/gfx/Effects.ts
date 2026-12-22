@@ -248,6 +248,18 @@ export class Effects {
         case 'impact':
           this.hit(e.spec, e.at, e.target !== null, e.building !== null);
           break;
+        case 'rifle':
+          this.emit(this.fire, e.from, 1, { color: 0xffd070, power: 1.6, size: 0.7, speed: 0, life: 0.06, scatter: 0 });
+          {
+            // It ends short of the target, which may be the eye of the player.
+            const l = Math.hypot(e.to.x - e.from.x, e.to.y - e.from.y, e.to.z - e.from.z);
+            const k = 1 - 9 / Math.max(l, 10);
+            this.tracer(e.from, { x: e.from.x + (e.to.x - e.from.x) * k, y: e.from.y + (e.to.y - e.from.y) * k, z: e.from.z + (e.to.z - e.from.z) * k }, false);
+          }
+          break;
+        case 'fallen':
+          this.emit(this.smoke, { ...e.at, y: e.at.y + 0.6 }, Math.min(8, e.count * 2), { color: this.dust, size: 1.3, speed: 3, life: 1, growth: 2, lift: 1.5, alpha: 0.5, scatter: 2 });
+          break;
         case 'intercept':
           this.beam(torsoPoint(e.unit, { x: 0, y: 2, z: 0 }), e.at, 0xffe080, 0.35);
           this.explosion(e.at, 0.4, false);

@@ -62,7 +62,7 @@ export class Sound {
   private jets!: { gain: GainNode; filter: BiquadFilterNode };
   private music: Music | null = null;
   private mood: Mood = 'off';
-  private readonly timers = { heat: 0, lock: 0, gun: 0, alert: 0, mark: 0 };
+  private readonly timers = { heat: 0, lock: 0, gun: 0, alert: 0, mark: 0, rifle: 0 };
   private warned = new Set<string>();
   /** Settings */
   musicOn = true;
@@ -380,6 +380,13 @@ export class Sound {
           else if (e.target) this.effect('hitMetal', 0.35 * p.gain, p);
           break;
         }
+        case 'rifle': {
+          const p = this.place(e.from, listener);
+          if (this.timers.rifle > 0 || p.gain < 0.08) break;
+          this.timers.rifle = 0.07;
+          this.effect('gun', 0.16 * p.gain, p, 1.7);
+          break;
+        }
         case 'intercept':
           this.effect('hitBlast', 0.25 * this.place(e.at, listener).gain, this.place(e.at, listener), 1.5);
           break;
@@ -394,7 +401,7 @@ export class Sound {
           this.effect('boom', gain * 1.15, p, e.unit.chassis.kind === 'mech' ? 0.9 : 1.15);
           // The hull hits the ground.
           if (e.unit.chassis.kind === 'mech') this.effect('land', gain * 0.8, p, 0.85, 1.6);
-          if (e.unit.team === 1) this.say('Target destroyed');
+          if (e.unit.team === 1 && e.unit.chassis.kind === 'mech') this.say('Target destroyed');
           break;
         }
         case 'collapse': {
@@ -492,6 +499,9 @@ export class Sound {
           break;
         case 'denied':
           this.click('no');
+          break;
+        case 'stage':
+          this.tones([440, 660], 'square', 0.12, 0.03);
           break;
         case 'objective':
           this.tones([660, 880, 1320], 'triangle', 0.1, 0.08);

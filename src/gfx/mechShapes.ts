@@ -435,6 +435,14 @@ export function vehicleParts(c: Chassis, p: Paint): VehicleParts {
     }
     glow.box(2.1, 0.5, 0.08, [0, 2.5, -3.66], { color: 0x6a5030, rot: [0.25, 0, 0] });
     head.box(1.6, 0.5, 1.6, [0, 0.35, 0.4], { color: METAL }).box(2.3, 1.3, 3.2, [0, 1.0, 0.7], { color: p.main, bevel: 0.1 });
+  } else if (c.id === 'apc') {
+    hull.hull(2.9, [[-3.3, 1.0], [-2.5, 2.05], [2.9, 2.2], [3.2, 0.9], [2.6, 0.6], [-2.8, 0.6]], 0, { color: p.main, bevel: 0.14, crown: 0.78 }).box(2.0, 1.2, 0.1, [0, 1.4, 3.16], { color: p.second });
+    for (const s of [-1, 1]) {
+      for (const z of [-2.2, -0.75, 0.75, 2.2]) hull.axle(0.6, 0.5, [s * 1.35, 0.6, z], { color: BLACK, sides: 14 }).axle(0.27, 0.56, [s * 1.35, 0.6, z], { color: METAL, sides: 8 });
+      hull.box(0.3, 0.6, 2.4, [s * 1.5, 1.7, 0.9], { color: p.second });
+      glow.box(0.26, 0.14, 0.05, [s * 0.9, 1.3, -3.2], { color: 0xf4f8ff });
+    }
+    head.cylinder(0.6, 0.35, [0, 0.12, 0], { color: METAL }).box(0.95, 0.5, 1.1, [0, 0.45, 0.1], { color: p.main, front: [0.7, 0.8] });
   } else if (c.id === 'scout') {
     hull.box(2.1, 0.8, 4.2, [0, 0.95, 0], { color: p.main, front: [0.8, 0.45], top: [0.8, 0.8] }).box(1.5, 0.5, 1.7, [0, 1.45, 0.4], { color: p.second, front: [0.8, 0.6], top: [0.75, 0.7] }).cylinder(0.03, 2, [0.7, 2.3, 1.6], { color: METAL, sides: 5 });
     for (const s of [-1, 1]) {

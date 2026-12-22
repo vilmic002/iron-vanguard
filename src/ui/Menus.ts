@@ -11,6 +11,8 @@ import { controllerPicture } from './controller';
 import { MISSIONS, MISSION_IDS, type MissionId } from '../sim/missions';
 import { Btn } from '../input/gamepad';
 import { groupLabel } from '../input/layout';
+import { createArena } from '../sim/missions';
+import { chart } from './chart';
 import type { WeaponLine } from '../sim/battle';
 import { WEAPONS, type SlotType, type WeaponId } from '../sim/weapons';
 import type { Direction } from '../input/InputManager';
@@ -307,6 +309,7 @@ export class Menus {
     this.focus = Math.max(0, Math.min(this.focus, this.controls.length - 1));
     const list = root.querySelector('.scroll');
     if (list) list.scrollTop = scroll;
+    if (this.page === 'brief') this.drawMap();
     this.mark();
   }
 
@@ -367,9 +370,54 @@ export class Menus {
       save.current = this.view = save.owned[cycle(save.owned.indexOf(save.current), by, save.owned.length)]!;
       this.host.store();
     }, bad.length ? `<strong>${t(bad[0]!)}</strong>` : `${CHASSIS[save.current].tons} t`);
-    return `<header><h2>${t(m.name)}</h2><span>${t(m.place)}</span></header><div class="sheet"><div class="text"><p>${t(m.brief)}</p><ul>${m.goals.map((g) => `<li>${t(g)}</li>`).join('')}</ul></div>`
-      + `${choice ? '' : `<p class="small">Wingman: ${t(m.wingman ? CHASSIS[m.wingman].name : 'none')}</p>`}${level}${mech}${wingman}</div>`
+    return `<header><h2>${t(m.name)}</h2><span>${t(m.place)}</span></header><div class="plan"><canvas class="map" width="560" height="560"></canvas><div class="sheet"><div class="text"><p>${t(m.brief)}</p>${m.route ? `<ol>${m.goals.map((g, i) => (i < m.route!.length ? `<li>${t(g)}</li>` : `<p class="small">${t(g)}</p>`)).join('')}</ol>` : `<ul>${m.goals.map((g) => `<li>${t(g)}</li>`).join('')}</ul>`}</div>`
+      + `${choice ? '' : `<p class="small">Wingman: ${t(m.wingman ? CHASSIS[m.wingman].name : 'none')}</p>`}${level}${mech}${wingman}</div></div>`
       + `<div class="bottom">${this.action(Btn.B, 'Back', () => this.back())}${this.action(Btn.Y, 'Edit mech', () => this.openLab())}${start}</div>`;
+  }
+
+  /** Map of the battlefield with the numbered goals, drawn once per mission. */
+  private readonly maps = new Map<MissionId, HTMLCanvasElement>();
+  private drawMap(): void {
+    const canvas = this.root.querySelector<HTMLCanvasElement>('canvas.map');
+    if (!canvas) return;
+    const id = this.mission;
+    const show = (from: HTMLCanvasElement) => canvas.getContext('2d')!.drawImage(from, 0, 0);
+    const known = this.maps.get(id);
+    if (known) return show(known);
+    // After the page has appeared, since the relief takes a moment
+    setTimeout(() => {
+      if (!canvas.isConnected) return;
+      const m = MISSIONS[id];
+      const map = document.createElement('canvas');
+      map.width = map.height = canvas.width;
+      const c = map.getContext('2d')!;
+      const arena = createArena(m);
+      const spot = chart(c, arena, 0, 0, map.width);
+      const badge = (x: number, y: number, color: string, text: string) => {
+        c.fillStyle = 'rgba(4,10,7,.85)';
+        c.beginPath();
+        c.arc(x, y, 19, 0, 7);
+        c.fill();
+        c.strokeStyle = c.fillStyle = color;
+        c.lineWidth = 3;
+        c.stroke();
+        c.font = 'bold 24px ui-monospace, Menlo, monospace';
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText(text, x, y + 1);
+      };
+      const way = [m.start, ...(m.route ?? [])].map(spot);
+      c.strokeStyle = 'rgba(255,192,74,.8)';
+      c.lineWidth = 3;
+      c.setLineDash([10, 9]);
+      c.beginPath();
+      way.forEach(([x, y]) => c.lineTo(x, y));
+      c.stroke();
+      c.setLineDash([]);
+      way.forEach(([x, y], i) => badge(x, y, i ? '#ffc04a' : '#7cc8ff', i ? String(i) : '▲'));
+      this.maps.set(id, map);
+      show(map);
+    }, 60);
   }
 
   private openSettings(from: Page): void {

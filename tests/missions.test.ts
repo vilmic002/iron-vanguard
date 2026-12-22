@@ -5,9 +5,10 @@ import { NO_INPUT, type PlayerInput } from '../src/sim/battle';
 import { missionBattle, run } from './helpers';
 
 const PLACES: Record<MissionId, { x: number; z: number }[]> = {
-  canyon: [{ x: 90, z: -400 }, { x: -330, z: -120 }, { x: 420, z: -300 }],
-  icefield: [{ x: 0, z: -430 }, { x: 330, z: -330 }, { x: -340, z: -300 }],
-  harbor: [{ x: 0, z: -330 }, { x: 330, z: 60 }],
+  canyon: [{ x: 90, z: -400 }, { x: -330, z: -120 }, { x: 420, z: -300 }, { x: 640, z: -60 }, { x: -60, z: 330 }],
+  icefield: [{ x: 0, z: -600 }, { x: 470, z: -420 }, { x: -340, z: -300 }, { x: -560, z: -250 }],
+  harbor: [{ x: -80, z: -330 }, { x: 655, z: 40 }, { x: 440, z: -52 }, { x: -380, z: -285 }, { x: -14, z: 396 }],
+  timber: [{ x: -60, z: 330 }, { x: 60, z: -60 }, { x: -420, z: -180 }, { x: 430, z: -140 }, { x: 40, z: -580 }, { x: 40, z: -400 }],
   training: [{ x: 0, z: 190 }, { x: 0, z: 60 }],
   valley: [{ x: 0, z: -520 }, { x: -72, z: -590 }, { x: -590, z: -270 }, { x: 430, z: -230 }, { x: -860, z: 640 }, { x: 680, z: -140 }],
   range: [{ x: 0, z: 300 }, { x: 0, z: -400 }],
@@ -52,7 +53,8 @@ describe('missions', () => {
 
   it('icefield is lost when nobody defends', () => {
     const b = missionBattle('icefield', defaultLoadout('rys'), 3);
-    for (const u of b.units) if (u.team === 0 && !u.player) u.ai!.order = 'hold';
+    b.units = b.units.filter((u) => u.team === 1 || u.player);
+    b.infantry.squads = b.infantry.of(1);
     run(b, NO_INPUT, 420);
     expect(b.phase).toBe('lost');
   });

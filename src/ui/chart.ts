@@ -1,5 +1,6 @@
 import { BIOMES } from '../gfx/biomes';
 import type { Arena } from '../sim/arena';
+import { toKerb } from '../sim/streets';
 import type { Vec2 } from '../sim/vec';
 
 const SIZE = 288;
@@ -37,10 +38,11 @@ export function relief(arena: Arena): HTMLCanvasElement {
       const tone = (0.45 + (0.55 * (h - lo)) / (hi - lo || 1)) * light;
       // A darker line every ten metres
       const contour = Math.floor(h / 10) !== Math.floor(heights[k + 1]! / 10) || Math.floor(h / 10) !== Math.floor(heights[k + SIZE + 1]! / 10) ? 0.72 : 1;
+      const paved = terrain.biome === 'city' && toKerb(at(i), at(j)) < 0 ? 0.55 : 1 + terrain.track(at(i), at(j)) * 0.45;
       const p = (j * SIZE + i) * 4;
-      image.data[p] = 255 * r * tone * contour;
-      image.data[p + 1] = 255 * g * tone * contour;
-      image.data[p + 2] = 255 * b * tone * contour;
+      image.data[p] = 255 * r * tone * contour * paved;
+      image.data[p + 1] = 255 * g * tone * contour * paved;
+      image.data[p + 2] = 255 * b * tone * contour * paved;
       image.data[p + 3] = 255;
     }
   }
@@ -67,7 +69,10 @@ export function chart(c: CanvasRenderingContext2D, arena: Arena, left: number, t
     if (b.dead) continue;
     const [x, y] = spot(b);
     c.fillStyle = b.team === 1 ? '#ff8a5a' : 'rgba(228,232,236,.85)';
-    c.fillRect(x - (b.w * k) / 2, y - (b.d * k) / 2, Math.max(1.2, b.w * k), Math.max(1.2, b.d * k));
+    const [w, d] = [Math.max(1.2, b.w * k) / 2, Math.max(1.2, b.d * k) / 2];
+    c.beginPath();
+    for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) c.lineTo(x + i * w * b.cos + j * d * b.sin, y + j * d * b.cos - i * w * b.sin);
+    c.fill();
   }
   c.strokeStyle = 'rgba(60,220,100,.6)';
   c.lineWidth = 1;

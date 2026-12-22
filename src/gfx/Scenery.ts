@@ -4,6 +4,7 @@ import {
 } from 'three';
 import type { Arena } from '../sim/arena';
 import { createRandom, distance2d, type Vec2 } from '../sim/vec';
+import { PAVEMENT, QUAY, cityPlan, toKerb } from '../sim/streets';
 import type { BiomeLook } from './biomes';
 import { broadleaf, cactus, plantMaterial, shrub, snag, spruce } from './plants';
 import { ShapeBuilder } from './shapes';
@@ -56,12 +57,12 @@ export class Scenery {
     const scatter = (g: BufferGeometry, m: Material, count: number, size: () => number, sink: number, clear: number, allowed: (x: number, z: number, slope: number) => boolean, breaks = false) => {
       const list: Matrix4[] = [];
       const goal = Math.round(count * more);
-      for (let tries = 0; list.length < goal && tries < goal * 6; tries++) {
+      for (let tries = 0; list.length < goal && tries < goal * 14; tries++) {
         const x = (random() - 0.5) * arena.edge * 2;
         const z = (random() - 0.5) * arena.edge * 2;
         const h = terrain.height(x, z);
         const slope = Math.hypot(terrain.height(x + 3, z) - h, terrain.height(x, z + 3) - h) / 3;
-        if (!allowed(x, z, slope) || keepClear.some((p) => distance2d(p, { x, z }) < clear) || arena.obstacle(x, z, h, 3)) continue;
+        if (!allowed(x, z, slope) || keepClear.some((p) => distance2d(p, { x, z }) < clear) || terrain.track(x, z) > 0.15 || arena.obstacle(x, z, h, 3)) continue;
         const s = size();
         o.position.set(x, h - s * sink, z);
         o.rotation.set(0, random() * 6.28, 0);
@@ -76,15 +77,23 @@ export class Scenery {
     // Bigger battlefields get more of everything.
     const more = (terrain.size / 1728) ** 2;
     const stone = new MeshStandardMaterial({ map: surface.map, normalMap: surface.normal, roughness: 1, color: 0xd8d8d8 });
-    const outside = (x: number, z: number) => !city || Math.abs(x) > 410 || Math.abs(z) > 450;
+    const outside = (x: number, z: number) => !city || (x < QUAY - 4 && toKerb(x, z) > 22);
     for (let i = 0; i < 3; i++) {
       scatter(rock(i * 7 + 1), stone, 170, () => 0.5 + random() ** 4 * 3.4, 0.2, 14, (x, z, slope) => slope < 0.7 && outside(x, z));
     }
     const plants = plantMaterial(terrain.biome === 'arctic');
     if (terrain.biome === 'arctic') {
-      const forest = (x: number, z: number, slope: number) => slope < 0.5 && Math.sin(x / 95) * Math.cos(z / 80) > 0.05;
-      for (let i = 0; i < 3; i++) scatter(spruce(i * 5 + 2, i / 2), plants, 200, () => 0.75 + random() ** 1.5 * 1.05, 0.02, 34, forest, true);
-      scatter(snag(4, 9, 0x8a8078), plants, 60, () => 0.6 + random() * 0.7, 0.02, 30, (x, z, slope) => slope < 0.5 && Math.sin(x / 95) * Math.cos(z / 80) > -0.15, true);
+      const wood = (x: number, z: number, slope: number) => slope < 0.6 && random() < terrain.wood(x, z);
+      for (let i = 0; i < 3; i++) scatter(spruce(i * 5 + 2, i / 2), plants, 520, () => 0.85 + random() ** 1.5 * 1.25, 0.02, 34, wood, true);
+      scatter(snag(4, 9, 0x8a8078), plants, 110, () => 0.6 + random() * 0.7, 0.02, 30, (_x, _z, slope) => slope < 0.5, true);
+    }
+    if (terrain.biome === 'forest') {
+      // Tall trunks close together, with undergrowth at the edges of the clearings
+      const wood = (x: number, z: number, slope: number) => slope < 0.75 && random() < terrain.wood(x, z);
+      for (let i = 0; i < 3; i++) scatter(spruce(i * 5 + 2, i / 2), plants, 760, () => 1.1 + random() ** 1.4 * 1.15, 0.02, 26, wood, true);
+      for (let i = 0; i < 2; i++) scatter(broadleaf(i + 3), plants, 210, () => 0.9 + random() * 0.9, 0.02, 26, (x, z, slope) => slope < 0.5 && terrain.wood(x, z) < 0.8, true);
+      scatter(shrub(5), plants, 700, () => 0.7 + random() ** 2 * 1.4, 0.05, 6, (_x, _z, slope) => slope < 0.6);
+      scatter(snag(4, 9, 0x6a5c50), plants, 60, () => 0.7 + random() * 0.7, 0.02, 26, (_x, _z, slope) => slope < 0.5, true);
     }
     if (terrain.biome === 'desert' || terrain.biome === 'mesa') {
       for (let i = 0; i < 2; i++) scatter(shrub(i + 3), plants, 520, () => 0.8 + random() ** 2 * 1.7, 0.05, 6, (_x, _z, slope) => slope < 0.4);
@@ -95,7 +104,7 @@ export class Scenery {
     if (city) {
       this.lamps(arena);
       this.streets(arena, plants, random);
-      for (let i = 0; i < 2; i++) scatter(broadleaf(i + 1), plants, 130, () => 0.8 + random() * 0.8, 0.02, 24, (x, z, slope) => slope < 0.5 && outside(x, z), true);
+      for (let i = 0; i < 2; i++) scatter(broadleaf(i + 1), plants, 420, () => 0.7 + random() * 0.8, 0.02, 24, (x, z, slope) => slope < 0.5 && outside(x, z), true);
     }
 
     this.weather = look.weather === 'none' ? null : this.particles(look);
@@ -105,7 +114,7 @@ export class Scenery {
   private place(g: BufferGeometry, m: Material, list: readonly Matrix4[], breaks: boolean, colors?: readonly number[]): void {
     const parts = new Map<number, number[]>();
     list.forEach(({ elements: e }, i) => {
-      const key = Math.floor((e[12]! + 1200) / 534) * 5 + Math.floor((e[14]! + 1200) / 534);
+      const key = Math.floor((e[12]! + 1200) / 267) * 9 + Math.floor((e[14]! + 1200) / 267);
       parts.set(key, [...(parts.get(key) ?? []), i]);
     });
     for (const part of parts.values()) {
@@ -178,32 +187,32 @@ export class Scenery {
     const colors: number[] = [];
     const trees: Matrix4[] = [];
     const o = new Object3D();
-    for (let i = -5; i <= 5; i++) {
-      for (let j = -26; j <= 24; j++) {
-        // Streets run along both axes, 66 m apart; the lamps' side stays free.
-        for (const along of [true, false]) {
-          const [line, way] = [i * 66 + 33, j * 15 + 4];
-          if (Math.abs(((way + (along ? 0 : 33)) % 66 + 66) % 66 - (along ? 0 : 33)) < 13 || Math.abs(way) > 390) continue;
-          const put = (side: number, turn: number, size: number, sink: number) => {
-            const [x, z] = along ? [line + side, way] : [way, line - 33 + side];
-            const h = arena.terrain.height(x, z);
-            if (arena.obstacle(x, z, h, 1.5) || Math.abs(x) > 395 || Math.abs(z) > 430) return null;
-            o.position.set(x, h - sink, z);
-            o.rotation.set(0, (along ? 0 : Math.PI / 2) + turn, 0);
-            o.scale.setScalar(size);
-            o.updateMatrix();
-            return o.matrix.clone();
-          };
-          if (random() < 0.3) {
-            const m = put(random() < 0.5 ? 7 : -7, (random() < 0.5 ? Math.PI : 0) + (random() - 0.5) * 0.12, 1, 0);
-            if (m) {
-              cars.push(m);
-              colors.push(PAINTS[Math.floor(random() * PAINTS.length)]!);
-            }
-          } else if (random() < 0.3) {
-            const m = put(11.3, random() * 6, 0.8 + random() * 0.3, 0.05);
-            if (m) trees.push(m);
-          }
+    for (const { half, line } of cityPlan().streets) {
+      for (let k = 2; k < line.length; k += 2) {
+        const [a, b] = [line[k - 1]!, line[k]!];
+        const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+        const [tx, tz] = [(b.x - a.x) / l, (b.z - a.z) / l];
+        const put = (off: number, turn: number, size: number, sink: number, kerb: number) => {
+          const [x, z] = [b.x - tz * off, b.z + tx * off];
+          const h = arena.terrain.height(x, z);
+          if (toKerb(x, z) < kerb || arena.obstacle(x, z, h, 1)) return null;
+          o.position.set(x, h - sink, z);
+          o.rotation.set(0, Math.atan2(-tx, -tz) + turn, 0);
+          o.scale.setScalar(size);
+          o.updateMatrix();
+          return o.matrix.clone();
+        };
+        const side = random() < 0.5 ? 1 : -1;
+        const roll = random();
+        if (roll < 0.26) {
+          // Parked at the kerb; what stands farther in lies on another street
+          const m = put((half - 1.6) * side, (random() < 0.5 ? Math.PI : 0) + (random() - 0.5) * 0.12, 1, 0, -2.4);
+          if (!m) continue;
+          cars.push(m);
+          colors.push(PAINTS[Math.floor(random() * PAINTS.length)]!);
+        } else if (roll < 0.42) {
+          const m = put((half + 1.6) * side, random() * 6, 0.7 + random() * 0.3, 0.05, 0.8);
+          if (m) trees.push(m);
         }
       }
     }
@@ -216,8 +225,16 @@ export class Scenery {
     const bulb = new ShapeBuilder().box(0.5, 0.16, 1.1, [0, 8.86, -2.3], { color: 0xffc888 }).build();
     const pool = new ConeGeometry(4.6, 8.8, 14, 1, true).translate(0, 4.4, -2.3);
     const spots: [number, number, number][] = [];
-    for (let i = -5; i <= 5; i++) {
-      for (let j = -6; j <= 5; j++) spots.push([i * 66 + 23.2, j * 66 - 33 + ((i + j) % 2 ? 14 : -14), -Math.PI / 2]);
+    for (const { half, line } of cityPlan().streets) {
+      for (let k = 4, side = 1; k < line.length; k += 7, side = -side) {
+        const [a, b] = [line[k - 1]!, line[k]!];
+        const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+        const [nx, nz] = [(-(b.z - a.z) / l) * side, ((b.x - a.x) / l) * side];
+        const [x, z] = [b.x + nx * (half + 0.9), b.z + nz * (half + 0.9)];
+        const kerb = toKerb(x, z);
+        // The arm of the lamp points at the street.
+        if (kerb > 0.4 && kerb < PAVEMENT && !arena.obstacle(x, z, arena.terrain.height(x, z), 0.4)) spots.push([x, z, Math.atan2(nx, nz)]);
+      }
     }
     const meshes = [
       new InstancedMesh(post, new MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }), spots.length),

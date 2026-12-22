@@ -1,6 +1,7 @@
-import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, Sphere, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, DataTexture, Group, LinearFilter, Mesh, MeshStandardMaterial, Sphere, Vector3 } from 'three';
 import type { Terrain } from '../sim/terrain';
 import { fbm, smoothstep } from '../sim/terrain';
+import { PLAN, QUAY, cityPlan } from '../sim/streets';
 import type { groundSurfaces } from './textures';
 
 const CHUNK = 24;
@@ -21,6 +22,7 @@ export function buildGround(terrain: Terrain, surfaces: ReturnType<typeof ground
   const n = cells + 1;
   const cell = size / cells;
   const at = (i: number, j: number) => heights[Math.max(0, Math.min(cells, j)) * n + Math.max(0, Math.min(cells, i))]!;
+  const track = biome === 'forest' ? [1.5, 1.22, 0.95] : biome === 'arctic' ? [0.62, 0.56, 0.52] : [0.82, 0.78, 0.76];
   const material = groundMaterial(surfaces, biome === 'city', biome === 'arctic');
   const group = new Group();
 
@@ -61,6 +63,14 @@ export function buildGround(terrain: Terrain, surfaces: ReturnType<typeof ground
             const bare = smoothstep(0.54, 0.66, fbm(x / 62, z / 62, 17, 4) * 0.72 + fbm(x / 13, z / 13, 5, 2) * 0.28) * 0.86;
             color.set([tone * (1 - bare * 0.74), tone * (1 - bare * 0.8), tone * (1 - bare * 0.83)], k);
           }
+          if (biome === 'forest') {
+            // Brown needles under the trees, lighter grass in the clearings
+            const shade = terrain.wood(x, z);
+            color.set([tone * (1 - shade * 0.38), tone * (1 - shade * 0.5), tone * (1 - shade * 0.42)], k);
+          }
+          // Wheels and tracks have worn the roads down.
+          const worn = terrain.track(x, z) * 0.85;
+          if (worn > 0) for (let q = 0; q < 3; q++) color[k + q] = color[k + q]! * (1 - worn) + tone * track[q]! * worn;
         }
       }
       const g = new BufferGeometry();
@@ -79,12 +89,27 @@ export function buildGround(terrain: Terrain, surfaces: ReturnType<typeof ground
   return group;
 }
 
+/** Plan of the streets for the shader: distances in steps of an eighth of a metre, 128 being the kerb. */
+let streetMap: DataTexture | null = null;
+function streets(): DataTexture {
+  if (streetMap) return streetMap;
+  const { edge, middle, second } = cityPlan();
+  const data = new Uint8Array(edge.length * 4);
+  const byte = (v: number) => Math.max(0, Math.min(255, 128 + v * 8));
+  for (let k = 0; k < edge.length; k++) data.set([byte(edge[k]!), byte(middle[k]!), byte(second[k]!), Math.max(0, Math.min(255, 255 - edge[k]! * 5))], k * 4);
+  streetMap = new DataTexture(data, PLAN.cells, PLAN.cells);
+  streetMap.magFilter = streetMap.minFilter = LinearFilter;
+  streetMap.needsUpdate = true;
+  return streetMap;
+}
+
 /** Soil on flat ground, rock on slopes, projected from three sides so that cliffs do not smear. */
 function groundMaterial({ soil, rock }: ReturnType<typeof groundSurfaces>, city: boolean, snow: boolean): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ vertexColors: true, roughness: snow ? 0.72 : 0.95, metalness: 0 });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       soilMap: { value: soil.map }, soilNormal: { value: soil.normal }, rockMap: { value: rock.map }, rockNormal: { value: rock.normal },
+      ...(city ? { streetMap: { value: streets() } } : {}),
     });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWorld;\nvarying vec3 vUp;')
@@ -94,6 +119,7 @@ function groundMaterial({ soil, rock }: ReturnType<typeof groundSurfaces>, city:
         varying vec3 vWorld;
         varying vec3 vUp;
         uniform sampler2D soilMap, soilNormal, rockMap, rockNormal;
+        ${city ? 'uniform sampler2D streetMap;' : ''}
         float gRock;`)
       .replace('#include <map_fragment>', /* glsl */ `
         vec3 gN = normalize(vUp);
@@ -116,16 +142,15 @@ function groundMaterial({ soil, rock }: ReturnType<typeof groundSurfaces>, city:
           rn = (texture2D(rockNormal, rockUv).xy - 0.5) * 2.4;
         }
         ${city ? /* glsl */ `
-        vec2 inCity = step(abs(vWorld.xz), vec2(400.0, 440.0));
-        float inside = inCity.x * inCity.y;
-        vec2 toRoad = vec2(abs(mod(vWorld.x, 66.0) - 33.0), abs(mod(vWorld.z + 33.0, 66.0) - 33.0));
-        float nearest = min(toRoad.x, toRoad.y);
-        float road = (1.0 - smoothstep(9.0, 9.3, nearest)) * inside;
-        float curb = smoothstep(9.0, 9.2, nearest) * (1.0 - smoothstep(9.7, 9.9, nearest)) * inside;
-        float cross = step(toRoad.x, 9.0) * step(toRoad.y, 9.0);
-        float alongRoad = toRoad.x < toRoad.y ? vWorld.z : vWorld.x;
-        float line = (1.0 - smoothstep(0.16, 0.24, nearest)) * step(0.5, fract(alongRoad / 7.0)) * (1.0 - cross);
-        line += (1.0 - smoothstep(0.1, 0.18, abs(nearest - 8.2))) * (1.0 - cross);
+        // Distance to the kerb, to the middle of the street, and to the kerb of the street that crosses it
+        vec4 plan = texture2D(streetMap, (vWorld.xz + ${PLAN.half}.0) / ${PLAN.cell * PLAN.cells}.0 + ${(0.5 / PLAN.cells).toFixed(7)});
+        vec3 far = (plan.rgb * 255.0 - 128.0) / 8.0;
+        float inside = smoothstep(0.32, 0.5, plan.a) * step(vWorld.x, ${QUAY}.0);
+        float road = 1.0 - smoothstep(-0.15, 0.15, far.x);
+        float curb = smoothstep(-0.1, 0.1, far.x) * (1.0 - smoothstep(0.5, 0.7, far.x));
+        float cross = 1.0 - smoothstep(0.0, 1.5, far.z);
+        float line = (1.0 - smoothstep(0.22, 0.34, far.y)) * step(0.5, fract((vWorld.x * 0.8 + vWorld.z) / 7.0)) * (1.0 - cross);
+        line += (1.0 - smoothstep(0.12, 0.24, abs(far.x + 0.9))) * (1.0 - cross);
         vec2 slab = abs(fract(vWorld.xz / 4.0) - 0.5);
         soilC *= mix(1.0, 0.72, inside * smoothstep(0.485, 0.495, max(slab.x, slab.y)));
         soilC = mix(soilC, soilC * vec3(0.33, 0.34, 0.37), road);

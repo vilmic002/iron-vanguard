@@ -14,6 +14,7 @@ const battle = (module: ModuleId | null, weapons: Record<string, WeaponId> = {})
   if (module) l.modules = [module];
   Object.assign(l.weapons, weapons);
   const b = missionBattle('canyon', l, 1);
+  b.units = b.units.filter((u) => u.tag !== 'company');
   for (const u of b.units) if (u.team === 1 && u.ai) u.ai.sight = 0;
   return b;
 };
@@ -27,7 +28,8 @@ describe('equipment used by hand', () => {
   it('flares lead missiles astray and break the lock', () => {
     const b = battle(null);
     const { player } = b;
-    const truck = b.addVehicle(1, 'truck', { x: player.mech.x, z: player.mech.z - 250 }, { sight: 900 });
+    b.units = [player];
+    const truck = b.addVehicle(1, 'truck', { x: player.mech.x, z: player.mech.z - 200 }, { sight: 900 });
     for (let i = 0; i < 60 * 30 && !b.projectiles.some((p) => p.target === player); i++) b.step(NO_INPUT, 1 / 60);
     expect(b.projectiles.some((p) => p.target === player)).toBe(true);
     b.flare();
@@ -135,7 +137,7 @@ describe('new weapons', () => {
     Object.assign(slot!, { id: 'mortar', spec: WEAPONS.mortar, group: 1 });
     player.mounts = [slot!];
     const yaw = player.mech.heading;
-    const foe = b.addVehicle(1, 'turret', { x: player.mech.x - Math.sin(yaw) * 260, z: player.mech.z - Math.cos(yaw) * 260 }, {});
+    const foe = b.addVehicle(1, 'turret', { x: player.mech.x - Math.sin(yaw) * 230, z: player.mech.z - Math.cos(yaw) * 230 }, {});
     foe.ai!.sight = 0;
     player.target = foe;
     const before = condition(foe);

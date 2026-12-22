@@ -18,7 +18,7 @@ export interface Hardpoint {
 }
 
 export type ChassisId = 'lelek' | 'rys' | 'sakal' | 'kondor' | 'kolos';
-export type VehicleId = 'tank' | 'truck' | 'scout' | 'turret' | 'flak' | 'heli';
+export type VehicleId = 'tank' | 'truck' | 'scout' | 'turret' | 'flak' | 'heli' | 'apc';
 
 export interface Chassis {
   id: ChassisId | VehicleId;
@@ -139,6 +139,12 @@ export const VEHICLES: Record<VehicleId, Chassis> = {
     ...vehicle, id: 'scout', name: 'Scout car', role: 'Vehicle', kind: 'tank', tons: 10,
     hip: 1.7, eye: { y: 0.6, z: 0 }, radius: 1.9, height: 2.8, speed: kmh(105), spoolUp: 1.2, turnRate: deg(95), torsoRate: deg(120),
     pitchUp: deg(45), pitchDown: deg(12),
+    hardpoints: [hp('t1', 'ct', 'ballistic', 1, 0, 0.45, -0.5)],
+  },
+  apc: {
+    ...vehicle, id: 'apc', name: 'Troop carrier', role: 'Vehicle', kind: 'tank', tons: 18,
+    hip: 2.2, eye: { y: 0.6, z: 0 }, radius: 2.5, height: 3.2, speed: kmh(75), spoolUp: 1.6, turnRate: deg(75), torsoRate: deg(100),
+    pitchUp: deg(40), pitchDown: deg(12),
     hardpoints: [hp('t1', 'ct', 'ballistic', 1, 0, 0.45, -0.5)],
   },
   heli: {

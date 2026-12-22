@@ -8,7 +8,8 @@ import { FADE, SCAN, type Contact } from '../sim/contacts';
 import { chart } from './chart';
 import { CLOAK_START, DEVICES, MODULES, SHIELD } from '../sim/loadout';
 import { groupLabel, usesRightBumper } from '../input/layout';
-import type { Battle, BattleEvent } from '../sim/battle';
+import type { Battle, BattleEvent, Objective } from '../sim/battle';
+import { standing } from '../sim/infantry';
 import { SECTION_NAMES, type ChassisId, type SectionId } from '../sim/chassis';
 import { CURIOUS, HUNTER, signature } from '../sim/stealth';
 import type { MissionDef } from '../sim/missions';
@@ -70,6 +71,9 @@ const DOLL: Record<SectionId, readonly number[]> = {
 
 const PARTS: Record<SectionId, string> = { head: 'HEAD', ct: 'CENTRE TORSO', lt: 'LEFT TORSO', rt: 'RIGHT TORSO', la: 'LEFT ARM', ra: 'RIGHT ARM', ll: 'LEFT LEG', rl: 'RIGHT LEG' };
 
+/** The goal of the moment first, then what else is to be done, at last what is settled. */
+const rank = (o: Objective) => (o.state !== 'active' ? 3 : o.step ? 0 : o.bonus ? 2 : 1);
+
 /** Everything drawn over the battle: instruments, markers, titles of the camera shots. */
 export class Hud {
   readonly canvas = document.createElement('canvas');
@@ -107,6 +111,8 @@ export class Hud {
   private flash = 0;
   private time = 0;
   private news = 9;
+  /** Announcement of a new main goal */
+  private stage = { step: 0, steps: 0, text: '', age: 99 };
 
   constructor(parent: HTMLElement) {
     this.canvas.id = 'hud';
@@ -135,12 +141,15 @@ export class Hud {
     this.hitMark = this.killMark = this.news = this.ordered = this.notice.age = 9;
     this.struck.clear();
     this.picture = null;
+    this.stage.age = 99;
   }
 
   handle(events: readonly BattleEvent[], player: Unit): void {
     for (const e of events) {
       if (e.type === 'radio') this.messages = [...this.messages.slice(-1), { text: t(e.text), age: 0 }];
       else if (e.type === 'objective') this.news = 0;
+      else if (e.type === 'stage') this.stage = { step: e.step, steps: e.steps, text: e.text, age: 0 };
+      else if (e.type === 'fallen' && e.wiped && e.by.player) this.say('SQUAD WIPED OUT', '#fff');
       else if (e.type === 'spotted') this.say('SPOTTED', RED);
       else if (e.type === 'alarm') this.say('ALARM', RED);
       else if (e.type === 'order') this.ordered = 0;
@@ -186,6 +195,7 @@ export class Hud {
     this.hitMark += dt;
     this.killMark += dt;
     this.news += dt;
+    this.stage.age += dt;
     this.ordered += dt;
     this.force.age += dt;
     this.notice.age += dt;
@@ -458,6 +468,13 @@ export class Hud {
         c.lineWidth = 1;
         c.strokeRect(x - 5.5, y - 5.5, 11, 11);
       }
+    }
+    for (const s of b.infantry.squads) {
+      if (!standing(s) || (s.team === 1 && s.seen > 3)) continue;
+      const [x, y, near] = spot(s);
+      if (!near) continue;
+      c.fillStyle = s.team === 0 ? BLUE : RED;
+      for (const [i, j] of [[0, -1.6], [-1.6, 1], [1.6, 1]] as const) c.fillRect(x + i - 0.6, y + j - 0.6, 1.2, 1.2);
     }
     for (const m of b.mines) {
       const [x, y, near] = spot(m);
@@ -870,6 +887,12 @@ export class Hud {
       if (k.marked) this.line('#fff', 1.4, x - 9, y, x, y - 9, x + 9, y, x, y + 9, x - 9, y);
       c.globalAlpha = 1;
     };
+    for (const s of b.infantry.squads) {
+      if (!standing(s) || (s.team === 1 && s.seen > 3)) continue;
+      const [x, y] = spot(s);
+      c.fillStyle = s.team === 0 ? BLUE : RED;
+      for (const [i, j] of [[0, -2], [-2, 1.4], [2, 1.4]] as const) c.fillRect(x + i - 0.9, y + j - 0.9, 1.8, 1.8);
+    }
     b.contacts.list.forEach(named);
     for (const u of b.units) {
       if (u.team !== 0 || !alive(u)) continue;
@@ -889,14 +912,24 @@ export class Hud {
   private objectives(r: Rect, b: Battle): void {
     const { c } = this;
     // The largest letters with which everything fits; finished goals leave first.
-    let list = b.objectives;
+    const main = b.objectives.find((o) => o.step && o.state === 'active');
+    if (main) {
+      // One field for each stage of the mission
+      const wide = (r.w - 12) / main.steps!;
+      for (let i = 0; i < main.steps!; i++) {
+        c.fillStyle = i + 1 < main.step! ? GREEN : i + 1 === main.step ? AMBER : 'rgba(120,200,140,.25)';
+        c.fillRect(r.x + 6 + i * wide, r.y + 2, wide - 3, 3);
+      }
+      r = { ...r, y: r.y + 6, h: r.h - 6 };
+    }
+    let list = [...b.objectives].sort((p, q) => rank(p) - rank(q));
     let size = 10.5;
     let rows: { text: string; color: string; gap: number }[] = [];
     for (;;) {
       rows = [];
       c.font = `${size}px ${FONT}`;
       for (const o of list) {
-        const color = o.state === 'done' ? DIM : o.state === 'failed' ? RED : o.bonus ? BLUE : GREEN;
+        const color = o.state === 'done' ? DIM : o.state === 'failed' ? RED : o.bonus ? BLUE : o.step ? AMBER : GREEN;
         const far = o.state === 'active' && o.marker ? ` ${Math.round(distance2d(b.player.mech, o.marker))} m` : '';
         let line = o.state === 'done' ? '✓' : o.state === 'failed' ? '✕' : o.bonus ? '◇' : '◆';
         let gap = size * 0.35;
@@ -915,6 +948,9 @@ export class Hud {
       if (size > 8.5) size -= 0.5;
       else if (list.some((o) => o.state === 'done')) {
         list = list.filter((o) => o.state !== 'done');
+        size = 10.5;
+      } else if (list.some((o) => o.state === 'failed')) {
+        list = list.filter((o) => o.state !== 'failed');
         size = 10.5;
       } else break;
     }
@@ -1101,13 +1137,39 @@ export class Hud {
     for (const o of b.objectives) {
       if (o.state !== 'active' || !o.marker) continue;
       const p = project({ x: o.marker.x, y: b.arena.terrain.height(o.marker.x, o.marker.z) + 16, z: o.marker.z });
-      if (!p || p.x < 0.02 || p.x > 0.98 || p.y < 0.1) continue;
       const color = o.bonus ? BLUE : AMBER;
+      if (!p || p.x < 0.02 || p.x > 0.98 || p.y < 0.1) {
+        // Where to turn to
+        if (o.bonus || zoom) continue;
+        const a = wrapAngle(bearing(player.mech, o.marker) - player.mech.heading - player.mech.torsoYaw);
+        const d = Math.sin(a) < 0 ? 1 : -1;
+        if (Math.abs(a) < 0.5) continue;
+        const [ex, ey] = [d > 0 ? w - Math.max(this.inset.right, 10) - 20 : Math.max(this.inset.left, 10) + 20, h * 0.46];
+        const m = Math.sin(this.time * 5) * 2;
+        this.poly(AMBER, ex + d * (9 + m), ey, ex + d * m, ey - 8, ex + d * m, ey + 8);
+        this.text(`${Math.round(distance2d(player.mech, o.marker))} m`, ex, ey + 17, 9, AMBER, 'center');
+        continue;
+      }
       const [x, y] = [p.x * w, Math.min(p.y * h, h * 0.68)];
       if (zoom && p.x > LENS.x && p.x < LENS.x + LENS.w && y > LENS.y * h && y < (LENS.y + LENS.h) * h) continue;
       this.poly(color, x, y, x - 5, y - 8, x + 5, y - 8);
       // Not over the distance above the reticle
       if (Math.abs(x - w / 2) > 46 || Math.abs(y - h / 2) > 60) this.text(`${Math.round(distance2d(player.mech, o.marker))} m`, x, y - 15, 9, color, 'center');
+      if (o.step && !zoom) {
+        this.text(`${o.step}/${o.steps}`, x, y - 26, 9, color, 'center', true);
+      }
+    }
+    for (const s of b.infantry.squads) {
+      // Squads that somebody sees: a thin bar for each person that still stands
+      const n = standing(s);
+      const d = distance2d(s, player.mech);
+      if (!n || (s.team === 1 ? s.seen > 3 : d > 220) || zoom) continue;
+      const p = project({ x: s.x, y: b.arena.terrain.height(s.x, s.z) + 4, z: s.z });
+      if (!p || p.x < 0 || p.x > 1) continue;
+      const color = s.team === 0 ? BLUE : RED;
+      c.globalAlpha = s.team === 0 ? 0.6 : 0.9;
+      for (let i = 0; i < n; i++) this.line(color, 1.2, p.x * w + (i - (n - 1) / 2) * 2.6, p.y * h - 4, p.x * w + (i - (n - 1) / 2) * 2.6, p.y * h);
+      c.globalAlpha = 1;
     }
     for (const u of b.units) {
       if (u.player || !alive(u) || (u.team === 0 && distance2d(u.mech, player.mech) > b.radarRange)) continue;
@@ -1207,6 +1269,26 @@ export class Hud {
   private radio(): void {
     const { c, w } = this;
     let y = this.inset.top + 50;
+    const { step, steps, text, age } = this.stage;
+    if (age < 5) {
+      // The new goal in large letters, then the radio below it
+      c.globalAlpha = Math.min(1, age * 4, (5 - age) * 1.5);
+      const words = t(text).toUpperCase();
+      c.font = `bold 15px ${FONT}`;
+      const size = Math.min(15, (15 * (w * 0.4 - 24)) / c.measureText(words).width);
+      const wide = Math.max(150, (c.measureText(words).width * size) / 15 + 36) * Math.min(1, age * 5);
+      c.fillStyle = 'rgba(2,14,9,.72)';
+      c.fillRect(w / 2 - wide / 2, y - 9, wide, 38);
+      c.fillStyle = AMBER;
+      c.fillRect(w / 2 - wide / 2, y - 9, wide, 1.5);
+      c.fillRect(w / 2 - wide / 2, y + 27.5, wide, 1.5);
+      if (age > 0.18) {
+        this.text(t('GOAL {0} OF {1}', step, steps), w / 2, y + 0.5, 9, AMBER, 'center', true);
+        this.text(words, w / 2, y + 16, size, '#fff', 'center', true);
+      }
+      c.globalAlpha = 1;
+      y += 45;
+    }
     for (const m of this.messages) {
       c.globalAlpha = Math.min(1, (6.5 - m.age) * 1.5);
       c.font = `11px ${FONT}`;

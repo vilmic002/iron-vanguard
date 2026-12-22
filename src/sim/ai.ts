@@ -19,6 +19,9 @@ export interface AiState {
   side: number;
   sideTimer: number;
   stuck: number;
+  /** Where it was a while ago, and how long it has been trying to get away from there */
+  spot: Vec2;
+  trying: number;
   reverse: number;
   hold: number;
   think: number;
@@ -52,7 +55,7 @@ export interface AiOrders {
 export function createAi(random: Random, skill = 0.5, sight = 420): AiState {
   return {
     order: 'free', leader: null, post: null, siege: null, sight, alerted: false,
-    side: random() < 0.5 ? -1 : 1, sideTimer: 4 + random() * 6, stuck: 0, reverse: 0,
+    side: random() < 0.5 ? -1 : 1, sideTimer: 4 + random() * 6, stuck: 0, reverse: 0, spot: { x: 0, z: 0 }, trying: 0,
     hold: 0.8 + random() * 1.5, think: random() * 0.3, canSee: false, jump: 4 + random() * 10,
     error: { x: 0, y: 0, z: 0 }, retreat: 0, skill,
     notice: 0, seen: null, search: 0, lost: 0, contact: 0, patrol: null, leg: 0, pace: 0.35,
@@ -84,6 +87,7 @@ const STYLES: Record<string, Style> = {
   // Walks straight at you and fires everything at once.
   kolos: { keep: 0.28, near: 80, far: 150, course: [0.1, 0.6, 1.3], swing: 14, volley: 2, nerve: 0 },
   scout: { ...NORMAL, near: 40, far: 90, swing: 4 },
+  apc: { ...NORMAL, near: 70, far: 120, swing: 7 },
   truck: { ...NORMAL, keep: 0.6, near: 200, far: 480 },
   heli: { keep: 0.4, near: 70, far: 130, course: [0.25, 1.3, 1.9], swing: 5, volley: 2, nerve: 0 },
 };
@@ -275,6 +279,15 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
     }
     if (throttle > 0 && Math.abs(m.speed) < 0.6 && !m.airborne) ai.stuck += dt;
     else ai.stuck = Math.max(0, ai.stuck - dt);
+    // Sliding to and fro in a corner counts as well.
+    if (distance2d(m, ai.spot) > 5) {
+      ai.spot = { x: m.x, z: m.z };
+      ai.trying = 0;
+    } else if (Math.abs(throttle) > 0.2 && !m.airborne) ai.trying += dt;
+    if (ai.trying > 4) {
+      ai.trying = 0;
+      ai.stuck = 2;
+    }
     if (ai.stuck > 1.4) {
       ai.stuck = 0;
       ai.reverse = 1.5 + random();

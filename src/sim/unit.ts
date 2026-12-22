@@ -75,6 +75,8 @@ export interface Unit {
   /** Seconds for which a blow leaves it helpless, and seconds left of a leap towards a blow */
   stagger: number;
   lunge: number;
+  /** Carries a squad that has not got out yet */
+  cargo: boolean;
 }
 
 const ARMOR_PER_TON = 30;
@@ -89,7 +91,7 @@ const mount = (slot: Hardpoint, id: WeaponId, group: Group): Mount =>
 function base(id: number, team: Team, chassis: Chassis, mech: MechState) {
   return {
     id, team, player: false, chassis, mech, heat: 0, shutdown: false, target: null, lock: 0, power: 1, tag: '',
-    deadFor: null, intercept: 0, device: null, charge: 1, active: 0, shield: 0, silent: false, flare: 0, ai: null, hologram: null, stagger: 0, lunge: 0, aim: { x: mech.x, y: mech.y + 6, z: mech.z - 100 },
+    deadFor: null, intercept: 0, device: null, charge: 1, active: 0, shield: 0, silent: false, flare: 0, ai: null, hologram: null, stagger: 0, lunge: 0, cargo: false, aim: { x: mech.x, y: mech.y + 6, z: mech.z - 100 },
   };
 }
 
@@ -115,9 +117,9 @@ export function createMechUnit(
 }
 
 export const VEHICLE_WEAPONS: Record<VehicleId, WeaponId[]> = {
-  tank: ['cannonL', 'rockets6'], truck: ['guided10'], scout: ['gun'], turret: ['laserL', 'rockets6'], flak: ['cannonL', 'cannonL', 'guided10'], heli: ['gun', 'rockets6'],
+  tank: ['cannonL', 'rockets6'], truck: ['guided10'], scout: ['gun'], turret: ['laserL', 'rockets6'], flak: ['cannonL', 'cannonL', 'guided10'], heli: ['gun', 'rockets6'], apc: ['gun'],
 };
-const VEHICLE_ARMOR: Record<VehicleId, [armor: number, core: number]> = { tank: [34, 12], truck: [20, 10], scout: [9, 6], turret: [60, 20], flak: [48, 18], heli: [12, 7] };
+const VEHICLE_ARMOR: Record<VehicleId, [armor: number, core: number]> = { tank: [15, 8], truck: [10, 7], scout: [4, 4], apc: [9, 7], turret: [34, 14], flak: [28, 12], heli: [7, 6] };
 
 export function createVehicle(id: number, team: Team, kind: VehicleId, arena: Arena, at: Vec2, heading: number): Unit {
   const chassis = VEHICLES[kind];

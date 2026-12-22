@@ -4,6 +4,7 @@ import { CHASE, cameraPose, type CameraMode } from './camera';
 import { VEHICLES, type ChassisId, type SectionId, type VehicleId } from './chassis';
 import { BARRAGE, BOMBS, BULWARK, EMP_RANGE, FLARES, MINES, REPAIR, SMOKE, SPECIALS, SPRINT, SUPPORT, SUPPORT_CHARGES, type SupportId } from './abilities';
 import { Contacts, SCAN } from './contacts';
+import { Infantry, type Squad } from './infantry';
 import { CLOAK_START, DEVICES, SHIELD, type Loadout } from './loadout';
 import { NO_CONTROLS, stepAircraft, stepMech, type MechControls } from './mech';
 import {
@@ -49,6 +50,9 @@ export type BattleEvent =
   | { type: 'mine'; at: Vec3 }
   | { type: 'pulse'; at: Vec3; radius: number }
   | { type: 'objective' }
+  | { type: 'stage'; step: number; steps: number; text: string }
+  | { type: 'rifle'; from: Vec3; to: Vec3 }
+  | { type: 'fallen'; at: Vec3; count: number; squad: Squad; wiped: boolean; by: Unit }
   | { type: 'silent'; on: boolean }
   | { type: 'spotted' | 'alarm' }
   | { type: 'won' | 'lost' };
@@ -70,6 +74,9 @@ export interface Objective {
   bonus?: boolean;
   marker?: Vec2 | null;
   progress?: string;
+  /** The main goal of the moment: which one it is, of how many. */
+  step?: number;
+  steps?: number;
 }
 
 /** What a mission does during a battle. */
@@ -110,7 +117,7 @@ const LUNGE = { time: 0.32, speed: 34, reach: 14 } as const;
 const CYCLE = 2.5;
 /** Pause between weapons of one group in chain fire. */
 const CHAIN_GAP = 0.32;
-const COOLING: Record<string, number> = { desert: 0.85, arctic: 1.3, city: 1, moon: 0.8, mesa: 1 };
+const COOLING: Record<string, number> = { desert: 0.85, arctic: 1.3, city: 1, moon: 0.8, mesa: 1, forest: 1.05 };
 
 export class Battle {
   readonly arena: Arena;
@@ -129,7 +136,7 @@ export class Battle {
   readonly record = {
     shots: {} as Partial<Record<WeaponId, number>>, hits: {} as Partial<Record<WeaponId, number>>,
     damage: {} as Partial<Record<WeaponId, number>>,
-    shutdowns: 0, kills: 0, damageTaken: 0, wingmenLost: 0,
+    shutdowns: 0, kills: 0, infantry: 0, damageTaken: 0, wingmenLost: 0,
   };
   /** Unit that the aim assist holds on to. */
   assisted: Unit | null = null;
@@ -148,6 +155,7 @@ export class Battle {
   alarms = 0;
   /** What the player's side knows about the enemy */
   readonly contacts = new Contacts();
+  readonly infantry = new Infantry();
   /** Sniper mode: follow the target by itself, and keep aiming at the same place on it. */
   tracking = true;
   /** Unit that the sniper mode follows, and the place on it relative to its middle */
@@ -167,7 +175,7 @@ export class Battle {
   private events: BattleEvent[] = [];
   private nextId = 1;
   private readonly script: MissionScript;
-  private readonly enemyPower: number;
+  readonly enemyPower: number;
   private readonly coolingFactor: number;
 
   constructor(o: BattleOptions) {
@@ -203,6 +211,7 @@ export class Battle {
 
   private enlist(u: Unit, team: Team, o: { tag?: string; name?: string }): Unit {
     u.power = team === 1 ? this.enemyPower : 0.75;
+    if (u.chassis.id === 'apc') u.cargo = true;
     u.tag = o.tag ?? '';
     if (o.name) u.name = o.name;
     // Enemies return to their place when they lose sight of everyone.
@@ -214,13 +223,36 @@ export class Battle {
     return u;
   }
 
+  addSquad(team: Team, at: Vec2, options: { route?: Vec2[]; tag?: string; size?: number } = {}): Squad {
+    return this.infantry.add(this, team, this.freeSpot(at, 4), options);
+  }
+
+  newId(): number {
+    return this.nextId++;
+  }
+
+  report(e: BattleEvent): void {
+    this.events.push(e);
+  }
+
+  /** A projectile that no weapon mount has fired. */
+  launch(spec: WeaponSpec, weapon: WeaponId, owner: Unit, from: Vec3, dir: Vec3): void {
+    this.projectiles.push({ ...from, id: this.nextId++, spec, weapon, owner, dir, travelled: 0, target: null, aim: null, lob: null });
+  }
+
+  /** Small arms: they do next to nothing to armour. */
+  graze(u: Unit, damage: number, by: Unit): void {
+    if (u.chassis.kind === 'mech') damage *= 0.25;
+    this.damageUnit(u, u.chassis.kind === 'mech' ? (this.random() < 0.5 ? 'll' : 'rl') : 'ct', damage * by.power, by);
+  }
+
   /** Nearest place that is not taken by a building, a cliff or another unit. */
-  private freeSpot(at: Vec2): Vec2 {
+  private freeSpot(at: Vec2, room = 6): Vec2 {
     for (let r = 0; r < 90; r += 6) {
       for (let a = 0; a < 6.28; a += r === 0 ? 7 : 0.7) {
         const p = { x: at.x + Math.cos(a) * r, z: at.z + Math.sin(a) * r };
         const y = this.arena.terrain.height(p.x, p.z);
-        if (!this.arena.inside(p.x, p.z) || this.arena.obstacle(p.x, p.z, y, 6)) continue;
+        if (!this.arena.inside(p.x, p.z) || this.arena.obstacle(p.x, p.z, y, room)) continue;
         if (this.units.some((u) => distance2d(u.mech, p) < 11)) continue;
         if ([0, 1.57, 3.14, 4.71].some((h) => !this.arena.walkable(p, h, 8, 2))) continue;
         return p;
@@ -240,6 +272,7 @@ export class Battle {
   addObjective(o: Omit<Objective, 'state'>): void {
     this.objectives.push({ ...o, state: 'active' });
     this.events.push({ type: 'objective' });
+    if (o.step && o.steps) this.events.push({ type: 'stage', step: o.step, steps: o.steps, text: o.text });
   }
 
   settle(id: string, state: 'done' | 'failed'): void {
@@ -260,6 +293,11 @@ export class Battle {
   }
 
   get wingmen(): Unit[] {
+    return this.allies.filter((u) => u.chassis.kind === 'mech');
+  }
+
+  /** Everybody else on the player's side, ordinary machines included. */
+  get allies(): Unit[] {
     return this.units.filter((u) => u.team === 0 && !u.player && u.hologram === null && alive(u));
   }
 
@@ -569,10 +607,15 @@ export class Battle {
     this.mines = this.mines.filter((m) => m.age < MINES.time);
   }
 
+  /** Enemy artillery: a shell that falls from `height` metres. */
+  bombard(at: Vec2, owner: Unit, height: number): void {
+    this.fall({ ...at, y: this.arena.ground(at.x, at.z, 999) }, { ...WEAPONS.mortar, damage: 11, blast: 12 }, height, owner);
+  }
+
   /** A bomb or a shell that comes down from the sky. */
-  private fall(at: Vec3, spec: WeaponSpec, height: number): void {
+  private fall(at: Vec3, spec: WeaponSpec, height: number, owner = this.player): void {
     this.projectiles.push({
-      ...at, y: at.y + height, id: this.nextId++, spec: { ...spec, speed: 140, range: 600 }, weapon: 'mortar', owner: this.player, dir: { x: 0, y: -1, z: 0 }, travelled: 0, target: null, aim: null, lob: null,
+      ...at, y: at.y + height, id: this.nextId++, spec: { ...spec, speed: 140, range: 600 }, weapon: 'mortar', owner, dir: { x: 0, y: -1, z: 0 }, travelled: 0, target: null, aim: null, lob: null,
     });
   }
 
@@ -769,11 +812,26 @@ export class Battle {
       this.stepMounts(u, dt);
     }
     this.separate();
+    this.unload();
+    this.infantry.step(this, dt);
     this.stepProjectiles(dt);
     this.stepStealth(dt);
     this.stepKit(dt);
     this.contacts.step(this, dt);
     this.units = this.units.filter((u) => u.player || (u.deadFor ?? 0) < 45);
+  }
+
+  /** Carriers let their squad out when they meet somebody or have arrived. */
+  private unload(): void {
+    for (const u of this.units) {
+      if (!u.cargo || !alive(u) || !u.ai) continue;
+      const foe = u.target && u.ai.canSee && distance2d(u.mech, u.target.mech) < 170 ? u.target.mech : null;
+      const there = !foe && !u.ai.patrol && u.ai.post !== null && distance2d(u.mech, u.ai.post) < 28;
+      if (!foe && !there) continue;
+      u.cargo = false;
+      const back = { x: u.mech.x + Math.sin(u.mech.heading) * 9, z: u.mech.z + Math.cos(u.mech.heading) * 9 };
+      this.addSquad(u.team, back, { tag: u.tag, ...(foe && { route: [{ x: (u.mech.x + foe.x) / 2, z: (u.mech.z + foe.z) / 2 }] }) });
+    }
   }
 
   private stepPlayer(u: Unit, input: PlayerInput, dt: number): void {
@@ -962,6 +1020,11 @@ export class Battle {
     this.aimDistance = distance + (this.cameraMode === 'chase' ? 5 : 3);
     this.player.aim = along(origin, dir, distance);
     this.assisted = null;
+    const person = this.infantry.ray(origin, dir, distance, 0);
+    if (person !== null) {
+      this.player.aim = along(origin, dir, person);
+      this.aimed = null;
+    }
     this.hold(origin, dir);
     this.aimedPart = this.precise && this.aimed?.chassis.kind === 'mech' ? hitSection(this.aimed, this.player.aim, this.random, true) : null;
     if (this.precise) return;
@@ -980,6 +1043,8 @@ export class Battle {
       best = score;
       this.assisted = u;
     }
+    // Somebody on foot right beside the reticle
+    if (!this.assisted && !this.aimed) this.player.aim = this.infantry.beside(this, origin, dir, cone * 0.8, 320) ?? this.player.aim;
   }
 
   private updateLock(u: Unit, dt: number): void {
@@ -1077,6 +1142,7 @@ export class Battle {
       const wall = this.arena.ray(eye, direction(yaw, 0), spec.range + 3);
       const to = along(eye, direction(yaw, 0), wall?.distance ?? spec.range);
       this.events.push({ type: 'fire', weapon: m.id, spec: { ...spec, level }, unit: u, from, to });
+      this.infantry.hit(this, to, spec, u);
       if (wall?.building) this.impact(m.id, { ...spec, damage: spec.damage * level * 2 }, to, u, null, wall.building);
       return;
     }
@@ -1110,6 +1176,7 @@ export class Battle {
     const struck: { at: Vec3; unit: Unit }[] = [];
     let end = along(from, dir, left);
     let wall: Building | null = null;
+    let stopped = false;
     while (left > 0 && struck.length < 5) {
       const hit = this.trace(start, dir, left, u);
       if (!hit) break;
@@ -1117,6 +1184,7 @@ export class Battle {
       if (!hit.unit) {
         end = at;
         wall = hit.building;
+        stopped = true;
         break;
       }
       struck.push({ at, unit: hit.unit });
@@ -1126,7 +1194,7 @@ export class Battle {
     }
     this.events.push({ type: 'fire', weapon: m.id, spec, unit: u, from, to: end });
     for (const s of struck) this.impact(m.id, spec, s.at, u, s.unit, null);
-    if (wall) this.impact(m.id, spec, end, u, null, wall);
+    if (stopped) this.impact(m.id, spec, end, u, null, wall);
   }
 
   private shoot(u: Unit, m: Mount): void {
@@ -1201,6 +1269,8 @@ export class Battle {
         unit = u;
       }
     }
+    const person = this.infantry.ray(from, dir, distance ?? length, owner.team);
+    if (person !== null) return { distance: person, unit: null, building: null };
     return distance === null ? null : { distance, unit, building: unit ? null : hit!.building };
   }
 
@@ -1273,6 +1343,7 @@ export class Battle {
     this.events.push({ type: 'impact', weapon, spec, at, owner, target, building, section, breach: armor > 0 && armor <= damage });
     if (this.phase !== 'fighting') return;
     if (owner.player && (target || building)) this.record.damage[weapon] = (this.record.damage[weapon] ?? 0) + damage;
+    this.infantry.hit(this, at, spec, owner);
     if (building) this.damageBuilding(building, damage);
     if (spec.blast) this.blast(weapon, spec.blast, at, owner, target, damage);
     if (!target) return;
@@ -1322,6 +1393,8 @@ export class Battle {
     this.arena.invalidatePaths();
     this.events.push({ type: 'collapse', building: b });
     if (b.team !== 0) this.disturb(b, 300, 0.5);
+    // A bridge falls with its pier.
+    if (b.kind === 'pier') for (const o of this.arena.buildings) if (o.kind === 'deck' && !o.dead && distance2d(o, b) < 20) this.damageBuilding(o, o.hp);
   }
 
   private damageUnit(u: Unit, id: SectionId, damage: number, by: Unit): void {
@@ -1370,6 +1443,7 @@ export class Battle {
     if (u.team === 1) this.disturb(u.mech, 170, 0.5);
     if (u.player) this.finish('lost');
     else if (u.team === 0) {
+      if (u.chassis.kind !== 'mech') return;
       this.record.wingmenLost++;
       this.radio('I am hit, ejecting!', 'wing');
     } else if (by.player) this.record.kills++;

@@ -5,6 +5,8 @@ import { DIFFICULTIES } from '../src/sim/campaign';
 import { defaultLoadout, type Loadout } from '../src/sim/loadout';
 import { MISSIONS, createArena, wingmanLoadout, type MissionId } from '../src/sim/missions';
 import { condition } from '../src/sim/unit';
+import { standing } from '../src/sim/infantry';
+import { WEAPONS } from '../src/sim/weapons';
 import { distance2d } from '../src/sim/vec';
 
 export const DT = 1 / 60;
@@ -31,13 +33,29 @@ export function run(b: Battle, input: PlayerInput, seconds: number): BattleEvent
 }
 
 /** Play a mission with a simple automatic pilot that fights, then follows the objectives. */
-export function autoplay(b: Battle, limit: number): void {
-  const ai = createAi(() => 0.5, 0.75, 380);
-  b.player.ai = ai;
+export function autoplay(b: Battle, limit: number, look?: () => void): void {
+  let ai = createAi(() => 0.5, 0.75, 380);
+  let clock = 0;
+  let fresh = 0;
   while (b.phase === 'fighting' && b.time < limit) {
+    // Now and then it starts over, so that it does not circle behind a wall for ever.
+    if (b.time >= fresh) {
+      fresh = b.time + 120;
+      look?.();
+      b.player.ai = ai = createAi(() => 0.5, 0.75, 380);
+    }
     const marker = b.objectives.find((o) => o.state === 'active' && !o.bonus && o.marker)?.marker ?? null;
     ai.post = marker ?? null;
-    const goals = b.arena.buildings.filter((x) => x.team === 1 && !x.dead && x.tag === 'raid');
+    const aim = b.objectives.find((o) => o.state === 'active' && o.step)?.text ?? '';
+    const tag = aim.includes('fuel tanks') ? 'raid' : aim.includes('headquarters') ? 'hq' : '-';
+    const goals = b.arena.buildings.filter((x) => x.team === 1 && !x.dead && x.tag === tag);
+    // People on foot are only shot at now and then; the pilot does not aim at them himself.
+    if ((clock -= DT) <= 0) {
+      clock = 1.2;
+      const squad = b.infantry.of(1).find((s) => standing(s) > 0 && distance2d(s, b.player.mech) < 140);
+      const p = squad?.soldiers.find((q) => q.down === null);
+      if (p) b.infantry.hit(b, { ...p }, WEAPONS.rockets6, b.player);
+    }
     ai.siege = goals.sort((p, q) => distance2d(p, b.player.mech) - distance2d(q, b.player.mech))[0] ?? null;
     const orders = think(b.player, b, DT);
     const fire = [false, false, false, false] as [boolean, boolean, boolean, boolean];

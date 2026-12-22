@@ -87,9 +87,9 @@ export class Contacts {
       const sight = off < (battle.precise ? 0.12 : 0.75) ? (battle.precise ? SCOPE : EYE) : 0;
       if ((d < sight || d < battle.radarRange) && arena.clear(eye, centre(u))) return d < sight ? 'seen' : 'heard';
     }
-    for (const w of battle.wingmen) {
+    for (const w of battle.allies) {
       const far = distance2d(w.mech, u.mech);
-      if (far < 500 && arena.clear({ x: w.mech.x, y: w.mech.y + w.chassis.height * 0.9, z: w.mech.z }, centre(u))) return 'seen';
+      if (far < (w.chassis.kind === 'mech' ? 500 : 260) && arena.clear({ x: w.mech.x, y: w.mech.y + w.chassis.height * 0.9, z: w.mech.z }, centre(u))) return 'seen';
     }
     // Heavy steps carry through hills, and a scan looks through everything.
     if (u.chassis.kind === 'mech' && Math.abs(u.mech.speed) > 3 && d < u.chassis.tons * 1.7) return 'heard';

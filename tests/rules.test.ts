@@ -14,11 +14,11 @@ import { direction } from '../src/sim/vec';
 import { FrameStats } from '../src/ui/FrameStats';
 import { DT, idle, run } from './helpers';
 
-const flat = () => new Arena(new Terrain('city', 1));
+const flat = () => new Arena(new Terrain('city', 1, [{ x: 0, z: 0, radius: 400, level: 4 }]));
 const control = (c: Partial<MechControls>): PlayerInput => ({ ...NO_INPUT, controls: { ...NO_CONTROLS, ...c } });
 const trigger = (group: number): PlayerInput => ({ ...NO_INPUT, fire: [1, 2, 3, 4].map((g) => g === group) as unknown as PlayerInput['fire'] });
 const battle = (loadout: Loadout, arena = flat()) =>
-  new Battle({ arena, loadout, start: { x: 0, z: 0 }, heading: 0, script: idle, enemyPower: 0.5, seed: 1 });
+  new Battle({ arena, loadout, start: { x: 0, z: 200 }, heading: 0, script: idle, enemyPower: 0.5, seed: 1 });
 
 function only(chassis: Loadout['chassis'], slot: string, weapon: Loadout['weapons'][string]): Loadout {
   const l = defaultLoadout(chassis);
@@ -96,11 +96,11 @@ describe('movement', () => {
     expect(b.player.mech.torsoYaw).toBe(0);
   });
   it('jumps onto a roof, stands there, and falls when the building collapses', () => {
-    const arena = new Arena(new Terrain('city', 1), [{ kind: 'blockB', x: 0, z: -40 }]);
+    const arena = new Arena(flat().terrain, [{ kind: 'blockB', x: 0, z: 160 }]);
     const b = battle(defaultLoadout('rys'), arena);
     run(b, control({ jets: true }), 1.9);
     expect(b.player.mech.y).toBeGreaterThan(arena.buildings[0]!.y + 8);
-    b.player.mech.z = -40;
+    b.player.mech.z = 160;
     run(b, control({}), 4);
     expect(b.player.mech.airborne).toBe(false);
     const roof = arena.buildings[0]!.y + arena.buildings[0]!.h;

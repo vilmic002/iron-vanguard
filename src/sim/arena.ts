@@ -21,6 +21,8 @@ export const BUILDINGS = {
   crane: { name: 'Crane', w: 7, d: 7, h: 52, hp: 70 },
   stack: { name: 'Smokestack', w: 9, d: 9, h: 60, hp: 120 },
   ruin: { name: 'Ruin', w: 40, d: 18, h: 30, hp: 300 },
+  deck: { name: 'Viaduct', w: 18, d: 30, h: 2.4, hp: 260 },
+  pier: { name: 'Bridge pier', w: 6, d: 3.6, h: 18, hp: 150 },
 } as const;
 export type BuildingKind = keyof typeof BUILDINGS;
 
@@ -28,12 +30,18 @@ export interface BuildingSpec extends Vec2 {
   kind: BuildingKind;
   /** Turned by 90 degrees. */
   turned?: boolean;
+  /** Turned by any angle, in radians to the left. */
+  yaw?: number;
+  /** Height of the roof, for what hangs in the air. */
+  top?: number;
   /** Owner: 0 = player's side, 1 = enemy, null = nobody. */
   team?: 0 | 1 | null;
   tag?: string;
   /** Factors of the footprint and of the height, so that no two buildings look the same. */
   wide?: number;
   tall?: number;
+  /** Factor of the depth alone; the same as `wide` when left out. */
+  deep?: number;
 }
 
 export interface Building extends Vec3 {
@@ -41,6 +49,11 @@ export interface Building extends Vec3 {
   kind: BuildingKind;
   name: string;
   turned: boolean;
+  yaw: number;
+  cos: number;
+  sin: number;
+  /** One can walk below it. */
+  hangs: boolean;
   w: number;
   d: number;
   h: number;
@@ -51,6 +64,7 @@ export interface Building extends Vec3 {
   dead: boolean;
   wide: number;
   tall: number;
+  deep: number;
 }
 
 export interface RayHit {
@@ -60,7 +74,12 @@ export interface RayHit {
 
 /** Steepest climbable slope, height over distance. */
 export const MAX_SLOPE = 0.95;
-const NAV = 12;
+/** Path distances from here on belong to places without an ordinary way to the goal. */
+const DETOUR = 30_000;
+/** Squares into which the buildings are sorted, and how far outside of its walls a building still counts for a square. */
+const SQUARE = 48;
+const MARGIN = 10;
+const NONE: readonly Building[] = [];
 const UNREACHED = 65535;
 
 /** The battlefield: terrain, buildings and path finding. */
@@ -72,27 +91,48 @@ export class Arena {
   readonly gravity: number;
   /** Smoke that nobody sees through, with seconds left. */
   clouds: { x: number; z: number; radius: number; left: number }[] = [];
+  private readonly squares = new Map<number, Building[]>();
+  /** For each building the last ray that looked at it */
+  private readonly seen: Uint32Array;
+  private rays = 0;
   private readonly navSize: number;
+  /** Side of a square of the path finding: smaller in the narrow streets of a city */
+  private readonly nav: number;
   private open: Uint8Array | null = null;
-  private fields = new Map<string, { at: number; cell: number; dist: Uint16Array }>();
+  private fields = new Map<string, { at: number; cell: number; dist: Uint16Array; queue: Int32Array | null }>();
 
   constructor(readonly terrain: Terrain, specs: readonly BuildingSpec[] = []) {
     this.gravity = terrain.biome === 'moon' ? 5.5 : 14;
     this.edge = terrain.size / 2 - 84;
-    this.navSize = terrain.size / NAV;
+    this.nav = terrain.biome === 'city' ? 8 : 12;
+    this.navSize = terrain.size / this.nav;
     this.buildings = specs.map((s, id) => {
       const b = BUILDINGS[s.kind];
       const turned = s.turned ?? false;
-      const { wide = 1, tall = 1 } = s;
-      const w = (turned ? b.d : b.w) * wide;
-      const d = (turned ? b.w : b.d) * wide;
-      const hp = Math.round(b.hp * wide * tall);
-      const corners = [-1, 1].flatMap((i) => [-1, 1].map((j) => terrain.height(s.x + (i * w) / 2, s.z + (j * d) / 2)));
+      const { wide = 1, tall = 1, deep = wide, yaw = 0 } = s;
+      const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
+      const w = turned ? b.d * deep : b.w * wide;
+      const d = turned ? b.w * wide : b.d * deep;
+      const hp = Math.round(b.hp * Math.sqrt(wide * deep) * tall);
+      const corners = [-1, 1].flatMap((i) => [-1, 1].map((j) => terrain.height(s.x + (i * w * cos + j * d * sin) / 2, s.z + (j * d * cos - i * w * sin) / 2)));
+      const h = b.h * tall;
       return {
-        id, kind: s.kind, name: b.name, turned, x: s.x, y: Math.min(...corners), z: s.z, w, d, h: b.h * tall, wide, tall,
+        id, kind: s.kind, name: b.name, turned, yaw, cos, sin, hangs: s.kind === 'deck', x: s.x, y: s.top === undefined ? Math.min(...corners) : s.top - h, z: s.z, w, d, h, wide, tall, deep,
         hp, maxHp: hp, team: s.team ?? null, tag: s.tag ?? '', dead: false,
       };
     });
+    this.seen = new Uint32Array(this.buildings.length);
+    for (const b of this.buildings) {
+      const [w, d] = [b.w * Math.abs(b.cos) + b.d * Math.abs(b.sin), b.w * Math.abs(b.sin) + b.d * Math.abs(b.cos)];
+      const [x0, x1] = [b.x - w / 2 - MARGIN, b.x + w / 2 + MARGIN].map((v) => Math.floor(v / SQUARE)) as [number, number];
+      const [z0, z1] = [b.z - d / 2 - MARGIN, b.z + d / 2 + MARGIN].map((v) => Math.floor(v / SQUARE)) as [number, number];
+      for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) this.squares.set(i * 4096 + j, [...(this.squares.get(i * 4096 + j) ?? []), b]);
+    }
+  }
+
+  /** Buildings that stand not farther than ten metres from a place. */
+  private around(x: number, z: number): readonly Building[] {
+    return this.squares.get(Math.floor(x / SQUARE) * 4096 + Math.floor(z / SQUARE)) ?? NONE;
   }
 
   inside(x: number, z: number): boolean {
@@ -101,9 +141,9 @@ export class Arena {
 
   /** Building whose footprint, grown by `pad`, covers the point and whose roof is above `y`. */
   obstacle(x: number, z: number, y: number, pad: number): Building | null {
-    for (const b of this.buildings) {
-      if (b.dead || Math.abs(x - b.x) > b.w / 2 + pad || Math.abs(z - b.z) > b.d / 2 + pad) continue;
-      if (b.y + b.h > y + 1) return b;
+    for (const b of this.around(x, z)) {
+      if (b.dead || b.y + b.h <= y + 1 || (b.hangs && y + HEADROOM < b.y) || !covers(b, x, z, pad)) continue;
+      return b;
     }
     return null;
   }
@@ -111,10 +151,10 @@ export class Arena {
   /** Height of the surface under a mech at height `y`: the terrain, or a roof it stands on. */
   ground(x: number, z: number, y: number): number {
     let h = this.terrain.height(x, z);
-    for (const b of this.buildings) {
+    for (const b of this.around(x, z)) {
       const top = b.y + b.h;
       if (b.dead || top > y + 1 || top <= h) continue;
-      if (Math.abs(x - b.x) <= b.w / 2 && Math.abs(z - b.z) <= b.d / 2) h = top;
+      if (covers(b, x, z, 0)) h = top;
     }
     return h;
   }
@@ -123,13 +163,25 @@ export class Arena {
   ray(o: Vec3, d: Vec3, max: number): RayHit | null {
     let best = this.rayTerrain(o, d, max);
     let building: Building | null = null;
-    for (const b of this.buildings) {
-      if (b.dead) continue;
-      const t = rayBox(o, d, b, best ?? max);
-      if (t !== null) {
-        best = t;
+    const ray = ++this.rays;
+    // Go through the squares under the ray one after another.
+    let i = Math.floor(o.x / SQUARE);
+    let j = Math.floor(o.z / SQUARE);
+    const next = (start: number, dir: number, cell: number) => (dir > 0 ? ((cell + 1) * SQUARE - start) / dir : dir < 0 ? (cell * SQUARE - start) / dir : Infinity);
+    for (let t = 0; t <= (best ?? max);) {
+      for (const b of this.squares.get(i * 4096 + j) ?? NONE) {
+        if (b.dead || this.seen[b.id] === ray) continue;
+        this.seen[b.id] = ray;
+        const hit = rayBox(o, d, b, best ?? max);
+        if (hit === null) continue;
+        best = hit;
         building = b;
       }
+      const [tx, tz] = [next(o.x, d.x, i), next(o.z, d.z, j)];
+      t = Math.min(tx, tz);
+      if (tx <= tz) i += Math.sign(d.x);
+      else j += Math.sign(d.z);
+      if (t === Infinity) break;
     }
     return best === null ? null : { distance: best, building };
   }
@@ -187,6 +239,88 @@ export class Arena {
     return ((i + 0.5) / this.navSize - 0.5) * this.terrain.size;
   }
 
+  /** One bit for each side to which a mech can walk from a cell; falling down a wall counts, climbing it does not. */
+  private links: Uint8Array | null = null;
+  /** Cells from which there is no way back to the rest of the battlefield. */
+  private pits: Uint8Array | null = null;
+
+  private findPits(): void {
+    const n = this.navSize;
+    const { terrain } = this;
+    const links = (this.links = new Uint8Array(n * n));
+    const STEPS = 4;
+    const climb = (MAX_SLOPE * 0.97 * this.nav) / STEPS;
+    const walk = (x: number, z: number, dx: number, dz: number) => {
+      // Both ways at once
+      let h = terrain.height(x, z);
+      let ways = 3;
+      for (let s = 1; s <= STEPS && ways; s++) {
+        const y = terrain.height(x + (dx * s) / STEPS, z + (dz * s) / STEPS);
+        if (y - h > climb) ways &= ~1;
+        if (h - y > climb) ways &= ~2;
+        h = y;
+      }
+      return ways;
+    };
+    for (let k = 0; k < n * n; k++) {
+      const [i, j] = [k % n, Math.floor(k / n)];
+      const [x, z] = [this.centre(i), this.centre(j)];
+      if (i < n - 1) {
+        const w = walk(x, z, this.nav, 0);
+        if (w & 1) links[k]! |= 1;
+        if (w & 2) links[k + 1]! |= 2;
+      }
+      if (j < n - 1) {
+        const w = walk(x, z, 0, this.nav);
+        if (w & 1) links[k]! |= 4;
+        if (w & 2) links[k + n]! |= 8;
+      }
+    }
+    // The largest region in which one can walk everywhere, then all places from which it can be reached
+    const open = (this.open ??= this.buildNav());
+    const region = new Uint8Array(n * n);
+    let main: number[] = [];
+    for (let k = 0; k < n * n; k++) {
+      if (open[k] !== 1 || region[k]) continue;
+      const list = [k];
+      region[k] = 1;
+      for (let head = 0; head < list.length; head++) {
+        const c = list[head]!;
+        for (const to of [c - 1, c + 1, c - n, c + n]) {
+          if (to < 0 || to >= n * n || region[to] || open[to] !== 1 || Math.abs((to % n) - (c % n)) > 1) continue;
+          region[to] = 1;
+          list.push(to);
+        }
+      }
+      if (list.length > main.length) main = list;
+    }
+    const pits = new Uint8Array(n * n).fill(1);
+    for (const k of main) pits[k] = 0;
+    for (let head = 0; head < main.length; head++) this.arrivals(main[head]!, (to) => {
+      if (!pits[to]) return;
+      pits[to] = 0;
+      main.push(to);
+    });
+    this.pits = pits;
+  }
+
+  /** Cells next to `k` from which one can walk or fall into it. */
+  private arrivals(k: number, visit: (from: number) => void): void {
+    const n = this.navSize;
+    const links = this.links!;
+    const i = k % n;
+    if (i > 0 && links[k - 1]! & 1) visit(k - 1);
+    if (i < n - 1 && links[k + 1]! & 2) visit(k + 1);
+    if (k >= n && links[k - n]! & 4) visit(k - n);
+    if (k < n * (n - 1) && links[k + n]! & 8) visit(k + n);
+  }
+
+  /** Steepest slope that can be climbed here. Whoever fell into a hole may haul itself up its walls. */
+  climb(x: number, z: number): number {
+    if (!this.pits) this.findPits();
+    return this.pits![this.cellOf(z) * this.navSize + this.cellOf(x)] ? 6 : MAX_SLOPE;
+  }
+
   private buildNav(): Uint8Array {
     const n = this.navSize;
     const open = new Uint8Array(n * n);
@@ -209,10 +343,12 @@ export class Arena {
     }
     for (const b of this.buildings) {
       if (b.dead) continue;
+      if (b.hangs && b.y > terrain.height(b.x, b.z) + HEADROOM) continue;
       const pad = 5;
-      for (let j = this.cellOf(b.z - b.d / 2 - pad); j <= this.cellOf(b.z + b.d / 2 + pad); j++) {
-        for (let i = this.cellOf(b.x - b.w / 2 - pad); i <= this.cellOf(b.x + b.w / 2 + pad); i++) {
-          if (Math.abs(this.centre(i) - b.x) < b.w / 2 + pad && Math.abs(this.centre(j) - b.z) < b.d / 2 + pad) open[j * n + i] = 0;
+      const reach = Math.hypot(b.w, b.d) / 2 + pad;
+      for (let j = this.cellOf(b.z - reach); j <= this.cellOf(b.z + reach); j++) {
+        for (let i = this.cellOf(b.x - reach); i <= this.cellOf(b.x + reach); i++) {
+          if (covers(b, this.centre(i), this.centre(j), pad)) open[j * n + i] = 2;
         }
       }
     }
@@ -235,13 +371,13 @@ export class Arena {
     dist[cell] = 0;
     queue[tail++] = cell;
     // A goal next to a wall or on a roof still has to spread to open ground around it.
-    if (!open[cell]) {
+    if (open[cell] !== 1) {
       const gi = cell % n;
       const gj = Math.floor(cell / n);
       for (let j = Math.max(0, gj - 3); j <= Math.min(n - 1, gj + 3); j++) {
         for (let i = Math.max(0, gi - 3); i <= Math.min(n - 1, gi + 3); i++) {
           const k = j * n + i;
-          if (open[k] && dist[k] === UNREACHED) {
+          if (open[k] === 1 && dist[k] === UNREACHED) {
             dist[k] = 1;
             queue[tail++] = k;
           }
@@ -253,7 +389,7 @@ export class Arena {
       const next = dist[k]! + 1;
       const i = k % n;
       const visit = (to: number) => {
-        if (open[to] && dist[to] === UNREACHED) {
+        if (open[to] === 1 && dist[to] === UNREACHED) {
           dist[to] = next;
           queue[tail++] = to;
         }
@@ -263,14 +399,45 @@ export class Arena {
       if (k >= n) visit(k - n);
       if (k < n * (n - 1)) visit(k + n);
     }
-    this.fields.set(key, { at: now, cell, dist });
+    this.fields.set(key, { at: now, cell, dist, queue: queue.subarray(0, tail) });
     return dist;
+  }
+
+  /** Add the places from which one has to drop down a wall first, or climb out of a hole. */
+  private widen(key: string): void {
+    const f = this.fields.get(key)!;
+    if (!f.queue) return;
+    const n = this.navSize;
+    const { dist } = f;
+    const queue = new Int32Array(n * n);
+    queue.set(f.queue);
+    let tail = f.queue.length;
+    f.queue = null;
+    const open = (this.open ??= this.buildNav());
+    if (!this.pits) this.findPits();
+    const pits = this.pits!;
+    const reached = tail;
+    for (let head = 0; head < tail; head++) {
+      const k = queue[head]!;
+      const next = head < reached ? DETOUR : Math.min(UNREACHED - 1, dist[k]! + 1);
+      const visit = (from: number) => {
+        if (open[from] === 2 || dist[from] !== UNREACHED) return;
+        dist[from] = next;
+        queue[tail++] = from;
+      };
+      this.arrivals(k, visit);
+      const i = k % n;
+      if (i > 0 && pits[k - 1]) visit(k - 1);
+      if (i < n - 1 && pits[k + 1]) visit(k + 1);
+      if (k >= n && pits[k - n]) visit(k - n);
+      if (k < n * (n - 1) && pits[k + n]) visit(k + n);
+    }
   }
 
   /** Length of the walk in metres, or null when the goal cannot be reached. */
   pathLength(key: string, from: Vec2, goal: Vec2, now: number): number | null {
     const d = this.field(key, goal, now)[this.cellOf(from.z) * this.navSize + this.cellOf(from.x)]!;
-    return d === UNREACHED ? null : d * NAV;
+    return d >= DETOUR ? null : d * this.nav;
   }
 
   /** Heading of the next stretch of the way to the goal, or null when there is no way. */
@@ -279,6 +446,7 @@ export class Arena {
     const dist = this.field(key, goal, now);
     let i = this.cellOf(from.x);
     let j = this.cellOf(from.z);
+    if (dist[j * n + i] === UNREACHED) this.widen(key);
     // Look a few cells ahead to smooth out the grid.
     for (let hop = 0; hop < 3; hop++) {
       let best = dist[j * n + i]!;
@@ -322,7 +490,26 @@ export class Arena {
   }
 }
 
+/** Height that a mech needs below a bridge */
+const HEADROOM = 13;
+
+/** Whether a place lies in the footprint of a building, grown by `pad`. */
+export function covers(b: Building, x: number, z: number, pad: number): boolean {
+  const [dx, dz] = [x - b.x, z - b.z];
+  return Math.abs(dx * b.cos - dz * b.sin) <= b.w / 2 + pad && Math.abs(dx * b.sin + dz * b.cos) <= b.d / 2 + pad;
+}
+
+/** How deep a place lies in a building: 0.5 at a wall, 0 in the middle; and the direction of the wall that is nearest. */
+export function depth(b: Building, x: number, z: number): { depth: number; along: Vec2 } {
+  const [dx, dz] = [x - b.x, z - b.z];
+  const [u, v] = [Math.abs(dx * b.cos - dz * b.sin), Math.abs(dx * b.sin + dz * b.cos)];
+  // The wall that sticks out least is the one that was walked into.
+  return { depth: Math.max(u / b.w, v / b.d), along: u - b.w / 2 > v - b.d / 2 ? { x: b.sin, z: b.cos } : { x: b.cos, z: -b.sin } };
+}
+
 function rayBox(o: Vec3, d: Vec3, b: Building, max: number): number | null {
+  const [ox, oz] = [(o.x - b.x) * b.cos - (o.z - b.z) * b.sin, (o.x - b.x) * b.sin + (o.z - b.z) * b.cos];
+  const [vx, vz] = [d.x * b.cos - d.z * b.sin, d.x * b.sin + d.z * b.cos];
   let near = 0;
   let far = max;
   const slab = (origin: number, dir: number, lo: number, hi: number): boolean => {
@@ -333,7 +520,7 @@ function rayBox(o: Vec3, d: Vec3, b: Building, max: number): number | null {
     far = Math.min(far, Math.max(a, c));
     return near <= far;
   };
-  return slab(o.x, d.x, b.x - b.w / 2, b.x + b.w / 2)
-    && slab(o.z, d.z, b.z - b.d / 2, b.z + b.d / 2)
+  return slab(ox, vx, -b.w / 2, b.w / 2)
+    && slab(oz, vz, -b.d / 2, b.d / 2)
     && slab(o.y, d.y, b.y, b.y + b.h) ? near : null;
 }

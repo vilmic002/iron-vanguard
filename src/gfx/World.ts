@@ -1,5 +1,5 @@
 import {
-  ACESFilmicToneMapping, Color, DirectionalLight, Fog, Group, HalfFloatType, HemisphereLight, Mesh, MeshStandardMaterial, PCFShadowMap, PMREMGenerator, PerspectiveCamera, Scene,
+  BufferAttribute, DoubleSide, ACESFilmicToneMapping, AdditiveBlending, Color, CylinderGeometry, DirectionalLight, Fog, Group, HalfFloatType, HemisphereLight, Mesh, MeshBasicMaterial, MeshStandardMaterial, PCFShadowMap, PlaneGeometry, PMREMGenerator, PerspectiveCamera, Scene,
   ShaderChunk, Vector2, Vector3, WebGLRenderer, type BufferGeometry, type Material, type Object3D, type Texture, WebGLRenderTarget,
 } from 'three';
 import { SUPPORT } from '../sim/abilities';
@@ -24,6 +24,8 @@ import { Scenery } from './Scenery';
 import { ShapeBuilder } from './shapes';
 import { Sky } from './Sky';
 import { cloudTexture, groundSurfaces, spriteTexture } from './textures';
+import { WATER } from '../sim/streets';
+import { Troops } from './Troops';
 import { Spring, UnitModel, dip, glowWarm } from './UnitModel';
 
 /** What the pilot's place shows besides the world. */
@@ -102,6 +104,9 @@ export class World {
   private readonly buildings: Buildings;
   private readonly effects: Effects;
   private readonly scenery: Scenery;
+  private readonly troops = new Troops();
+  /** Column of light above the goal of the moment */
+  private readonly beacon = new Group();
   private readonly cockpit: Cockpit;
   private readonly models = new Map<number, UnitModel>();
   private readonly environment: WebGLRenderTarget;
@@ -144,7 +149,22 @@ export class World {
     this.effects = new Effects(sprites, { near: look.fogNear, far: look.fogFar }, look.dust);
     this.scenery = new Scenery(arena, look, surfaces.rock, [mission.start, ...mission.flats]);
     this.cockpit = new Cockpit(chassis, look, this.environment.texture, pictures, this.screen.texture);
-    this.scene.add(this.sky.mesh, buildGround(arena.terrain, surfaces), this.buildings.group, this.scenery.group, this.effects.group, this.camera);
+    // Open at both ends and fading upwards
+    const column = new CylinderGeometry(1.6, 1.6, 90, 20, 1, true).translate(0, 45, 0);
+    const fade = (g: BufferGeometry, top: number) => g.setAttribute('color', new BufferAttribute(new Float32Array(Array.from({ length: g.getAttribute('position').count }, (_, i) => (g.getAttribute('position').getY(i) > 1 ? top : 1)).flatMap((v) => [v, v * 0.72, v * 0.25])), 3));
+    const light = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, fog: false });
+    fade(column, 0);
+    const ring = new CylinderGeometry(9, 9, 2.4, 40, 1, true).translate(0, 1.2, 0);
+    fade(ring, 0);
+    this.beacon.add(new Mesh(column, light), new Mesh(ring, light));
+    this.beacon.visible = false;
+    if (arena.terrain.biome === 'city') {
+      // The sea beyond the quay
+      const water = new Mesh(new PlaneGeometry(3000, 2600).rotateX(-Math.PI / 2).translate(400, WATER, 0), new MeshStandardMaterial({ color: 0x0a1c28, roughness: 0.12, metalness: 0.6, normalMap: surfaces.soil.normal, normalScale: new Vector2(0.25, 0.25) }));
+      water.receiveShadow = true;
+      this.scene.add(water);
+    }
+    this.scene.add(this.troops.group, this.beacon, this.sky.mesh, buildGround(arena.terrain, surfaces), this.buildings.group, this.scenery.group, this.effects.group, this.camera);
   }
 
   resize(aspect: number): void {
@@ -272,6 +292,8 @@ export class World {
     this.effects.buildings(this.arena.buildings, dt);
     this.moveParts(dt);
     this.effects.mines(battle.mines);
+    this.troops.update(battle.infantry);
+    this.guide(battle, shot !== null);
     for (const p of this.planes) {
       p.time += dt;
       const far = p.time * 175;
@@ -294,6 +316,20 @@ export class World {
     this.scenery.update(this.time, this.camera.position, this.renderer.domElement.height * 0.9);
     this.open = shot ? 0 : clamp(this.open + (this.zoom ? dt : -dt) * 9, 0, 1);
     this.show(!shot && mode === 'cockpit', player, mode);
+  }
+
+  /** Stand the column of light where the player has to go. */
+  private guide(battle: Battle, film: boolean): void {
+    const goal = battle.objectives.find((o) => o.state === 'active' && !o.bonus && o.marker)?.marker;
+    this.beacon.visible = !!goal && !film && battle.phase === 'fighting' && this.vision === 0;
+    if (!goal) return;
+    const far = distance2d(goal, battle.player.mech);
+    this.beacon.position.set(goal.x, this.arena.terrain.height(goal.x, goal.z), goal.z);
+    const [column, ring] = this.beacon.children as [Mesh<BufferGeometry, MeshBasicMaterial>, Mesh];
+    // Wider from afar, so that it stays visible
+    column.scale.set(1 + far / 260, 1, 1 + far / 260);
+    column.material.opacity = clamp((far - 110) / 120, 0, 1) * 0.3 + 0.05;
+    ring.scale.setScalar(1 + 0.08 * Math.sin(this.time * 3));
   }
 
   get zoomed(): boolean {
@@ -378,6 +414,7 @@ export class World {
     this.renderer.shadowMap.type = PCFShadowMap;
     this.filter.vision = this.vision;
     glowWarm(this.vision === 2 ? (this.look.night ? 1.6 : 4) : 0);
+    this.troops.warm(this.vision === 2 ? (this.look.night ? 1.4 : 3.4) : 0);
     // Light is not heat: in the thermal view windows and lamps stay dark and only machines and fire stand out.
     const lamps = this.vision === 2 ? [...this.buildings.lights, ...this.scenery.lights] : [];
     const lit = lamps.map((l) => l.clone());
