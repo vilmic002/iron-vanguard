@@ -1,4 +1,4 @@
-import { challenge, setSparring } from '../src/sim/sparring';
+import { awake, challenge } from '../src/sim/sparring';
 import { describe, expect, it } from 'vitest';
 import { NO_INPUT, type Battle } from '../src/sim/battle';
 import type { ChassisId } from '../src/sim/chassis';
@@ -215,13 +215,15 @@ describe('test range', () => {
     run(b, NO_INPUT, 10);
     expect(b.record.damageTaken).toBe(damageTaken);
   });
-  it('everybody attacks and stops again from the menu', () => {
+  it('a fighter that was destroyed comes back fighting, the others come back calm', () => {
     const b = missionBattle('range', defaultLoadout('kolos'), 1);
-    setSparring(b, 2);
+    const [foe, other] = [b.hostiles().find((u) => u.chassis.id === 'sakal')!, b.hostiles().find((u) => u.chassis.id === 'kondor')!];
+    b.setTarget(foe);
+    challenge(b);
+    foe.deadFor = other.deadFor = 0;
     run(b, NO_INPUT, 6);
-    expect(b.hostiles().filter((u) => u.target).length).toBeGreaterThan(5);
-    setSparring(b, 0);
-    run(b, NO_INPUT, 3);
-    expect(b.hostiles().some((u) => u.target)).toBe(false);
+    expect(b.hostiles().filter(awake).map((u) => u.chassis.id)).toEqual(['sakal']);
+    expect(b.hostiles().filter(awake)[0]).not.toBe(foe);
+    expect(b.hostiles().some((u) => u.chassis.id === 'kondor')).toBe(true);
   });
 });

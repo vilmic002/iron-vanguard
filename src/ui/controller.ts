@@ -12,7 +12,7 @@ const LEFT: Label[] = [
 ];
 const RIGHT: Label[] = [
   [16, 'RT', 'weapon group 1', '', 494, 42], [44, 'RB', 'weapon group 5', '', 494, 66], [72, 'Y', 'cockpit / outside view', 'hold: equipment', 488, 96],
-  [96, 'B', 'weapon group 4', '', 510, 117], [120, 'X', 'select target', 'hold: nearest enemy', 466, 118], [152, 'A', 'hold: jump jets', '', 488, 140],
+  [96, 'B', 'weapon group 4', '', 510, 117], [120, 'X', 'select target', 'hold: the one you aim at', 466, 118], [152, 'A', 'hold: jump jets', '', 488, 140],
   [178, 'Right stick', 'aim the torso', 'R3: centre / follow', 448, 172], [210, 'Menu', 'pause', '', 432, 104],
 ];
 

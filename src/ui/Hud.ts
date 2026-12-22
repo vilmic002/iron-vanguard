@@ -735,7 +735,7 @@ export class Hud {
       [0, -1, 'MARK', GREEN, `${t('SCAN')}${wait(kit.scan, SCAN.reload)}`, tone(kit.scan === 1, b.contacts.scanning > 0)],
       [1, 0, `${t('FLARES')} ${kit.flares}`, tone(kit.flares > 0, kit.flaring > 0), `${t(special.short)}${kit.working > 0 ? '' : wait(kit.special, special.reload)}`, tone(kit.special === 1, kit.working > 0)],
       [0, 1, 'SNEAK', player.silent ? BLUE : GREEN, `${t('SUPPORT')} ${kit.support}`, tone(kit.support > 0)],
-      b.sparring === null ? [-1, 0, next ? orders[next] : '—', next ? GREEN : DIM, 'COOLANT', '#7fe4ff']
+      !b.sparring ? [-1, 0, next ? orders[next] : '—', next ? GREEN : DIM, 'COOLANT', '#7fe4ff']
         : [-1, 0, player.target ? (awake(player.target) ? 'CEASE FIRE' : 'FIGHT ME') : '—', player.target ? GREEN : DIM, 'COOLANT', '#7fe4ff'],
     ];
     const step = r.h / rows.length;

@@ -14,7 +14,7 @@ import { Battle, NO_INPUT, type BattleEvent, type PlayerInput, type Projectile }
 import { DIFFICULTIES, followButtons, parseSave, settle } from './sim/campaign';
 import { CHASSIS } from './sim/chassis';
 import type { MechState } from './sim/mech';
-import { challenge, setSparring } from './sim/sparring';
+import { challenge } from './sim/sparring';
 import { regroup, type Loadout } from './sim/loadout';
 import { BOMBS, SUPPORT_CHARGES, type SupportId } from './sim/abilities';
 import { MISSIONS, createArena, wingmanLoadout, type MissionId } from './sim/missions';
@@ -129,10 +129,6 @@ const menus = new Menus(ui, {
   },
   launch: (id, loadout) => void launch(id, loadout),
   resume,
-  sparring: {
-    get: () => session?.battle.sparring ?? 0,
-    set: (mode) => session && setSparring(session.battle, mode),
-  },
   leave() {
     if (session) close(session.battle.phase === 'fighting');
   },
@@ -394,7 +390,7 @@ function buttons({ pressed, tapped, held, move, player }: InputFrame): void {
   if (tapped.has(Btn.Y)) battle.cameraMode = battle.cameraMode === 'chase' ? 'cockpit' : 'chase';
   if (held.has(Btn.Y)) battle.activate();
   if (tapped.has(Btn.X)) battle.selectTarget();
-  if (held.has(Btn.X)) battle.selectNearest();
+  if (held.has(Btn.X)) battle.selectAimed();
   if (tapped.has(Btn.L3)) {
     s.world.nextZoom();
     sound.click('ok');
@@ -417,7 +413,7 @@ function buttons({ pressed, tapped, held, move, player }: InputFrame): void {
   if (tapped.has(Btn.Down)) battle.toggleSilent();
   // A long press releases coolant.
   if (tapped.has(Btn.Left)) {
-    if (battle.sparring === null) battle.orderNext();
+    if (!battle.sparring) battle.orderNext();
     else {
       const on = challenge(battle);
       sound.click(on === null ? 'no' : 'ok');

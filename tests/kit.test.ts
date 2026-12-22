@@ -61,6 +61,28 @@ describe('contacts', () => {
     expect(b.cycled).toEqual({ index: 4, count: 4 });
   });
 
+  it('holding X takes the enemy in the reticle, also in the middle of a round of X', () => {
+    const b = field('sakal');
+    const [middle, near, side] = [foe(b, 0, -260), foe(b, 60, -90), foe(b, -70, -200)];
+    aim(b, middle);
+    for (let presses = 1; presses < 6; presses++) {
+      b.setTarget(near);
+      for (let i = 0; i < presses; i++) b.selectTarget();
+      b.selectAimed();
+      expect(b.player.target).toBe(middle);
+      expect(b.cycled).toBeNull();
+    }
+    aim(b, side);
+    b.selectAimed();
+    expect(b.player.target).toBe(side);
+    // Nobody there: the target stays.
+    b.player.mech.torsoYaw = 1.5;
+    b.takeEvents();
+    b.selectAimed();
+    expect(b.player.target).toBe(side);
+    expect(b.takeEvents().some((e) => e.type === 'denied')).toBe(true);
+  });
+
   it('looking through the scope marks an enemy', () => {
     const b = field('sakal');
     const u = foe(b, 0, -500);

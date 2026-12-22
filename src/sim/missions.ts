@@ -3,7 +3,7 @@ import { Arena, type BuildingKind, type BuildingSpec } from './arena';
 import type { Battle, MissionScript } from './battle';
 import { VEHICLES, type ChassisId, type VehicleId } from './chassis';
 import type { Unit } from './unit';
-import { awake, CARRIER, settleIn } from './sparring';
+import { awake, rouse } from './sparring';
 import { defaultGroup, defaultLoadout, type Loadout } from './loadout';
 import { cityBlocks } from './city';
 import { standing } from './infantry';
@@ -542,7 +542,7 @@ function lessons(): Lesson[] {
     { text: 'D-pad ↓: sneak', say: 'D-pad down makes the mech crouch and walk quietly. Press it again to stand up.', done: (b) => b.player.silent },
     { text: 'D-pad →: drop flares', say: 'D-pad right drops flares against missiles. Hold it for the special ability of your mech.', done: (b) => b.kit.flaring > 0 },
     { text: 'D-pad ←: give your wingman an order', say: 'D-pad left commands your wingman. Each press gives the order that the display shows.', needs: (b) => b.wingmen.length > 0, begin: (b) => { ordered = b.wingmen[0]?.ai!.order; }, done: (b) => b.wingmen[0]?.ai!.order !== ordered },
-    { text: 'Destroy the remaining targets', say: 'Hold X to target the nearest enemy, hold L3 for cruise control. Now finish the exercise.', done: (b) => b.hostiles().length === 0 },
+    { text: 'Destroy the remaining targets', say: 'Hold X to target the enemy you aim at, hold L3 for cruise control. Now finish the exercise.', done: (b) => b.hostiles().length === 0 },
   ];
 }
 
@@ -682,14 +682,13 @@ interface Mark {
   far: number;
   /** Walks this far to both sides */
   roam?: number;
-  tag?: string;
 }
 const MARKS: Mark[] = [
   { kind: 'tank', x: -28, far: 100 }, { kind: 'sakal', x: 26, far: 150 }, { kind: 'truck', x: -60, far: 230 }, { kind: 'scout', x: 0, far: 300, roam: 75 },
   { kind: 'kondor', x: 40, far: 400 }, { kind: 'tank', x: -95, far: 415 }, { kind: 'heli', x: 60, far: 340, roam: 60 }, { kind: 'rys', x: 0, far: 520, roam: 90 },
   { kind: 'turret', x: -50, far: 650 }, { kind: 'tank', x: 40, far: 800 }, { kind: 'kolos', x: -20, far: 1000 }, { kind: 'turret', x: 60, far: 1130 },
   // For trying flares, shield, cloak and silent running
-  { kind: 'truck', x: 165, far: 190, tag: CARRIER },
+  { kind: 'truck', x: 165, far: 190 },
 ];
 const isVehicle = (kind: Mark['kind']): kind is VehicleId => kind in VEHICLES;
 
@@ -701,14 +700,12 @@ function range(): MissionScript {
     const u = isVehicle(m.kind) ? b.addVehicle(1, m.kind, { x: m.x, z }, { sight: 0 }) : b.addMech(1, variant(m.kind), { x: m.x, z }, { sight: 0 });
     if (m.roam) Object.assign(u.ai!, { patrol: [{ x: m.x - m.roam, z }, { x: m.x + m.roam, z }], pace: 0.4 });
     else u.ai!.post = { x: m.x, z };
-    u.tag = m.tag ?? '';
-    settleIn(b, u);
     return u;
   };
   return {
     start(b) {
       b.guarded = true;
-      b.sparring = 0;
+      b.sparring = true;
       for (const m of MARKS) units.push(place(b, m));
       b.addObjective({ id: 'damage', text: 'Damage in the last 5 s:' });
       b.addObjective({ id: 'live', text: 'D-pad ←: the selected target fights you', bonus: true });
@@ -719,7 +716,9 @@ function range(): MissionScript {
         if ((u.deadFor ?? 0) < 2.5) return;
         // Past the time after which wrecks are cleared away
         u.deadFor = 999;
-        units[i] = place(b, MARKS[i]!);
+        const next = (units[i] = place(b, MARKS[i]!));
+        // Whoever was fighting goes on fighting.
+        if (awake(u)) rouse(next, true);
       });
       const foes = units.filter((u) => awake(u) && u.deadFor === null).length;
       b.objective('live').progress = foes ? `(${foes})` : '';

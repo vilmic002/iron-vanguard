@@ -29,7 +29,7 @@ Zvuky, hlasy a hudba sú nahrávky v `src/audio`, vytvárajú ich `scripts/sound
 | Zbraňové skupiny 1 až 4 | RT LT RB LB | J K L U |
 | Skokové motory | A (držať) | medzerník |
 | Vypustiť chladivo | B (držať) | F |
-| Vybrať cieľ / najbližší nepriateľ | X / podržať X | T / G |
+| Vybrať cieľ / cieľ, na ktorý mierim | X / podržať X | T / G |
 | Kokpit alebo pohľad zvonka | Y | C |
 | Priblíženie / tempomat | L3 / podržať L3 | Z / V |
 | Nočné videnie, termovízia / výkon | View / podržať View | N / P |

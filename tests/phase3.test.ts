@@ -28,16 +28,6 @@ describe('third round of changes', () => {
     expect(distance2d(heli.mech, b.player.mech)).toBeLessThan(290);
   });
 
-  it('holding X selects the nearest enemy', () => {
-    const b = quiet();
-    const { mech } = b.player;
-    b.addVehicle(1, 'scout', { x: mech.x + 90, z: mech.z });
-    const near = b.addVehicle(1, 'scout', { x: mech.x - 45, z: mech.z });
-    b.step(NO_INPUT, 1 / 60);
-    b.selectNearest();
-    expect(b.player.target).toBe(near);
-  });
-
   it('an order without a target is refused, the same order twice is confirmed only once by voice', () => {
     const b = quiet();
     b.player.target = null;

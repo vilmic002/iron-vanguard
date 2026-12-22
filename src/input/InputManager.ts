@@ -15,6 +15,8 @@ const KEY_BUTTONS: Record<string, number> = {
 /** Keys that act as a long press. */
 const KEY_HOLDS: Record<string, number> = { KeyG: Btn.X, KeyV: Btn.L3, KeyP: Btn.View, KeyB: Btn.Y, KeyR: Btn.Up, KeyH: Btn.Right, KeyY: Btn.R3 };
 const HOLD = 420;
+/** X is held to catch a moving target, so it takes less. */
+const holdTime = (button: number) => (button === Btn.X ? 230 : HOLD);
 const ARROWS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 const PAD_ARROWS: readonly [number, Direction][] = [[Btn.Up, 'up'], [Btn.Down, 'down'], [Btn.Left, 'left'], [Btn.Right, 'right']];
 const REPEAT_DELAY = 380;
@@ -107,7 +109,7 @@ export class InputManager {
       for (const i of down) {
         const start = this.since.get(i);
         if (start === undefined) this.since.set(i, fresh ? -1 : now);
-        else if (start >= 0 && now - start > HOLD) {
+        else if (start >= 0 && now - start > holdTime(i)) {
           held.add(i);
           this.since.set(i, -1);
         }

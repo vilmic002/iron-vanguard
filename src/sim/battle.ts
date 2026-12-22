@@ -140,8 +140,8 @@ export class Battle {
   };
   /** Unit that the aim assist holds on to. */
   assisted: Unit | null = null;
-  /** On the test range: who attacks, as an index into SPARRING; null in every other mission */
-  sparring: number | null = null;
+  /** On the test range the player calls single targets to a fight. */
+  sparring = false;
   private readonly chainTimer = [0, 0, 0, 0, 0];
   assist: number;
   /** Sniper mode: no aim assist, shots go exactly where the player points. */
@@ -450,11 +450,25 @@ export class Battle {
     return this.time < this.cycle.until ? { index: this.cycle.index + 1, count: this.cycle.list.length } : null;
   }
 
-  /** The most dangerous enemy: whoever attacks the player first, then whoever is nearest. */
-  selectNearest(): void {
-    const { mech } = this.player;
-    const danger = (u: Unit) => distance2d(u.mech, mech) * (u.target === this.player ? 0.5 : 1);
-    this.setTarget(this.contacts.list.map((c) => c.unit).sort((a, b) => danger(a) - danger(b))[0] ?? null);
+  /** The enemy in the middle of the view, or right beside it, whatever the present target or its turn in the order of X. */
+  selectAimed(): void {
+    const pose = cameraPose(this.player.mech, this.player.chassis, this.cameraMode, this.arena);
+    const cone = this.precise ? 0.04 : 0.14;
+    const found = this.hostiles()
+      .map((u) => {
+        const far = distance2d(u.mech, pose);
+        return { u, far, off: Math.max(0, this.offAxis(u) - Math.atan2(u.chassis.radius, far)), clear: this.arena.clear(pose, centre(u)) };
+      })
+      .filter(({ u, off, clear }) => off < cone && (clear || this.contacts.get(u) !== null))
+      // Whoever can be seen comes before those behind a hill, and the front one before those behind it.
+      .sort((p, q) => Number(q.clear) - Number(p.clear) || p.off - q.off || p.far - q.far)[0]?.u;
+    if (!found) {
+      this.events.push({ type: 'denied', text: 'Nobody in the reticle.' });
+      return;
+    }
+    this.cycle.until = 0;
+    this.contacts.report(found, true);
+    this.setTarget(found);
   }
 
   /** Tag the enemy nearest to the reticle for good, or take the tag away again. */
