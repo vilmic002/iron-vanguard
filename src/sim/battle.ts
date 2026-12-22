@@ -1492,6 +1492,8 @@ export class Battle {
     u.fallen = 0;
     u.felledBy = by;
     u.mech.speed = 0;
+    // Whatever it was going to do, it cannot get there any more.
+    if (u.ai) u.ai.plan = null;
     u.mobility = { ...u.mobility, maxSpeed: 0, jetTime: 0 };
     this.events.push({ type: 'toppled', unit: u });
   }
