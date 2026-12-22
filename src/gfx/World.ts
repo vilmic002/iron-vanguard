@@ -41,9 +41,10 @@ export class World {
     this.resize();
   }
 
+  /** Follow the laid-out canvas; window.innerHeight can be stale after a rotation on iOS. */
   resize(): void {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const { clientWidth: w, clientHeight: h } = this.renderer.domElement;
+    if (w === 0 || h === 0) return;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;

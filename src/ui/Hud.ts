@@ -113,6 +113,7 @@ export class Hud {
       `Z plochy: ${matchMedia('(display-mode: standalone)').matches ? 'áno' : 'nie'}`,
       `Výkon: ${i.frame.fps.toFixed(1)} fps, 1 % min ${i.frame.low.toFixed(1)} (${i.frame.seconds.toFixed(0)} s)`,
       `Scéna: ${i.mechCount} mechov, ${i.drawCalls} draw calls, ${i.triangles} trojuholníkov, ${i.resolution}`,
+      `Displej: ${screen.width}×${screen.height}, okno ${innerWidth}×${innerHeight}, stránka ${document.documentElement.clientWidth}×${document.documentElement.clientHeight}`,
       `Ovládač: ${pad ? `${pad.id}, mapovanie ${pad.mapping || 'neštandardné'}, ${pad.axes.length} osí` : 'nepripojený'}`,
       `Nestlačené tlačidlá: ${missing}`,
     ].join('\n');

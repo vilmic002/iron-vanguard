@@ -10,10 +10,11 @@
 
 ## Fázy
 
-- [ ] **0. Overenie**: kód hotový, čaká na test na iPhone
+- [ ] **0. Overenie**: ovládač a výkon na iPhone overené
   - [x] scéna, chôdza, nezávislé torzo, vstup z ovládača, meranie fps, offline režim
-  - [ ] ovládač funguje na iPhone, všetky potrebné tlačidlá reagujú
-  - [ ] 60 fps so štyrmi mechmi
+  - [x] ovládač funguje na iPhone v hre z plochy, reagujú všetky tlačidlá okrem Home
+  - [x] 60 fps: namerané 59,9 fps s 21 mechmi (1 % min 50,8)
+  - [ ] hra vypĺňa celý displej (report ukázal výšku 340 namiesto 402 bodov)
   - [ ] Capacitor a ovládač vo WKWebView (vyžaduje Mac, najneskôr po fáze 1)
 - [ ] **1. Pocit z boja**: 1 mech, 3 zbrane, teplo, 1 typ nepriateľa, HUD, zvuk
 - [ ] **2. Hĺbka boja**: poškodenie po častiach, zameriavanie rakiet, 4 triedy mechov, lepšia AI

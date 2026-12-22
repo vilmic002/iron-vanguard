@@ -65,6 +65,7 @@ function interpolate(a: MechState, b: MechState, t: number): MechState {
 let last = performance.now();
 let accumulator = 0;
 let lastText = 0;
+let needsResize = false;
 let summary = stats.summary();
 
 function frame(now: number): void {
@@ -83,6 +84,11 @@ function frame(now: number): void {
     before = mechs.map((m) => ({ ...m }));
     mechs.forEach((m, i) => stepMech(m, i === 0 ? controls : patrol, terrain, STEP));
     accumulator -= STEP;
+  }
+  // Resizing clears the canvas, so do it right before drawing.
+  if (needsResize) {
+    needsResize = false;
+    world.resize();
   }
   const t = accumulator / STEP;
   world.render(mechs.map((m, i) => interpolate(before[i]!, m, t)));
@@ -109,7 +115,7 @@ function frame(now: number): void {
 setMechCount(4);
 requestAnimationFrame(frame);
 
-window.addEventListener('resize', () => world.resize());
+new ResizeObserver(() => (needsResize = true)).observe(world.renderer.domElement);
 
 async function keepAwake(): Promise<void> {
   try {

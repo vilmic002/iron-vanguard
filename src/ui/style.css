@@ -32,6 +32,7 @@ button:active { background: #8a5420; }
 .btn { font-size: 10px; padding: 1px 4px; border: 1px solid rgba(255, 190, 110, .3); border-radius: 3px; opacity: .6; }
 .btn.seen { border-color: #7fd06a; color: #a5ec92; opacity: 1; }
 .btn.down { background: #ffb04d; color: #14100c; opacity: 1; }
+#ui > .reticle { position: fixed; }
 .reticle { top: 50%; left: 50%; width: 22px; height: 22px; margin: -11px; border: 1px solid #ffb04d; border-radius: 50%; }
 .reticle::after { content: ''; position: absolute; inset: 9px; background: #ffb04d; border-radius: 50%; }
 .rotate { display: none; inset: 0; place-items: center; font-size: 20px; }
