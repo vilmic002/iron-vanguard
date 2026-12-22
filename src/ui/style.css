@@ -54,6 +54,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .title { display: flex; flex-direction: column; justify-content: space-between; }
 .title footer { color: #ffc04a; display: flex; gap: 8px; align-items: baseline; text-shadow: 0 1px 4px #000; }
 .title footer span { margin-left: auto; color: #8fa797; }
+.version { position: absolute; top: 4px; right: 0; text-align: right; font-size: 11px; line-height: 1.4; color: #cfe8d6; text-shadow: 0 0 3px #000, 0 1px 4px #000; pointer-events: none; }
 
 .missions, .brief, .settings, .controls, .result { display: flex; flex-direction: column; gap: 10px; }
 .cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; flex: 1; min-height: 0; }
