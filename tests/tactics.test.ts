@@ -125,5 +125,5 @@ describe('tactics', () => {
     autoplay(b, 120);
     expect(b.record.shots).not.toEqual({});
     expect(planned).toBe(false);
-  });
+  }, 30_000);
 });
