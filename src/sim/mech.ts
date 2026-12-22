@@ -1,4 +1,6 @@
-import type { Terrain } from './terrain';
+import { EDGE, MAX_SLOPE, type Arena } from './arena';
+import type { Chassis } from './chassis';
+import { approach, clamp, type Vec3 } from './vec';
 
 /** All axes are in the range -1..1; positive means forward, right and up. */
 export interface MechControls {
@@ -7,12 +9,10 @@ export interface MechControls {
   torsoYaw: number;
   torsoPitch: number;
   centerTorso: boolean;
+  jets: boolean;
 }
 
-export interface MechState {
-  x: number;
-  y: number;
-  z: number;
+export interface MechState extends Vec3 {
   /** Leg heading in radians. Zero faces -Z, positive turns left (three.js convention). */
   heading: number;
   /** Torso angle relative to the legs. */
@@ -22,70 +22,148 @@ export interface MechState {
   speed: number;
   /** Signed distance walked; drives the leg animation. */
   walked: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  airborne: boolean;
+  /** Jump jet fuel, 0..1. */
+  fuel: number;
+  thrusting: boolean;
 }
 
-export const MECH = {
-  /** 50 km/h, reached in four seconds. */
-  maxSpeed: 13.9,
-  reverseSpeed: 7,
-  acceleration: 3.5,
-  braking: 6.5,
-  turnRate: (35 * Math.PI) / 180,
-  torsoRate: (70 * Math.PI) / 180,
-  pitchRate: (45 * Math.PI) / 180,
-  torsoYawLimit: (110 * Math.PI) / 180,
-  torsoPitchUp: (28 * Math.PI) / 180,
-  torsoPitchDown: (22 * Math.PI) / 180,
-  /** Steepest climbable slope, height over distance. */
-  maxSlope: 0.9,
-} as const;
-
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-const approach = (v: number, target: number, step: number) =>
-  v < target ? Math.min(target, v + step) : Math.max(target, v - step);
-
-/** Height of the hip joint and of the pilot's eyes above the ground. */
-export const HIP_HEIGHT = 5.2;
-export const EYE_HEIGHT = HIP_HEIGHT + 2.7;
-/** Distance covered by two steps. */
-export const STRIDE = 10;
+/** What limits the movement of one particular unit. */
+export interface Mobility {
+  chassis: Chassis;
+  maxSpeed: number;
+  jetTime: number;
+  jetThrust: number;
+}
 
 export const NO_CONTROLS: MechControls = {
-  throttle: 0, turn: 0, torsoYaw: 0, torsoPitch: 0, centerTorso: false,
+  throttle: 0, turn: 0, torsoYaw: 0, torsoPitch: 0, centerTorso: false, jets: false,
 };
+const REVERSE = 0.55;
+const JET_RECHARGE = 7;
 
-export function createMech(terrain: Terrain, x = 0, z = 0, heading = 0): MechState {
-  return { x, y: terrain.height(x, z), z, heading, torsoYaw: 0, torsoPitch: 0, speed: 0, walked: 0 };
+export function createMech(arena: Arena, x: number, z: number, heading = 0): MechState {
+  return {
+    x, y: arena.terrain.height(x, z), z, heading, torsoYaw: 0, torsoPitch: 0, speed: 0, walked: 0,
+    vx: 0, vy: 0, vz: 0, airborne: false, fuel: 1, thrusting: false,
+  };
 }
 
-export function stepMech(m: MechState, c: MechControls, terrain: Terrain, dt: number): void {
-  const target = c.throttle >= 0 ? c.throttle * MECH.maxSpeed : c.throttle * MECH.reverseSpeed;
-  const slowing = Math.abs(target) < Math.abs(m.speed) || target * m.speed < 0;
-  m.speed = approach(m.speed, target, (slowing ? MECH.braking : MECH.acceleration) * dt);
-
-  // A fast mech turns more slowly than a standing one.
-  const agility = 1 - 0.4 * (Math.abs(m.speed) / MECH.maxSpeed);
-  m.heading -= c.turn * MECH.turnRate * agility * dt;
+/** Advance one step. Returns the downward speed of a landing, or zero. */
+export function stepMech(m: MechState, c: MechControls, u: Mobility, arena: Arena, dt: number): number {
+  const spec = u.chassis;
+  const agility = 1 - 0.35 * Math.min(1, Math.abs(m.speed) / (u.maxSpeed || 1));
+  m.heading -= c.turn * spec.turnRate * agility * dt;
 
   if (c.centerTorso) {
-    m.torsoYaw = approach(m.torsoYaw, 0, MECH.torsoRate * dt);
-    m.torsoPitch = approach(m.torsoPitch, 0, MECH.pitchRate * dt);
+    m.torsoYaw = approach(m.torsoYaw, 0, spec.torsoRate * dt);
+    m.torsoPitch = approach(m.torsoPitch, 0, spec.torsoRate * 0.6 * dt);
   } else {
-    m.torsoYaw = clamp(m.torsoYaw - c.torsoYaw * MECH.torsoRate * dt, -MECH.torsoYawLimit, MECH.torsoYawLimit);
-    m.torsoPitch = clamp(m.torsoPitch + c.torsoPitch * MECH.pitchRate * dt, -MECH.torsoPitchDown, MECH.torsoPitchUp);
+    m.torsoYaw = clamp(m.torsoYaw - c.torsoYaw * spec.torsoRate * dt, -spec.yawLimit, spec.yawLimit);
+    m.torsoPitch = clamp(m.torsoPitch + c.torsoPitch * spec.torsoRate * 0.6 * dt, -spec.pitchDown, spec.pitchUp);
   }
 
+  m.thrusting = c.jets && u.jetTime > 0 && m.fuel > 0.02 && (m.airborne || m.fuel > 0.15);
+  if (m.thrusting) m.fuel = Math.max(0, m.fuel - dt / u.jetTime);
+  else m.fuel = Math.min(1, m.fuel + dt / (m.airborne ? JET_RECHARGE * 3 : JET_RECHARGE));
+
+  if (m.thrusting && !m.airborne) takeOff(m, 3);
+  if (m.airborne) return fly(m, c, u, arena, dt);
+  walk(m, c, u, arena, dt);
+  return 0;
+}
+
+function takeOff(m: MechState, vy: number): void {
+  m.airborne = true;
+  m.vx = -Math.sin(m.heading) * m.speed;
+  m.vz = -Math.cos(m.heading) * m.speed;
+  m.vy = vy;
+}
+
+function walk(m: MechState, c: MechControls, u: Mobility, arena: Arena, dt: number): void {
+  const target = c.throttle >= 0 ? c.throttle * u.maxSpeed : c.throttle * u.maxSpeed * REVERSE;
+  const acceleration = u.maxSpeed / u.chassis.spoolUp;
+  const slowing = Math.abs(target) < Math.abs(m.speed) || target * m.speed < 0;
+  m.speed = approach(m.speed, target, acceleration * (slowing ? 1.9 : 1) * dt);
   const distance = m.speed * dt;
-  if (distance === 0) return;
-  const nx = m.x - Math.sin(m.heading) * distance;
-  const nz = m.z - Math.cos(m.heading) * distance;
-  const ny = terrain.height(nx, nz);
-  if ((ny - m.y) / Math.abs(distance) > MECH.maxSlope) {
-    m.speed = 0;
+  if (distance === 0) {
+    // The roof under a standing mech may have collapsed.
+    if (m.y - arena.ground(m.x, m.z, m.y) > 0.6) takeOff(m, 0);
     return;
   }
-  m.x = nx;
-  m.y = ny;
-  m.z = nz;
-  m.walked += distance;
+  const dx = -Math.sin(m.heading) * distance;
+  const dz = -Math.cos(m.heading) * distance;
+  // Slide along obstacles instead of sticking to them.
+  for (const [x, z, slide] of [[dx, dz, false], [dx, 0, true], [0, dz, true]] as const) {
+    const length = Math.hypot(x, z);
+    if (length < 1e-6) continue;
+    const nx = m.x + x;
+    const nz = m.z + z;
+    if (Math.abs(nx) > EDGE || Math.abs(nz) > EDGE) continue;
+    if (blocked(arena, m, nx, nz, u.chassis.radius)) continue;
+    const y = arena.ground(nx, nz, m.y);
+    if (y - m.y > MAX_SLOPE * length + 1e-3) continue;
+    const drop = m.y - y;
+    m.x = nx;
+    m.z = nz;
+    m.walked += Math.sign(distance) * length;
+    if (slide) m.speed *= 1 - 1.5 * dt;
+    if (drop > 0.5 + length * 1.3) takeOff(m, 0);
+    else m.y = y;
+    return;
+  }
+  m.speed = 0;
+}
+
+/** Whether a building is in the way. Moving out of one that already overlaps is allowed. */
+function blocked(arena: Arena, m: MechState, x: number, z: number, radius: number): boolean {
+  const b = arena.obstacle(x, z, m.y, radius);
+  if (!b) return false;
+  if (arena.obstacle(m.x, m.z, m.y, radius) !== b) return true;
+  return Math.max(Math.abs(x - b.x) / b.w, Math.abs(z - b.z) / b.d) < Math.max(Math.abs(m.x - b.x) / b.w, Math.abs(m.z - b.z) / b.d);
+}
+
+function fly(m: MechState, c: MechControls, u: Mobility, arena: Arena, dt: number): number {
+  m.vy += ((m.thrusting ? u.jetThrust : 0) - arena.gravity) * dt;
+  m.vy = clamp(m.vy, -45, 17);
+  const push = (m.thrusting ? 15 : 3) * c.throttle * dt;
+  m.vx -= Math.sin(m.heading) * push;
+  m.vz -= Math.cos(m.heading) * push;
+  const limit = Math.max(u.maxSpeed * 1.15, 14);
+  const v = Math.hypot(m.vx, m.vz);
+  if (v > limit) {
+    m.vx *= limit / v;
+    m.vz *= limit / v;
+  }
+  m.speed = -m.vx * Math.sin(m.heading) - m.vz * Math.cos(m.heading);
+
+  const y = m.y + m.vy * dt;
+  let moved = false;
+  for (const [vx, vz] of [[m.vx, m.vz], [m.vx, 0], [0, m.vz]] as const) {
+    const nx = m.x + vx * dt;
+    const nz = m.z + vz * dt;
+    if (Math.abs(nx) > EDGE || Math.abs(nz) > EDGE || blocked(arena, m, nx, nz, u.chassis.radius)) continue;
+    if (arena.terrain.height(nx, nz) > Math.max(y, m.y) + 1.2) continue;
+    m.x = nx;
+    m.z = nz;
+    m.vx = vx;
+    m.vz = vz;
+    moved = true;
+    break;
+  }
+  if (!moved) m.vx = m.vz = 0;
+
+  const ground = arena.ground(m.x, m.z, m.y);
+  m.y = y;
+  if (y > ground) return 0;
+  const impact = -m.vy;
+  m.y = ground;
+  if (m.vy > 0) return 0;
+  m.airborne = false;
+  m.vx = m.vy = m.vz = 0;
+  m.speed = clamp(m.speed, -u.maxSpeed * REVERSE, u.maxSpeed);
+  return Math.max(0.01, impact);
 }

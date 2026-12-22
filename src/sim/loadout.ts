@@ -1,0 +1,116 @@
+import { CHASSIS, type Chassis, type ChassisId, type Hardpoint } from './chassis';
+import { WEAPONS, WEAPON_IDS, type WeaponId } from './weapons';
+
+export const MODULES = {
+  radar: { name: 'Vylepšený radar', tons: 1, text: 'Dosah radaru 900 m namiesto 600 m' },
+  computer: { name: 'Zameriavací počítač', tons: 2, text: 'Navádzané rakety zameria dvakrát rýchlejšie' },
+  jammer: { name: 'Rušička', tons: 1.5, text: 'Nepriatelia mieria menej presne a zameriavajú pomalšie' },
+  interceptor: { name: 'Protiraketový systém', tons: 1.5, text: 'Zostreľuje prilietajúce rakety' },
+  coolant: { name: 'Zásobník chladiva', tons: 1, text: 'Dvojnásobná zásoba chladiva' },
+} as const;
+export type ModuleId = keyof typeof MODULES;
+export const MODULE_IDS = Object.keys(MODULES) as ModuleId[];
+
+export const ENGINES = ['Úsporný', 'Slabší', 'Štandardný', 'Výkonný', 'Pretekársky'] as const;
+export const BASE_SINKS = 10;
+export const MAX_EXTRA_SINKS = 15;
+export type Group = 1 | 2 | 3 | 4;
+
+export interface Loadout {
+  chassis: ChassisId;
+  /** Index into ENGINES. */
+  engine: number;
+  /** Tons of armor. */
+  armor: number;
+  /** Heat sinks on top of the ten built into the engine. */
+  sinks: number;
+  jets: number;
+  weapons: Record<string, WeaponId | null>;
+  groups: Record<string, Group>;
+  modules: ModuleId[];
+  paint: number;
+}
+
+export const engineTons = (c: Chassis, level: number) => Math.round(c.tons * (0.1 + 0.04 * level) * 2) / 2;
+export const engineSpeed = (c: Chassis, level: number) => c.speed * (0.8 + 0.1 * level);
+export const jetTons = (c: Chassis) => (c.tons <= 55 ? 0.5 : c.tons <= 75 ? 1 : 2);
+const frameTons = (c: Chassis) => Math.round(c.tons * 0.3 * 2) / 2;
+
+export function usedTons(l: Loadout): number {
+  const c = CHASSIS[l.chassis];
+  let tons = frameTons(c) + engineTons(c, l.engine) + l.armor + l.sinks + l.jets * jetTons(c);
+  for (const id of Object.values(l.weapons)) if (id) tons += WEAPONS[id].tons;
+  for (const id of l.modules) tons += MODULES[id].tons;
+  return tons;
+}
+export const freeTons = (l: Loadout) => CHASSIS[l.chassis].tons - usedTons(l);
+
+export const fits = (h: Hardpoint, id: WeaponId) => WEAPONS[id].type === h.type && WEAPONS[id].size <= h.size;
+export const weaponsFor = (h: Hardpoint) => WEAPON_IDS.filter((id) => fits(h, id));
+
+/** Default trigger: lasers, cannons and heavy guns, rockets, guided missiles. */
+export function defaultGroup(id: WeaponId): Group {
+  const w = WEAPONS[id];
+  if (w.shot === 'guided') return 4;
+  if (w.type === 'missile') return 3;
+  return w.type === 'ballistic' ? 2 : 1;
+}
+
+type Preset = Omit<Loadout, 'groups' | 'paint'>;
+const PRESETS: Record<ChassisId, Preset> = {
+  rys: { chassis: 'rys', engine: 2, armor: 5.5, sinks: 1, jets: 3, modules: [], weapons: { ra1: 'laserM', la1: 'laserM', ct1: null, rt1: 'rockets6' } },
+  sakal: { chassis: 'sakal', engine: 2, armor: 9, sinks: 2, jets: 3, modules: [], weapons: { ra1: null, ra2: 'laserM', la1: 'laserL', la2: null, lt1: 'guided10', rt1: null } },
+  kondor: { chassis: 'kondor', engine: 2, armor: 12.5, sinks: 2, jets: 2, modules: [], weapons: { ra1: 'laserL', ra2: null, la1: 'laserL', la2: null, rt1: 'guided10', lt1: 'rockets6', ct1: 'laserM' } },
+  kolos: { chassis: 'kolos', engine: 2, armor: 17.5, sinks: 4, jets: 0, modules: [], weapons: { ra1: 'cannonH', ra2: 'laserM', la1: 'plasma', la2: 'laserM', rt1: null, lt1: 'guided10', rt2: null, ct1: null } },
+};
+
+export function defaultLoadout(chassis: ChassisId): Loadout {
+  const preset = structuredClone(PRESETS[chassis]);
+  const groups: Record<string, Group> = {};
+  for (const [slot, id] of Object.entries(preset.weapons)) if (id) groups[slot] = defaultGroup(id);
+  return { ...preset, groups, paint: 0 };
+}
+
+/** Problems that keep a mech in the hangar. */
+export function problems(l: Loadout): string[] {
+  const c = CHASSIS[l.chassis];
+  const list: string[] = [];
+  if (freeTons(l) < 0) list.push(`Preťažený o ${-freeTons(l)} t`);
+  if (!Object.values(l.weapons).some(Boolean)) list.push('Žiadna zbraň');
+  if (l.armor > c.maxArmor || l.jets > c.maxJets || l.modules.length > c.moduleSlots) list.push('Neplatná výbava');
+  for (const h of c.hardpoints) {
+    const id = l.weapons[h.id];
+    if (id && !fits(h, id)) list.push('Neplatná výbava');
+  }
+  return list;
+}
+
+export interface MechStats {
+  speed: number;
+  heatCap: number;
+  cooling: number;
+  /** Seconds of jump jet thrust. */
+  jetTime: number;
+  jetThrust: number;
+  /** Damage and heat per second when every weapon fires without pause. */
+  dps: number;
+  hps: number;
+}
+
+export function mechStats(l: Loadout): MechStats {
+  const c = CHASSIS[l.chassis];
+  const sinks = BASE_SINKS + l.sinks;
+  let dps = 0;
+  let hps = 0;
+  for (const id of Object.values(l.weapons)) {
+    if (!id) continue;
+    const w = WEAPONS[id];
+    const cycle = w.cooldown + (w.salvo - 1) * w.interval;
+    dps += (w.damage * w.salvo) / cycle;
+    hps += w.heat / cycle;
+  }
+  return {
+    speed: engineSpeed(c, l.engine), heatCap: 34 + sinks * 1.6, cooling: sinks * 0.42,
+    jetTime: l.jets > 0 ? 1.6 + l.jets * 0.7 : 0, jetThrust: l.jets > 0 ? 19 + l.jets * 1.2 : 0, dps, hps,
+  };
+}

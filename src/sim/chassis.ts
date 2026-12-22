@@ -1,0 +1,126 @@
+import type { Vec3 } from './vec';
+import type { SlotType } from './weapons';
+
+export const SECTIONS = ['head', 'ct', 'lt', 'rt', 'la', 'ra', 'll', 'rl'] as const;
+export type SectionId = (typeof SECTIONS)[number];
+export const SECTION_NAMES: Record<SectionId, string> = {
+  head: 'Kokpit', ct: 'Stred trupu', lt: 'Ľavý trup', rt: 'Pravý trup',
+  la: 'Ľavá ruka', ra: 'Pravá ruka', ll: 'Ľavá noha', rl: 'Pravá noha',
+};
+
+export interface Hardpoint {
+  id: string;
+  section: SectionId;
+  type: SlotType;
+  size: 1 | 2 | 3;
+  /** Where the weapon is attached, in torso space: origin at the hips, -Z forward, +X right. */
+  at: Vec3;
+}
+
+export type ChassisId = 'rys' | 'sakal' | 'kondor' | 'kolos';
+export type VehicleId = 'tank' | 'turret';
+
+export interface Chassis {
+  id: ChassisId | VehicleId;
+  name: string;
+  role: string;
+  kind: 'mech' | 'tank' | 'turret';
+  tons: number;
+  price: number;
+  /** Knees bend backwards on `reverse` legs. */
+  legs: 'human' | 'reverse';
+  hip: number;
+  eye: { y: number; z: number };
+  radius: number;
+  height: number;
+  /** Distance covered by two steps. */
+  stride: number;
+  /** m/s with the standard engine. */
+  speed: number;
+  /** Seconds from standstill to full speed. */
+  spoolUp: number;
+  /** rad/s */
+  turnRate: number;
+  torsoRate: number;
+  yawLimit: number;
+  pitchUp: number;
+  pitchDown: number;
+  maxArmor: number;
+  maxJets: number;
+  moduleSlots: number;
+  hardpoints: Hardpoint[];
+}
+
+const deg = (v: number) => (v * Math.PI) / 180;
+const kmh = (v: number) => v / 3.6;
+const hp = (
+  id: string, section: SectionId, type: SlotType, size: 1 | 2 | 3, x: number, y: number, z: number,
+): Hardpoint => ({ id, section, type, size, at: { x, y, z } });
+
+export const CHASSIS: Record<ChassisId, Chassis> = {
+  rys: {
+    id: 'rys', name: 'Rys', role: 'Ľahký prieskumný', kind: 'mech', tons: 30, price: 2_500_000, legs: 'reverse',
+    hip: 4.5, eye: { y: 1.9, z: -1.9 }, radius: 2.0, height: 7.6, stride: 11,
+    speed: kmh(118), spoolUp: 2, turnRate: deg(78), torsoRate: deg(130), yawLimit: deg(120), pitchUp: deg(35), pitchDown: deg(28),
+    maxArmor: 7, maxJets: 5, moduleSlots: 1,
+    hardpoints: [
+      hp('ra1', 'ra', 'energy', 2, 2.0, 1.0, -0.9), hp('la1', 'la', 'energy', 2, -2.0, 1.0, -0.9),
+      hp('ct1', 'ct', 'ballistic', 1, 0, 0.55, -1.7), hp('rt1', 'rt', 'missile', 1, 1.05, 2.5, -0.5),
+    ],
+  },
+  sakal: {
+    id: 'sakal', name: 'Šakal', role: 'Stredný útočný', kind: 'mech', tons: 50, price: 4_500_000, legs: 'human',
+    hip: 5.1, eye: { y: 2.9, z: -1.5 }, radius: 2.3, height: 9.4, stride: 11.5,
+    speed: kmh(90), spoolUp: 2.4, turnRate: deg(60), torsoRate: deg(105), yawLimit: deg(110), pitchUp: deg(32), pitchDown: deg(26),
+    maxArmor: 11.5, maxJets: 5, moduleSlots: 2,
+    hardpoints: [
+      hp('ra1', 'ra', 'ballistic', 2, 2.5, 1.0, -1.4), hp('ra2', 'ra', 'energy', 1, 2.5, 0.35, -1.4),
+      hp('la1', 'la', 'energy', 2, -2.5, 1.0, -1.4), hp('la2', 'la', 'energy', 1, -2.5, 0.35, -1.4),
+      hp('lt1', 'lt', 'missile', 2, -1.35, 3.5, -0.6), hp('rt1', 'rt', 'missile', 1, 1.35, 3.5, -0.6),
+    ],
+  },
+  kondor: {
+    id: 'kondor', name: 'Kondor', role: 'Ťažký podporný', kind: 'mech', tons: 70, price: 7_500_000, legs: 'reverse',
+    hip: 5.6, eye: { y: 2.5, z: -3.1 }, radius: 2.7, height: 10.4, stride: 12.5,
+    speed: kmh(74), spoolUp: 2.9, turnRate: deg(47), torsoRate: deg(84), yawLimit: deg(105), pitchUp: deg(30), pitchDown: deg(24),
+    maxArmor: 15.5, maxJets: 4, moduleSlots: 2,
+    hardpoints: [
+      hp('ra1', 'ra', 'energy', 3, 3.1, 1.3, -1.6), hp('ra2', 'ra', 'ballistic', 2, 3.1, 0.55, -1.6),
+      hp('la1', 'la', 'energy', 3, -3.1, 1.3, -1.6), hp('la2', 'la', 'ballistic', 2, -3.1, 0.55, -1.6),
+      hp('rt1', 'rt', 'missile', 3, 2.0, 4.0, -0.6), hp('lt1', 'lt', 'missile', 3, -2.0, 4.0, -0.6),
+      hp('ct1', 'ct', 'energy', 1, 0, 0.9, -3.0),
+    ],
+  },
+  kolos: {
+    id: 'kolos', name: 'Kolos', role: 'Útočný obrnenec', kind: 'mech', tons: 95, price: 11_000_000, legs: 'human',
+    hip: 6.1, eye: { y: 4.3, z: -1.7 }, radius: 3.0, height: 12, stride: 12.5,
+    speed: kmh(58), spoolUp: 3.4, turnRate: deg(37), torsoRate: deg(66), yawLimit: deg(95), pitchUp: deg(28), pitchDown: deg(24),
+    maxArmor: 21, maxJets: 3, moduleSlots: 3,
+    hardpoints: [
+      hp('ra1', 'ra', 'ballistic', 3, 3.6, 1.0, -1.7), hp('ra2', 'ra', 'energy', 1, 3.6, 0.2, -1.7),
+      hp('la1', 'la', 'energy', 3, -3.6, 1.0, -1.7), hp('la2', 'la', 'energy', 1, -3.6, 0.2, -1.7),
+      hp('rt1', 'rt', 'ballistic', 3, 1.7, 3.2, -1.7), hp('lt1', 'lt', 'missile', 3, -1.9, 4.7, -0.8),
+      hp('rt2', 'rt', 'missile', 2, 1.9, 4.7, -0.8), hp('ct1', 'ct', 'energy', 2, 0, 1.5, -1.9),
+    ],
+  },
+};
+export const CHASSIS_IDS = Object.keys(CHASSIS) as ChassisId[];
+
+const vehicle = {
+  price: 0, legs: 'human', maxArmor: 0, maxJets: 0, moduleSlots: 0, stride: 6, spoolUp: 2, yawLimit: Math.PI * 1000,
+} as const;
+
+export const VEHICLES: Record<VehicleId, Chassis> = {
+  tank: {
+    ...vehicle, id: 'tank', name: 'Tank', role: 'Vozidlo', kind: 'tank', tons: 40,
+    hip: 1.6, eye: { y: 0.8, z: 0 }, radius: 2.8, height: 3.6, speed: kmh(60), turnRate: deg(60), torsoRate: deg(60),
+    pitchUp: deg(35), pitchDown: deg(12),
+    hardpoints: [hp('t1', 'ct', 'ballistic', 3, 0, 0.75, -1.4), hp('t2', 'ct', 'missile', 1, 1.1, 1.35, -0.3)],
+  },
+  turret: {
+    ...vehicle, id: 'turret', name: 'Veža', role: 'Obrana', kind: 'turret', tons: 30,
+    hip: 6, eye: { y: 1, z: 0 }, radius: 2.6, height: 8.6, speed: 0, turnRate: 0, torsoRate: deg(70),
+    pitchUp: deg(50), pitchDown: deg(30),
+    hardpoints: [hp('t1', 'ct', 'energy', 3, 0.8, 1.2, -1.2), hp('t2', 'ct', 'missile', 2, -0.9, 1.3, -0.8)],
+  },
+};

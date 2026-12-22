@@ -1,137 +1,210 @@
-import type { Unit } from './battle';
-import { distance2d, wrapAngle, type Vec3 } from './geometry';
-import { MECH, NO_CONTROLS, type MechControls } from './mech';
-import type { Terrain } from './terrain';
-import { WEAPONS, type WeaponId } from './weapons';
+import type { Building } from './arena';
+import type { Battle } from './battle';
+import { NO_CONTROLS, type MechControls } from './mech';
+import { alive, centre, mountAlive, type Mount, type Order, type Unit } from './unit';
+import { bearing, clamp, distance2d, wrapAngle, type Random, type Vec2, type Vec3 } from './vec';
 
 export interface AiState {
-  /** Direction of circling: 1 or -1. */
+  order: Order;
+  /** Unit that a wingman follows. */
+  leader: Unit | null;
+  /** Place to guard or walk to while nothing is in sight. */
+  post: Vec2 | null;
+  /** Building to destroy. */
+  siege: Building | null;
+  /** Hostile units farther than this are ignored until the unit is attacked. */
+  sight: number;
+  alerted: boolean;
   side: number;
-  /** Time spent walking against an obstacle, and time left to back off. */
+  sideTimer: number;
   stuck: number;
   reverse: number;
-  sideTimer: number;
-  /** Pause between shots, so that weapons are not fired all at once. */
   hold: number;
-  thinkTimer: number;
+  think: number;
   canSee: boolean;
-  /** Slowly changing aiming error in metres. */
+  jump: number;
   error: Vec3;
+  /** 0..1; better pilots aim more precisely and shoot more often. */
+  skill: number;
 }
 
 export interface AiOrders {
   controls: MechControls;
-  aim: Vec3;
-  fire: WeaponId | null;
+  aim: Vec3 | null;
+  fire: Mount[];
 }
 
-export const createAi = (random: () => number): AiState => ({
-  side: random() < 0.5 ? -1 : 1,
-  stuck: 0,
-  reverse: 0,
-  sideTimer: 6 + random() * 6,
-  hold: 1.5 + random() * 1.5,
-  thinkTimer: 0,
-  canSee: false,
-  error: { x: 0, y: 0, z: 0 },
-});
+export function createAi(random: Random, skill = 0.5, sight = 420): AiState {
+  return {
+    order: 'free', leader: null, post: null, siege: null, sight, alerted: false,
+    side: random() < 0.5 ? -1 : 1, sideTimer: 4 + random() * 6, stuck: 0, reverse: 0,
+    hold: 0.8 + random() * 1.5, think: random() * 0.3, canSee: false, jump: 4 + random() * 10,
+    error: { x: 0, y: 0, z: 0 }, skill,
+  };
+}
 
-const EDGE = 335;
-const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
+const axis = (v: number) => clamp(v, -1, 1);
 
-/** Whether a mech can walk straight ahead for the given distance. */
-export function pathClear(x: number, z: number, angle: number, length: number, terrain: Terrain): boolean {
-  let h = terrain.height(x, z);
-  for (let d = 3; d <= length; d += 3) {
-    const nx = x - Math.sin(angle) * d;
-    const nz = z - Math.cos(angle) * d;
-    if (Math.abs(nx) > EDGE || Math.abs(nz) > EDGE) return false;
-    const next = terrain.height(nx, nz);
-    if (Math.abs(next - h) / 3 > MECH.maxSlope * 0.75) return false;
-    h = next;
+function chooseTarget(u: Unit, ai: AiState, battle: Battle): Unit | null {
+  if (ai.order === 'attack' && u.target && alive(u.target)) return u.target;
+  let best: Unit | null = null;
+  let score = Infinity;
+  for (const other of battle.units) {
+    if (other.team === u.team || !alive(other)) continue;
+    const d = distance2d(u.mech, other.mech);
+    if (d > (ai.alerted ? ai.sight * 2 : ai.sight)) continue;
+    // Prefer near targets, stay with the current one, and favour the player a little.
+    const s = d * (other === u.target ? 0.7 : 1) * (other.player ? 0.85 : 1) * (other.chassis.kind === 'mech' ? 1 : 1.25);
+    if (s < score) {
+      score = s;
+      best = other;
+    }
   }
-  return true;
+  return best;
 }
 
-function steer(wanted: number, side: number, u: Unit, terrain: Terrain): number {
-  for (const turn of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3]) {
+/** Turn towards a heading, avoiding obstacles that are right in front. */
+function steer(u: Unit, wanted: number, side: number, battle: Battle): number {
+  for (const turn of [0, 0.45, -0.45, 0.95, -0.95, 1.5, -1.5]) {
     const angle = wanted + turn * side;
-    if (pathClear(u.mech.x, u.mech.z, angle, 18, terrain)) return angle;
+    if (battle.arena.walkable(u.mech, angle, 22, u.chassis.radius)) return angle;
   }
-  return wanted + Math.PI;
+  return wanted;
 }
 
-export function think(
-  u: Unit, target: Unit, ai: AiState, terrain: Terrain,
-  random: () => number, canSee: () => boolean, dt: number,
-): AiOrders {
+export function think(u: Unit, battle: Battle, dt: number): AiOrders {
+  const ai = u.ai!;
   const m = u.mech;
-  const t = target.mech;
-  const distance = distance2d(m, t);
-  const bearing = Math.atan2(m.x - t.x, m.z - t.z);
-
+  const { arena, random, time } = battle;
   ai.hold -= dt;
   ai.sideTimer -= dt;
-  ai.thinkTimer -= dt;
+  ai.jump -= dt;
   if (ai.sideTimer <= 0) {
     ai.side = -ai.side;
-    ai.sideTimer = 6 + random() * 8;
-  }
-  if (ai.thinkTimer <= 0) {
-    ai.thinkTimer = 0.25;
-    ai.canSee = canSee();
-    // Harder to hit from afar and when the target moves fast.
-    const size = 0.8 + distance * 0.018 + Math.abs(t.speed) * 0.12;
-    const drift = (v: number) => v * 0.6 + (random() * 2 - 1) * size * 0.8;
-    ai.error = { x: drift(ai.error.x), y: drift(ai.error.y), z: drift(ai.error.z) };
+    ai.sideTimer = 5 + random() * 7;
   }
 
-  // Close in, then circle at medium range; walk straight on while there is no line of fire.
-  let offset = 0;
-  if (ai.canSee) offset = distance > 115 ? 0.25 : distance > 55 ? 1.35 : 2.2;
-  const course = steer(bearing + offset * ai.side, ai.side, u, terrain);
-  const off = wrapAngle(course - m.heading);
-  let throttle = Math.abs(off) > 1.2 ? 0.25 : 0.8;
-
-  ai.stuck = Math.abs(m.speed) < 0.4 ? ai.stuck + dt : 0;
-  if (ai.stuck > 1.5 && ai.reverse <= 0) {
-    ai.reverse = 1.8;
-    ai.stuck = 0;
-    ai.side = -ai.side;
+  ai.think -= dt;
+  if (ai.think <= 0) {
+    ai.think = 0.3;
+    u.target = chooseTarget(u, ai, battle);
+    if (ai.siege?.dead) ai.siege = null;
+    const goal = u.target ? centre(u.target) : ai.siege ? { x: ai.siege.x, y: ai.siege.y + ai.siege.h * 0.6, z: ai.siege.z } : null;
+    const eye = { x: m.x, y: m.y + u.chassis.height * 0.75, z: m.z };
+    ai.canSee = false;
+    if (goal && u.target) ai.canSee = arena.clear(eye, goal);
+    else if (goal && ai.siege) {
+      const l = Math.hypot(goal.x - eye.x, goal.y - eye.y, goal.z - eye.z);
+      const hit = arena.ray(eye, { x: (goal.x - eye.x) / l, y: (goal.y - eye.y) / l, z: (goal.z - eye.z) / l }, l);
+      ai.canSee = hit === null || hit.building === ai.siege;
+    }
+    if (u.target) {
+      const d = distance2d(m, u.target.mech);
+      const jammed = u.target.modules.includes('jammer') ? 1.6 : 1;
+      const size = (0.5 + d * 0.013 + Math.abs(u.target.mech.speed) * 0.07 + (u.target.mech.airborne ? 2 : 0)) * (1.7 - ai.skill) * jammed;
+      const drift = (v: number) => v * 0.6 + (random() * 2 - 1) * size;
+      ai.error = { x: drift(ai.error.x), y: drift(ai.error.y) * 0.8, z: drift(ai.error.z) };
+    } else ai.error = { x: 0, y: 0, z: 0 };
   }
-  if (ai.reverse > 0) {
-    ai.reverse -= dt;
-    throttle = -0.8;
+
+  const target = u.target && alive(u.target) ? u.target : null;
+  const goalPoint: Vec3 | null = target ? centre(target) : ai.siege ? { x: ai.siege.x, y: ai.siege.y + ai.siege.h * 0.5, z: ai.siege.z } : null;
+  const distance = goalPoint ? distance2d(m, goalPoint) : Infinity;
+  const guns = u.mounts.filter((w) => mountAlive(u, w));
+  const reach = guns.length ? Math.max(...guns.map((w) => w.spec.range)) : 0;
+  const preferred = clamp(reach * 0.45, 70, 240);
+
+  const controls: MechControls = { ...NO_CONTROLS };
+  if (u.mobility.maxSpeed > 0) move();
+
+  function move(): void {
+    let course: number | null = null;
+    let throttle = 1;
+    const path = (key: string, to: Vec2) => arena.pathHeading(key, m, to, time);
+    const { leader } = ai;
+    const leaderFar = leader && alive(leader) && distance2d(m, leader.mech) > (target ? 230 : 45);
+
+    if (ai.order === 'hold') throttle = 0;
+    else if (leader && alive(leader) && (ai.order === 'follow' ? distance2d(m, leader.mech) > 40 : ai.order === 'free' && leaderFar)) {
+      course = path(`u${leader.id}`, leader.mech);
+    } else if (ai.order === 'follow') throttle = 0;
+    else if (goalPoint) {
+      const direct = bearing(m, goalPoint);
+      if (ai.canSee && distance < preferred * 1.5) {
+        // Circle; close in or back off to stay at the preferred distance.
+        const offset = distance > preferred * 1.15 ? 0.7 : distance > preferred * 0.65 ? 1.45 : 2.1;
+        course = steer(u, direct + offset * ai.side, ai.side, battle);
+      } else {
+        course = path(target ? `u${target.id}` : `b${ai.siege!.id}`, goalPoint) ?? direct;
+      }
+    } else if (ai.post && distance2d(m, ai.post) > 25) {
+      course = path(`p${Math.round(ai.post.x)},${Math.round(ai.post.z)}`, ai.post);
+      throttle = 0.6;
+    } else throttle = 0;
+
+    if (course !== null) {
+      const off = wrapAngle(course - m.heading);
+      controls.turn = axis(-off * 3);
+      if (Math.abs(off) > 1.1) throttle *= 0.3;
+      else if (Math.abs(off) > 0.5) throttle *= 0.7;
+    }
+    if (throttle > 0 && Math.abs(m.speed) < 0.6 && !m.airborne) ai.stuck += dt;
+    else ai.stuck = Math.max(0, ai.stuck - dt);
+    if (ai.stuck > 1.4) {
+      ai.stuck = 0;
+      ai.reverse = 1.5 + random();
+      ai.side = -ai.side;
+    }
+    if (ai.reverse > 0) {
+      ai.reverse -= dt;
+      throttle = -0.9;
+      controls.turn = ai.side;
+    }
+    controls.throttle = throttle;
+
+    // Jump now and then in a fight, and always when stuck.
+    if (u.mobility.jetTime > 0) {
+      if (ai.jump <= 0 && m.fuel > 0.95 && ((target && ai.canSee) || ai.reverse > 0)) ai.jump = 9 + random() * 14;
+      controls.jets = ai.jump > 8.4 && m.fuel > 0.25;
+    }
   }
 
-  // Lead the target for the cannon, the weapon that needs it most.
-  const lead = ai.canSee ? distance / WEAPONS.cannon.speed : 0;
-  const readyCannon = u.cooldowns.cannon <= 0.4;
-  const ahead = readyCannon ? lead * t.speed : 0;
+  if (!goalPoint) {
+    controls.centerTorso = true;
+    return { controls, aim: null, fire: [] };
+  }
+
+  // Lead moving targets according to the next projectile weapon that will be ready.
+  const next = guns.filter((w) => w.spec.speed > 0 && w.spec.shot !== 'guided' && w.cooldown < 0.5)[0];
+  const lead = next && target ? distance / next.spec.speed : 0;
+  const v = target ? velocity(target) : { x: 0, y: 0, z: 0 };
   const aim: Vec3 = {
-    x: t.x - Math.sin(t.heading) * ahead + ai.error.x,
-    y: t.y + 5.5 + ai.error.y,
-    z: t.z - Math.cos(t.heading) * ahead + ai.error.z,
+    x: goalPoint.x + v.x * lead + ai.error.x, y: goalPoint.y + v.y * lead + ai.error.y, z: goalPoint.z + v.z * lead + ai.error.z,
   };
-  const yawError = wrapAngle(Math.atan2(m.x - aim.x, m.z - aim.z) - m.heading - m.torsoYaw);
-  const pitchError = Math.atan2(aim.y - (m.y + 6.4), distance) - m.torsoPitch;
+  const yawError = wrapAngle(bearing(m, aim) - m.heading - m.torsoYaw);
+  const wantedPitch = Math.atan2(aim.y - (m.y + u.chassis.hip + 1), distance);
+  const pitchError = clamp(wantedPitch, -u.chassis.pitchDown, u.chassis.pitchUp) - m.torsoPitch;
+  controls.torsoYaw = axis(-yawError * 6);
+  controls.torsoPitch = axis(pitchError * 6);
 
-  let fire: WeaponId | null = null;
-  const aligned = Math.abs(yawError) < 0.07 && Math.abs(pitchError) < 0.07;
-  if (ai.hold <= 0 && ai.canSee && aligned && distance < 190 && u.heat < 70) {
-    fire = u.cooldowns.cannon <= 0 ? 'cannon' : u.cooldowns.laser <= 0 ? 'laser' : null;
-    if (fire) ai.hold = 1.2 + random() * 1.2;
+  const fire: Mount[] = [];
+  const aligned = Math.abs(yawError) < 0.09 && Math.abs(pitchError) < 0.14;
+  if (ai.canSee && aligned && ai.hold <= 0) {
+    let heat = u.heat;
+    for (const w of guns) {
+      if (w.cooldown > 0 || distance > w.spec.range * 0.92 || heat + w.spec.heat > u.heatCap * 0.85) continue;
+      if (w.spec.shot === 'guided' && (target ? u.lock < 1 : false)) continue;
+      fire.push(w);
+      heat += w.spec.heat;
+      if (fire.length >= 2 && w.spec.shot !== 'bullet') break;
+    }
+    if (fire.some((w) => w.spec.shot !== 'bullet')) ai.hold = 0.5 + (1.6 - ai.skill) * (0.4 + random());
   }
+  return { controls, aim, fire };
+}
 
-  return {
-    controls: {
-      ...NO_CONTROLS,
-      throttle,
-      turn: clamp1(-off * 2.5),
-      torsoYaw: clamp1(-yawError * 6),
-      torsoPitch: clamp1(pitchError * 6),
-    },
-    aim,
-    fire,
-  };
+export function velocity(u: Unit): Vec3 {
+  const m = u.mech;
+  if (m.airborne) return { x: m.vx, y: m.vy, z: m.vz };
+  return { x: -Math.sin(m.heading) * m.speed, y: 0, z: -Math.cos(m.heading) * m.speed };
 }
