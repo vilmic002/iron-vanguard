@@ -32,7 +32,7 @@ export const CLOAK_START = 0.15;
 export const ENGINES = ['Economy', 'Light', 'Standard', 'High output', 'Racing'] as const;
 export const BASE_SINKS = 10;
 export const MAX_EXTRA_SINKS = 15;
-export type Group = 1 | 2 | 3 | 4;
+export type Group = 1 | 2 | 3 | 4 | 5;
 
 export interface Loadout {
   chassis: ChassisId;
@@ -69,6 +69,12 @@ export const fits = (h: Hardpoint, id: WeaponId) => WEAPONS[id].type === h.type 
 export const weaponsFor = (h: Hardpoint) => WEAPON_IDS.filter((id) => fits(h, id));
 
 /** Default trigger: lasers, cannons and heavy guns, rockets, guided missiles. */
+/** Put weapons and settings of some buttons on others. */
+export function regroup(l: Loadout, to: Partial<Record<Group, Group>>): void {
+  for (const slot of Object.keys(l.groups)) l.groups[slot] = to[l.groups[slot]!] ?? l.groups[slot]!;
+  if (l.chain) l.chain = [...new Set(l.chain.map((g) => to[g] ?? g))];
+}
+
 export function defaultGroup(id: WeaponId): Group {
   const w = weapon(id);
   if (w.shot === 'guided' || w.shot === 'swarm') return 4;

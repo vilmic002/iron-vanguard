@@ -1,12 +1,12 @@
 import type { PlayerInput } from '../sim/battle';
 import type { MechControls } from '../sim/mech';
 import { Btn, aimCurve, applyDeadzone, depth, isDown } from './gamepad';
-import { triggers, usesRightBumper } from './layout';
+import { TRIGGERS, usesRightBumper } from './layout';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 
-/** Weapon groups 1 to 4 */
-const TRIGGER_KEYS = ['KeyJ', 'KeyK', 'KeyL', 'KeyU'] as const;
+/** Weapon groups 1 to 5 */
+const TRIGGER_KEYS = ['KeyJ', 'KeyK', 'KeyL', 'KeyU', 'KeyO'] as const;
 /** Keys that act as controller buttons. */
 const KEY_BUTTONS: Record<string, number> = {
   Enter: Btn.A, Backspace: Btn.B, KeyT: Btn.X, KeyC: Btn.Y, KeyZ: Btn.L3, Escape: Btn.Menu,
@@ -126,10 +126,10 @@ export class InputManager {
       this.since.clear();
     }
 
-    const buttons = triggers();
-    const fire = TRIGGER_KEYS.map((k, i) => (key(k) ? 1 : pad ? depth(pad, buttons[i]!) : 0)) as [number, number, number, number];
-    // Without the right bumper B fires, and coolant flows once D-pad left counts as a long press.
-    const cooling = usesRightBumper() ? pad !== null && isDown(pad, Btn.B) : this.since.get(Btn.Left) === -1;
+    const works = (b: number) => b !== Btn.RB || usesRightBumper();
+    const fire = TRIGGER_KEYS.map((k, i) => (!works(TRIGGERS[i]!) ? 0 : key(k) ? 1 : pad ? depth(pad, TRIGGERS[i]!) : 0));
+    // Coolant flows once D-pad left counts as a long press.
+    const cooling = this.since.get(Btn.Left) === -1;
     const flush = key('KeyF') || cooling;
     return { player: { controls, fire, flush }, pressed, tapped, held, move: this.repeat(move, now), look };
   }

@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { InputManager } from '../src/input/InputManager';
 import { Btn } from '../src/input/gamepad';
-import { groupLabel, setRightBumper } from '../src/input/layout';
+import { groupLabel, groupOrder, setRightBumper } from '../src/input/layout';
+import { followButtons, newSave } from '../src/sim/campaign';
 
 afterEach(() => {
   setRightBumper(false);
@@ -22,12 +23,12 @@ it('without the right bumper all four groups fire from other buttons', () => {
     down.clear();
     down.add(b);
     const { fire, flush } = input.poll(10).player;
-    expect(fire.map(Number)).toEqual([0, 1, 2, 3].map((g) => Number(g === group)));
+    expect(fire.map(Number)).toEqual([0, 1, 2, 3, 4].map((g) => Number(g === group)));
     expect(flush).toBe(false);
   });
   down.clear();
   down.add(Btn.RB);
-  expect(input.poll(20).player.fire).toEqual([0, 0, 0, 0]);
+  expect(input.poll(20).player.fire).toEqual([0, 0, 0, 0, 0]);
   expect(([1, 2, 3, 4] as const).map(groupLabel)).toEqual(['RT', 'LT', 'LB', 'B']);
 });
 
@@ -49,12 +50,34 @@ it('D-pad left gives an order on a tap and coolant while held', () => {
   expect(end.tapped.has(Btn.Left)).toBe(false);
 });
 
-it('the setting brings the right bumper back', () => {
+it('the right bumper adds a fifth firing button and moves none of the others', () => {
   setRightBumper(true);
   const { down, input } = controller();
-  down.add(Btn.RB);
-  down.add(Btn.B);
-  const { fire, flush } = input.poll(10).player;
-  expect(fire).toEqual([0, 0, 1, 0]);
-  expect(flush).toBe(true);
+  [Btn.RT, Btn.LT, Btn.LB, Btn.B, Btn.RB].forEach((b, group) => {
+    down.clear();
+    down.add(b);
+    const { fire, flush } = input.poll(10).player;
+    expect(fire).toEqual([0, 1, 2, 3, 4].map((g) => Number(g === group)));
+    expect(flush).toBe(false);
+  });
+  expect(groupOrder().map(groupLabel)).toEqual(['LT', 'LB', 'RT', 'RB', 'B']);
+});
+
+it('weapons of an older save stay on their buttons', () => {
+  const before = () => {
+    const s = newSave();
+    delete s.buttons;
+    s.loadouts.kondor.groups = { a: 1, b: 2, c: 3, d: 4 };
+    s.loadouts.kondor.chain = [4];
+    return s;
+  };
+  // RT LT RB LB then, and still
+  const s = before();
+  followButtons(s, true);
+  followButtons(s, true);
+  expect(Object.values(s.loadouts.kondor.groups).map(groupLabel)).toEqual(['RT', 'LT', 'RB', 'LB']);
+  expect(s.loadouts.kondor.chain).toEqual([3]);
+  const other = before();
+  followButtons(other, false);
+  expect(Object.values(other.loadouts.kondor.groups).map(groupLabel)).toEqual(['RT', 'LT', 'LB', 'B']);
 });

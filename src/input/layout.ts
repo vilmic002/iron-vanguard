@@ -1,10 +1,9 @@
 import type { Group } from '../sim/loadout';
 import { Btn } from './gamepad';
 
-const FULL = [Btn.RT, Btn.LT, Btn.RB, Btn.LB] as const;
-/** For controllers whose right bumper does not work: LB fires group 3, B group 4, and coolant moves to a long press of D-pad left. */
-const WITHOUT_RB = [Btn.RT, Btn.LT, Btn.LB, Btn.B] as const;
-const NAMES: Record<number, string> = { [Btn.RT]: 'RT', [Btn.LT]: 'LT', [Btn.RB]: 'RB', [Btn.LB]: 'LB', [Btn.B]: 'B' };
+/** Buttons of weapon groups 1 to 5. A group never changes its button; the fifth exists only where the right bumper is in use. */
+export const TRIGGERS = [Btn.RT, Btn.LT, Btn.LB, Btn.B, Btn.RB] as const;
+const NAMES = ['RT', 'LT', 'LB', 'B', 'RB'] as const;
 
 let rightBumper = false;
 export function setRightBumper(works: boolean): void {
@@ -12,8 +11,6 @@ export function setRightBumper(works: boolean): void {
 }
 export const usesRightBumper = () => rightBumper;
 
-/** Buttons of weapon groups 1 to 4 */
-export const triggers = (): readonly number[] => (rightBumper ? FULL : WITHOUT_RB);
-export const groupLabel = (group: Group): string => NAMES[triggers()[group - 1]!]!;
+export const groupLabel = (group: Group): string => NAMES[group - 1]!;
 /** The groups as their buttons lie on the controller, from left to right */
-export const groupOrder = (): readonly Group[] => (rightBumper ? [2, 4, 1, 3] : [2, 3, 1, 4]);
+export const groupOrder = (): readonly Group[] => (rightBumper ? [2, 3, 1, 5, 4] : [2, 3, 1, 4]);

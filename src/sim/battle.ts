@@ -60,8 +60,8 @@ export type BattleEvent =
 type Pull = number | boolean;
 export interface PlayerInput {
   controls: MechControls;
-  /** How deep the triggers of weapon groups 1 to 4 are pulled, 0..1; plain buttons are on or off. */
-  fire: readonly [Pull, Pull, Pull, Pull];
+  /** How deep the triggers of weapon groups 1 to 5 are pulled, 0..1; plain buttons are on or off. */
+  fire: readonly Pull[];
   flush: boolean;
 }
 export const NO_INPUT: PlayerInput = { controls: NO_CONTROLS, fire: [false, false, false, false], flush: false };
@@ -140,7 +140,7 @@ export class Battle {
   };
   /** Unit that the aim assist holds on to. */
   assisted: Unit | null = null;
-  private readonly chainTimer = [0, 0, 0, 0];
+  private readonly chainTimer = [0, 0, 0, 0, 0];
   assist: number;
   /** Sniper mode: no aim assist, shots go exactly where the player points. */
   precise = false;
@@ -170,7 +170,7 @@ export class Battle {
   /** Order of the targets for the button X */
   private cycle: { list: Unit[]; index: number; until: number } = { list: [], index: 0, until: 0 };
   /** For each weapon group: seconds the trigger has been held, and how deep at most in the beginning */
-  private readonly pulls = [0, 1, 2, 3].map(() => ({ time: 0, peak: 0 }));
+  private readonly pulls = [0, 1, 2, 3, 4].map(() => ({ time: 0, peak: 0 }));
   private seen = false;
   private events: BattleEvent[] = [];
   private nextId = 1;
@@ -853,9 +853,9 @@ export class Battle {
       this.events.push({ type: 'flush', unit: u });
     }
     if (!active) return;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < this.pulls.length; i++) {
       this.chainTimer[i]! -= dt;
-      const depth = Number(input.fire[i]);
+      const depth = Number(input.fire[i] ?? 0);
       const pull = this.pulls[i]!;
       if (depth > 0) {
         pull.time += dt;

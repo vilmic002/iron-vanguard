@@ -6,24 +6,18 @@ import { usesRightBumper } from '../input/layout';
 type Label = readonly [y: number, key: string, tap: string, hold: string, wireX: number, wireY: number];
 
 const LEFT: Label[] = [
-  [16, 'LT', 'weapon group 2', '', 306, 42], [44, 'LB', 'weapon group 4', '', 306, 66], [76, 'Left stick', 'walk and turn the legs', '', 312, 118],
-  [106, 'L3', 'sniper mode 4× / 8×', 'hold: cruise control', 312, 128], [134, 'D-pad ↑', 'mark a target', 'hold: scan', 354, 150], [156, 'D-pad ←', 'wingman: next order', '', 338, 167],
+  [16, 'LT', 'weapon group 2', '', 306, 42], [44, 'LB', 'weapon group 3', '', 306, 66], [76, 'Left stick', 'walk and turn the legs', '', 312, 118],
+  [106, 'L3', 'sniper mode 4× / 8×', 'hold: cruise control', 312, 128], [134, 'D-pad ↑', 'mark a target', 'hold: scan', 354, 150], [156, 'D-pad ←', 'wingman: next order', 'hold: coolant', 338, 167],
   [178, 'D-pad ↓', 'sneak', 'hold: support', 354, 184], [200, 'D-pad →', 'flares', 'hold: special', 374, 171], [222, 'View', 'night vision / thermal', 'hold: map', 368, 104],
 ];
 const RIGHT: Label[] = [
-  [16, 'RT', 'weapon group 1', '', 494, 42], [44, 'RB', 'weapon group 3', '', 494, 66], [72, 'Y', 'cockpit / outside view', 'hold: equipment', 488, 96],
-  [96, 'B', 'hold: flush coolant', '', 510, 117], [120, 'X', 'select target', 'hold: nearest enemy', 466, 118], [152, 'A', 'hold: jump jets', '', 488, 140],
+  [16, 'RT', 'weapon group 1', '', 494, 42], [44, 'RB', 'weapon group 5', '', 494, 66], [72, 'Y', 'cockpit / outside view', 'hold: equipment', 488, 96],
+  [96, 'B', 'weapon group 4', '', 510, 117], [120, 'X', 'select target', 'hold: nearest enemy', 466, 118], [152, 'A', 'hold: jump jets', '', 488, 140],
   [178, 'Right stick', 'aim the torso', 'R3: centre / follow', 448, 172], [210, 'Menu', 'pause', '', 432, 104],
 ];
 
-/** What differs when the right bumper is not used: tap and hold by button. */
-const WITHOUT_RB: Record<string, readonly [string, string]> = {
-  RB: ['not used', ''], LB: ['weapon group 3', ''], B: ['weapon group 4', ''], 'D-pad ←': ['wingman: next order', 'hold: coolant'],
-};
-
-function label([y, key, usual, usualHold, wx, wy]: Label, left: boolean, fired: Record<string, string>): string {
-  const [action, hold] = (!usesRightBumper() && WITHOUT_RB[key]) || [usual, usualHold];
-  const tap = fired[key] === undefined ? action : fired[key] ? `${t('fires')} ${fired[key]}` : 'no weapon';
+function label([y, key, usual, hold, wx, wy]: Label, left: boolean, fired: Record<string, string>): string {
+  const tap = key === 'RB' && !usesRightBumper() ? 'not used' : fired[key] === undefined ? usual : fired[key] ? `${t('fires')} ${fired[key]}` : 'no weapon';
   const x = left ? 232 : 568;
   const anchor = left ? 'end' : 'start';
   const name = `<tspan class="key">${t(key)}</tspan>`;

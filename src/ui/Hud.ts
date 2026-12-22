@@ -8,7 +8,7 @@ import { BARRAGE, BOMBS, MINES, SPECIALS, SUPPORT, SUPPORT_CHARGES, type Support
 import { FADE, SCAN, type Contact } from '../sim/contacts';
 import { chart } from './chart';
 import { CLOAK_START, DEVICES, MODULES, SHIELD } from '../sim/loadout';
-import { groupLabel, usesRightBumper } from '../input/layout';
+import { groupLabel } from '../input/layout';
 import type { Battle, BattleEvent, Objective } from '../sim/battle';
 import { standing } from '../sim/infantry';
 import { SECTION_NAMES, type ChassisId, type SectionId } from '../sim/chassis';
@@ -729,7 +729,7 @@ export class Hud {
       [0, -1, 'MARK', GREEN, `${t('SCAN')}${wait(kit.scan, SCAN.reload)}`, tone(kit.scan === 1, b.contacts.scanning > 0)],
       [1, 0, `${t('FLARES')} ${kit.flares}`, tone(kit.flares > 0, kit.flaring > 0), `${t(special.short)}${kit.working > 0 ? '' : wait(kit.special, special.reload)}`, tone(kit.special === 1, kit.working > 0)],
       [0, 1, 'SNEAK', player.silent ? BLUE : GREEN, `${t('SUPPORT')} ${kit.support}`, tone(kit.support > 0)],
-      [-1, 0, next ? orders[next] : '—', next ? GREEN : DIM, usesRightBumper() ? '' : 'COOLANT', '#7fe4ff'],
+      [-1, 0, next ? orders[next] : '—', next ? GREEN : DIM, 'COOLANT', '#7fe4ff'],
     ];
     const step = r.h / rows.length;
     rows.forEach(([dx, dy, tap, a, hold, z], i) => {
@@ -1110,12 +1110,14 @@ export class Hud {
     else if (house && !house.dead) this.text(`${t(house.name)} ${Math.ceil((house.hp / house.maxHp) * 100)} %`, x, y + R + 12, 10, house.team === 1 ? AMBER : DIM, 'center');
 
     // One block for each weapon group: full when ready, hollow when the target is too far away.
-    for (const g of [1, 2, 3, 4] as const) {
+    for (const g of [1, 2, 3, 4, 5] as const) {
       const list = player.mounts.filter((m) => m.group === g && mountAlive(player, m));
       if (list.length === 0) continue;
       const k = Math.min(...list.map(this.ready));
       const near = !aimed || list.some((m) => m.spec.range >= b.aimDistance);
-      const [bx, by] = [x + 40 + (g === 1 || g === (usesRightBumper() ? 3 : 4) ? 20 : 0), y - 8 + (g > 2 ? 12 : 0)];
+      // Left hand, right hand; with RB in use, B stands beside it
+      const column = g === 2 || g === 3 ? 0 : g === 4 && player.mounts.some((m) => m.group === 5) ? 2 : 1;
+      const [bx, by] = [x + 40 + column * 20, y - 8 + (g > 2 ? 12 : 0)];
       c.fillStyle = FAINT;
       c.fillRect(bx, by, 18, 10);
       c.fillStyle = k < 1 ? AMBER : '#1fae48';

@@ -1,6 +1,6 @@
 import type { Battle } from './battle';
 import { CHASSIS, CHASSIS_IDS, SECTIONS, type ChassisId } from './chassis';
-import { defaultLoadout, problems, type Loadout } from './loadout';
+import { defaultLoadout, problems, regroup, type Loadout } from './loadout';
 import { MISSIONS, type MissionDef, type MissionId } from './missions';
 
 export const DIFFICULTIES = [
@@ -17,13 +17,15 @@ export interface Save {
   loadouts: Record<ChassisId, Loadout>;
   completed: Partial<Record<MissionId, number>>;
   difficulty: number;
+  /** Set once the groups follow the present buttons */
+  buttons?: 5;
 }
 
 export function newSave(): Save {
   return {
     version: 2, credits: 6_000_000, owned: ['rys', 'sakal'], current: 'sakal',
     loadouts: Object.fromEntries(CHASSIS_IDS.map((id) => [id, defaultLoadout(id)])) as Record<ChassisId, Loadout>,
-    completed: {}, difficulty: 1,
+    completed: {}, difficulty: 1, buttons: 5,
   };
 }
 
@@ -40,6 +42,13 @@ export function parseSave(text: string | null): Save {
   } catch {
     return newSave();
   }
+}
+
+/** Earlier, group 3 was fired by RB and group 4 by LB where RB was in use. Every weapon stays on the button it had. */
+export function followButtons(s: Save, rightBumper: boolean): void {
+  if (s.buttons === 5) return;
+  s.buttons = 5;
+  if (rightBumper) for (const l of Object.values(s.loadouts)) regroup(l, { 3: 5, 4: 3 });
 }
 
 export function buy(s: Save, id: ChassisId): boolean {

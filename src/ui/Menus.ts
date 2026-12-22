@@ -487,7 +487,7 @@ export class Menus {
         s.assist = cycle(s.assist, by, ASSISTS.length);
         this.host.store();
       }, 'pulls shots to the target')
-      + flag('rightBumper', 'Right bumper (RB)', s.rightBumper ? 'fires group 3' : 'off: RT LT LB B fire')
+      + flag('rightBumper', 'Right bumper (RB)', s.rightBumper ? 'a fifth button for weapons' : 'off: RT LT LB B fire')
       + flag('invert', 'Invert vertical axis') + flag('vibration', 'Vibration', 'if controller and browser support it') + flag('crt', 'Old monitor picture', 'scanlines, mask, lower resolution')
       + flag('music', 'Music') + flag('voice', 'Voices')
       + this.row('Computer voice', `${s.computer + 1} / ${COMPUTERS}`, (by) => {
@@ -569,7 +569,7 @@ export class Menus {
     const c = CHASSIS[this.view];
     const l = this.loadout;
     const owned = save.owned.includes(this.view);
-    const side = `${this.bar(this.tab)}<div class="stage"></div><div class="turn"><i data-turn="-1">◀</i><i data-turn="1">▶</i></div><div class="name"><b>${t(c.name)}</b><span>${t(c.role)} · ${c.tons} t</span><small>${t('hold D-pad →')}: <b>${t(SPECIALS[c.id as ChassisId].name)}</b>. ${t(SPECIALS[c.id as ChassisId].text)}</small></div><div class="stats"></div>`;
+    const side = `${this.bar(this.tab)}<div class="stage"></div><div class="turn"><i data-turn="-1">◀</i><i data-turn="1">▶</i></div><div class="name"><b>${t(c.name)}</b><span>${t(c.role)} · ${c.tons} t</span></div><div class="stats"></div>`;
     if (this.picking) return `${side}<section>${this.picker(this.picking)}<div class="detail"></div><div class="bottom">${this.action(Btn.B, 'Cancel', () => this.cancel())}<span class="hint"><kbd>A</kbd>${t('Install')}</span></div></section>`;
     const [body, below = ''] = [() => [this.labMech(l)], () => this.labWeapons(l), () => [this.labSystems(l)]][this.tab - 1]!();
     const bad = problems(l)[0];
@@ -633,7 +633,8 @@ export class Menus {
       const slots = (['energy', 'ballistic', 'missile'] as const).map((type) => `<q class="${type}">${count(type)}</q>`).join('');
       return `<button class="frame ${id === this.view ? 'chosen' : ''}" data-c="${control}"><b>${t(c.name)}</b><span>${c.tons} t · ${t(c.role)}</span><span class="slots">${slots}</span><small>${owned ? t('owned') : money(c.price)}</small></button>`;
     }).join('');
-    return `<div class="frames">${cards}</div>${this.row('Paint', PAINTS[l.paint]!.name, (by) => {
+    const special = SPECIALS[this.view];
+    return `<div class="frames">${cards}<div class="special"><b>${t('Special ability')}: ${t(special.name)}</b><span>${t(special.text)}. ${t('In battle: hold D-pad →')}</span></div></div>${this.row('Paint', PAINTS[l.paint]!.name, (by) => {
       l.paint = cycle(l.paint, by, PAINTS.length);
       this.host.store();
     })}<p class="legend"><q class="energy"></q>${t('energy')} <q class="ballistic"></q>${t('ballistic')} <q class="missile"></q>${t('missile')}</p>`;
@@ -644,7 +645,7 @@ export class Menus {
     const { hardpoints } = CHASSIS[this.view];
     const order = groupOrder();
     const key = (g: Group) => `<kbd>${groupLabel(g)}</kbd>`;
-    const onButton: Record<Group, string[]> = { 1: [], 2: [], 3: [], 4: [] };
+    const onButton: Record<Group, string[]> = { 1: [], 2: [], 3: [], 4: [], 5: [] };
     const bay = (h: Hardpoint) => {
       const id = l.weapons[h.id] ?? null;
       const group = l.groups[h.id] ?? (id ? defaultGroup(id) : 1);
@@ -665,22 +666,28 @@ export class Menus {
     };
     const parts = `<div class="parts">${SECTION_ORDER.map((s) => `<div class="part ${s}"><h5>${t(SECTION_NAMES[s])}</h5>${hardpoints.filter((h) => h.section === s).map(bay).join('') || '<div class="bay none"></div>'}</div>`).join('')}</div>`;
     // Below: what each button of the controller fires
+    const usual = () => {
+      for (const [slot, id] of Object.entries(l.weapons)) if (id) l.groups[slot] = defaultGroup(id);
+      l.chain = [];
+      this.host.store();
+    };
     const buttons = order.map((g) => {
       const list = onButton[g];
       const single = l.chain?.includes(g) ?? false;
       const several = list.length > 1;
       const control = this.add({
+        extra: usual,
         press: () => {
           if (!several) return this.host.click('no');
           l.chain = single ? l.chain!.filter((x) => x !== g) : [...(l.chain ?? []), g];
           this.host.store();
         },
-        info: () => (several ? `${t(single ? '{0} fires these weapons one after another' : '{0} fires all these weapons at once', key(g))}<br>${t(single ? 'A: fire all at once' : 'A: fire one after another')}`
-          : list.length ? t('{0} fires this weapon', key(g)) : `${t('{0} fires nothing', key(g))}<br>${t('Go to a weapon and press X to put it on this button')}`),
+        info: () => `${several ? `${t(single ? '{0} fires these weapons one after another' : '{0} fires all these weapons at once', key(g))}. ${t(single ? 'A: fire all at once' : 'A: fire one after another')}`
+          : list.length ? t('{0} fires this weapon', key(g)) : `${t('{0} fires nothing', key(g))}. ${t('Press X on a weapon to move it here')}`}<br>${t('X: default buttons for all weapons')}`,
       });
-      return `<div class="trigger ${list.length ? '' : 'idle'}" data-c="${control}" data-group="${g}">${key(g)}<span>${counted(list) || t('nothing')}</span>${several ? `<small>${t(single ? 'one by one' : 'all at once')}</small>` : ''}</div>`;
+      return `<div class="trigger ${list.length ? '' : 'idle'}" data-c="${control}" data-group="${g}">${key(g)}<small>${several ? t(single ? 'one by one' : 'all at once') : ''}</small><span>${counted(list) || t('nothing')}</span></div>`;
     }).join('');
-    return [parts, `<div><h5 class="fires">${t('What each button fires')}</h5><div class="triggers">${buttons}</div></div>`];
+    return [parts, `<div><h5 class="fires">${t('Buttons')} <i>${t('Default')}: ${t('energy')} RT, ${t('ballistic and melee')} LT, ${t('rockets')} LB, ${t('guided')} B</i></h5><div class="triggers n${order.length}">${buttons}</div></div>`];
   }
 
   /** Hardpoints from left to right, as they lie on the screen. */

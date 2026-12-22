@@ -1,6 +1,6 @@
 declare const __VERSION__: string;
 import './ui/style.css';
-import { setRightBumper, usesRightBumper } from './input/layout';
+import { setRightBumper } from './input/layout';
 import { WebGLRenderer } from 'three';
 import { Sound } from './audio/Sound';
 import { BOOT, DROP, FLYOVER, INTRO, TOUCHDOWN, drop, flyover, orbit, type Shot, overhead } from './gfx/cinema';
@@ -11,10 +11,10 @@ import { setLanguage, t } from './i18n';
 import { Btn } from './input/gamepad';
 import { InputManager, type InputFrame } from './input/InputManager';
 import { Battle, NO_INPUT, type BattleEvent, type PlayerInput, type Projectile } from './sim/battle';
-import { DIFFICULTIES, parseSave, settle } from './sim/campaign';
+import { DIFFICULTIES, followButtons, parseSave, settle } from './sim/campaign';
 import { CHASSIS } from './sim/chassis';
 import type { MechState } from './sim/mech';
-import type { Loadout } from './sim/loadout';
+import { regroup, type Loadout } from './sim/loadout';
 import { BOMBS, SUPPORT_CHARGES, type SupportId } from './sim/abilities';
 import { MISSIONS, createArena, wingmanLoadout, type MissionId } from './sim/missions';
 import { along, bearing, distance2d, type Vec2 } from './sim/vec';
@@ -68,6 +68,7 @@ app.append(ui);
 
 const save = parseSave(read(SAVE_KEY));
 const settings = parseSettings(read(SETTINGS_KEY));
+followButtons(save, settings.rightBumper);
 
 type Stage = 'menu' | 'loading' | 'intro' | 'fight' | 'outro';
 interface Aim {
@@ -113,6 +114,14 @@ const history: string[] = [];
 const menus = new Menus(ui, {
   save, settings,
   store() {
+    if (!settings.rightBumper) {
+      // Nothing may stay on a button that does not fire.
+      for (const l of Object.values(save.loadouts)) regroup(l, { 5: 3 });
+      if (session) {
+        regroup(session.battle.player.loadout!, { 5: 3 });
+        for (const m of session.battle.player.mounts) if (m.group === 5) m.group = 3;
+      }
+    }
     write(SAVE_KEY, save);
     write(SETTINGS_KEY, settings);
     applySettings();
@@ -401,8 +410,8 @@ function buttons({ pressed, tapped, held, move, player }: InputFrame): void {
   if (tapped.has(Btn.Up)) battle.mark();
   if (held.has(Btn.Up)) battle.scan();
   if (tapped.has(Btn.Down)) battle.toggleSilent();
-  // Without the right bumper a long press releases coolant.
-  if ((usesRightBumper() ? pressed : tapped).has(Btn.Left)) battle.orderNext();
+  // A long press releases coolant.
+  if (tapped.has(Btn.Left)) battle.orderNext();
   if (tapped.has(Btn.Right)) battle.flare();
   if (held.has(Btn.Right)) battle.special();
 }
