@@ -21,6 +21,8 @@ export const INTRO = FLYOVER + DROP + BOOT;
 /** Moment when the mech touches the ground, from the start of the drop. */
 export const TOUCHDOWN = 3.7;
 const RELEASE = 2.5;
+/** How far the head of a mech without power hangs, in radians. */
+const BOW = (10 * Math.PI) / 180;
 const HANG = 5;
 
 function above(arena: Arena, x: number, z: number, h: number): Vec3 {
@@ -70,6 +72,9 @@ export function drop(arena: Arena, m: MissionDef, height: number, t: number): Sh
     mech: { x: x - s * (1 - arrive) * -90, y: mech, z: z - c * (1 - arrive) * -90 }, ship: { x: x - s * ahead, y: shipY, z: z - c * ahead, tilt: leave * 0.25 - (1 - arrive) * 0.12 },
   };
 }
+
+/** Pitch of the torso `t` seconds after the power comes on: it hangs before that, then rises until it is level. */
+export const rise = (t: number): number => -BOW * (1 - ease(clamp((t - 0.4) / 1.7, 0, 1)));
 
 /** Closing shot: a slow circle around the player's mech. */
 export function orbit(arena: Arena, u: Unit, t: number): Shot {

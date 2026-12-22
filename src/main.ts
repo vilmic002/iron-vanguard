@@ -4,7 +4,7 @@ import { GROUPS, SET_NAMES, assign, tidy } from './sim/sets';
 import { pointed } from './ui/wheel';
 import { WebGLRenderer } from 'three';
 import { Sound } from './audio/Sound';
-import { BOOT, DROP, FLYOVER, INTRO, TOUCHDOWN, drop, flyover, orbit, type Shot, overhead } from './gfx/cinema';
+import { BOOT, DROP, FLYOVER, INTRO, TOUCHDOWN, drop, flyover, orbit, rise, type Shot, overhead } from './gfx/cinema';
 import { Filter, type Vision } from './gfx/Filter';
 import { Hangar } from './gfx/Hangar';
 import { World, type UnitView } from './gfx/World';
@@ -229,6 +229,7 @@ function begin(s: Session): void {
   if (!s.test) Object.assign(s.battle.player.mech, MISSIONS[s.mission].start);
   s.battle.player.mech.y = s.battle.arena.terrain.height(s.battle.player.mech.x, s.battle.player.mech.z);
   s.battle.player.mech.airborne = false;
+  s.battle.player.mech.torsoPitch = 0;
 }
 
 function pause(): void {
@@ -572,6 +573,7 @@ function direct(s: Session, dt: number): Shot | null {
   const mission = MISSIONS[s.mission];
   const { mech, chassis } = battle.player;
   const time = s.clock;
+  mech.torsoPitch = rise(time - FLYOVER - DROP);
   if (time < FLYOVER) {
     landed = false;
     // Out of sight until the dropship brings it.
@@ -747,7 +749,7 @@ function play(s: Session, pad: PlayerInput, look: readonly [number, number], dt:
   const power = booted * (player.shutdown ? 0.25 : 1);
   world.render(battle, views, projectiles, battle.cameraMode, {
     throttle: control.controls.throttle, turn: control.controls.turn + control.controls.torsoYaw, pitch: control.controls.torsoPitch,
-    hot: player.heat > player.heatCap * 0.8 || player.shutdown, power,
+    hot: player.heat > player.heatCap * 0.8 || player.shutdown, power, waking: intro,
   }, shot, step);
   const inside = !shot && battle.cameraMode === 'cockpit';
   world.picture(!shot && player.target && alive(player.target) ? player.target : null, player, hud.picture, inside);

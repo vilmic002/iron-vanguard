@@ -39,6 +39,8 @@ export interface CockpitState {
   hot: boolean;
   /** Instruments fade in from 0 to 1. */
   power: number;
+  /** The mech raises its head after the drop; the camera behind it stays level, so that the movement can be seen. */
+  waking?: boolean;
 }
 
 export interface UnitView {
@@ -482,7 +484,7 @@ export class World {
   }
 
   private placeCamera({ unit, mech }: UnitView, mode: CameraMode, state: CockpitState, dt: number): void {
-    const pose = cameraPose(mech, unit.chassis, mode, this.arena);
+    const pose = cameraPose(state.waking && mode === 'chase' ? { ...mech, torsoPitch: 0 } : mech, unit.chassis, mode, this.arena);
     const stride = mech.airborne ? 0 : Math.min(1, Math.abs(mech.speed) / 6);
     const weight = (mode === 'cockpit' ? 0.7 : 0.35) * (0.6 + unit.chassis.tons / 120);
     const beat = dip(mech.cycle);
