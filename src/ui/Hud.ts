@@ -299,7 +299,7 @@ export class Hud {
     this.paint('right', s.inside, 4, 3, (r) => this.status(r, battle, s.hints));
     this.paint('weapons', s.inside, 4, 1, (r) => this.weapons(r, battle));
     this.paint('tasks', s.inside, 4, 3, (r) => this.tasks(r, battle));
-    const modes = [s.cruise && 'CRUISE', s.vision === 1 && 'NIGHT VISION', s.vision === 2 && 'THERMAL', player.silent && 'SNEAKING', ...(['shield', 'cloak', 'repair', 'smoke'] as const).map((d) => working(player, d) && ({ shield: 'SHIELD', cloak: 'CLOAKED', repair: 'REPAIRING', smoke: 'SMOKE' } as const)[d]),
+    const modes = [s.cruise && 'CRUISE', s.vision === 1 && 'NIGHT VISION', s.vision === 2 && 'THERMAL', player.silent && 'SNEAKING', player.lamp && 'HEADLIGHT', ...(['shield', 'cloak', 'repair', 'smoke'] as const).map((d) => working(player, d) && ({ shield: 'SHIELD', cloak: 'CLOAKED', repair: 'REPAIRING', smoke: 'SMOKE' } as const)[d]),
       battle.kit.working > 0 && SPECIALS[player.chassis.id as ChassisId].short, battle.contacts.scanning > 0 && 'SCANNING'].filter((m): m is Exclude<typeof m, false> => !!m);
     // From how near the cloak is of no use
     const near = cloaked(player) ? ` < ${Math.round(cloakReach(player))} m` : '';

@@ -51,7 +51,7 @@ export interface Chassis {
   maxArmor: number;
   maxJets: number;
   moduleSlots: number;
-  /** Tools besides sneaking and what is built in; more than six on the wheel are hard to tell apart. */
+  /** Tools besides sneaking, the headlight and what is built in; more than six on the wheel are hard to tell apart. */
   toolSlots: number;
   hardpoints: Hardpoint[];
 }
@@ -97,7 +97,7 @@ export const CHASSIS: Record<ChassisId, Chassis> = {
     id: 'kondor', name: 'Condor', role: 'Heavy support', kind: 'mech', tons: 70, price: 7_500_000, legs: 'reverse',
     hip: 5.6, eye: { y: 2.5, z: -3.1 }, radius: 2.7, height: 10.4, stride: 12.5,
     speed: kmh(74), spoolUp: 2.9, turnRate: deg(47), torsoRate: deg(84), yawLimit: deg(105), pitchUp: deg(30), pitchDown: deg(24),
-    signature: 1.1, maxArmor: 15.5, maxJets: 4, moduleSlots: 2, toolSlots: 4,
+    signature: 1.1, maxArmor: 15.5, maxJets: 4, moduleSlots: 2, toolSlots: 3,
     hardpoints: [
       hp('ra1', 'ra', 'energy', 3, 3.1, 1.3, -1.6), hp('ra2', 'ra', 'ballistic', 2, 3.1, 0.55, -1.6),
       hp('la1', 'la', 'energy', 3, -3.1, 1.3, -1.6), hp('la2', 'la', 'ballistic', 2, -3.1, 0.55, -1.6),

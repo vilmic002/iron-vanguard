@@ -479,6 +479,9 @@ export class Sound {
             this.tone('sine', 520, 260, 0.16, 0.12);
           }
           break;
+        case 'lamp':
+          this.tone('square', e.on ? 180 : 120, 60, 0.05, 0.1);
+          break;
         case 'silent':
           this.tone('sine', e.on ? 380 : 90, e.on ? 90 : 380, 0.6, 0.14);
           break;

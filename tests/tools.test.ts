@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import { NO_INPUT } from '../src/sim/battle';
 import { DECOY } from '../src/sim/abilities';
+import { signature } from '../src/sim/stealth';
+import { cloaked } from '../src/sim/unit';
 import { distance2d } from '../src/sim/vec';
 import { newSave, parseSave } from '../src/sim/campaign';
 import { CHASSIS, CHASSIS_IDS } from '../src/sim/chassis';
@@ -11,9 +13,9 @@ import { missionBattle, run } from './helpers';
 const battle = (id: 'lelek' | 'sakal' | 'kondor') => missionBattle('range', defaultLoadout(id), 1);
 
 it('the wheel holds what the mech carries, and sneaking is chosen at first', () => {
-  expect(toolsOf(battle('sakal').player)).toEqual(['sneak', 'strike', 'mines']);
-  expect(toolsOf(battle('kondor').player)).toEqual(['sneak', 'strike', 'mines', 'shells']);
-  expect(toolsOf(battle('lelek').player)).toEqual(['sneak', 'strike', 'mines', 'cloak']);
+  expect(toolsOf(battle('sakal').player)).toEqual(['sneak', 'lamp', 'strike', 'mines']);
+  expect(toolsOf(battle('kondor').player)).toEqual(['sneak', 'lamp', 'strike', 'mines', 'shells']);
+  expect(toolsOf(battle('lelek').player)).toEqual(['sneak', 'lamp', 'strike', 'mines', 'cloak']);
   expect(battle('lelek').tool).toBe('sneak');
 });
 
@@ -102,4 +104,26 @@ it('a decoy calls guards to its place and not to the player', () => {
   // Afterwards the guard goes back to its place.
   run(b, NO_INPUT, 60);
   expect(distance2d(guard.mech, guard.ai!.post!)).toBeLessThan(40);
+});
+
+it('the headlight shows the mech from farther away and ends the cloak', () => {
+  const b = battle('lelek');
+  const { player } = b;
+  const dark = signature(player);
+  b.activate('cloak');
+  expect(cloaked(player)).toBe(true);
+  b.toggleLamp();
+  expect([player.lamp, cloaked(player)]).toEqual([true, false]);
+  expect(signature(player)).toBeCloseTo(dark * 1.6);
+  run(b, NO_INPUT, 1);
+  b.activate('cloak');
+  expect([player.lamp, cloaked(player)]).toEqual([false, true]);
+});
+
+it('a loadout with more tools than places loses only the last ones', () => {
+  const s = newSave();
+  s.loadouts.kondor.tools = ['strike', 'mines', 'emp', 'smoke'];
+  s.loadouts.kondor.paint = 3;
+  const { kondor } = parseSave(JSON.stringify(s)).loadouts;
+  expect([kondor.tools, kondor.paint]).toEqual([['strike', 'mines', 'emp'], 3]);
 });

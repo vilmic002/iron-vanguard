@@ -57,7 +57,7 @@ export type BattleEvent =
   | { type: 'stage'; step: number; steps: number; text: string }
   | { type: 'rifle'; from: Vec3; to: Vec3 }
   | { type: 'fallen'; at: Vec3; count: number; squad: Squad; wiped: boolean; by: Unit }
-  | { type: 'silent'; on: boolean }
+  | { type: 'silent' | 'lamp'; on: boolean }
   | { type: 'spotted' | 'alarm' }
   | { type: 'won' | 'lost' };
 
@@ -327,6 +327,15 @@ export class Battle {
     if (this.phase !== 'fighting' || player.shutdown || !alive(player)) return;
     player.silent = !player.silent;
     this.events.push({ type: 'silent', on: player.silent });
+  }
+
+  /** Headlight on or off. It would give a cloaked mech away, so it ends the cloak. */
+  toggleLamp(on = !this.player.lamp): void {
+    const { player } = this;
+    if (!this.ready() || on === player.lamp) return;
+    player.lamp = on;
+    if (on && cloaked(player)) this.stopDevice(player, 'cloak');
+    this.events.push({ type: 'lamp', on });
   }
 
   /** Whether there is anybody to hide from. */
@@ -733,8 +742,10 @@ export class Battle {
       if (u.player) this.events.push({ type: 'denied', text: 'Equipment is recharging.' });
       return;
     }
-    if (id === 'cloak') d.active = d.charge * DEVICES.cloak.time;
-    else {
+    if (id === 'cloak') {
+      d.active = d.charge * DEVICES.cloak.time;
+      if (u.player) this.toggleLamp(false);
+    } else {
       d.charge = 0;
       d.active = DEVICES[id].time;
     }

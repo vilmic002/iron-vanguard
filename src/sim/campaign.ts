@@ -37,7 +37,11 @@ export function parseSave(text: string | null): Save {
   try {
     const s = JSON.parse(text) as Save;
     if (s.version !== 2 || !Number.isFinite(s.credits) || !s.owned.includes(s.current)) return newSave();
-    for (const l of Object.values(s.loadouts)) modernize(l);
+    for (const l of Object.values(s.loadouts)) {
+      modernize(l);
+      // Test versions once had more places on the Condor.
+      l.tools.length = Math.min(l.tools.length, CHASSIS[l.chassis].toolSlots);
+    }
     for (const id of CHASSIS_IDS) if (s.loadouts[id]?.chassis !== id || problems(s.loadouts[id]).includes('Invalid loadout')) s.loadouts[id] = defaultLoadout(id);
     for (const l of Object.values(s.loadouts)) {
       // Saves from before the weapon sets had groups of weapons instead.

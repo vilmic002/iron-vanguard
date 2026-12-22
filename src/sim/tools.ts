@@ -4,12 +4,13 @@ import { CLOAK_START, DEVICES, type DeviceId } from './loadout';
 import type { Unit } from './unit';
 
 /** What the player chooses on the tool wheel and uses with one button. */
-export type ToolId = 'sneak' | SupportId | DeviceId;
+export type ToolId = 'sneak' | 'lamp' | SupportId | DeviceId;
 
 const short = (name: string, text: string) => ({ name, text });
 /** Name and a few words for the wheel */
 export const TOOLS: Record<ToolId, { name: string; text: string }> = {
   sneak: short('SNEAK', 'Crouch and walk quietly, again to stand up'),
+  lamp: short('HEADLIGHT', 'On and off. Guards see you from farther away'),
   strike: SUPPORT.strike, mines: SUPPORT.mines, shells: SUPPORT.shells,
   shield: short('ENERGY SHIELD', 'Absorbs 45 damage for up to 7 s'),
   cloak: short('CLOAK', 'Almost invisible, again to switch it off'),
@@ -22,7 +23,7 @@ export const TOOLS: Record<ToolId, { name: string; text: string }> = {
 export const isSupport = (id: ToolId): id is SupportId => id in SUPPORT;
 
 /** Everything on the wheel of a mech, in the order in which it lies there. */
-export const toolsOf = ({ chassis, loadout }: Unit): ToolId[] => ['sneak', ...(loadout?.tools ?? []), ...(chassis.id === 'kondor' ? ['shells' as const] : [])];
+export const toolsOf = ({ chassis, loadout }: Unit): ToolId[] => ['sneak', 'lamp', ...(loadout?.tools ?? []), ...(chassis.id === 'kondor' ? ['shells' as const] : [])];
 export const supportsOf = (u: Unit): SupportId[] => toolsOf(u).filter(isSupport);
 
 export interface ToolState {
@@ -35,7 +36,7 @@ export interface ToolState {
 
 export function toolState(b: Battle, id: ToolId): ToolState {
   const { player: u, kit } = b;
-  if (id === 'sneak') return u.silent ? { state: 'on', level: 1, text: 'ON' } : { state: 'ready', level: 1, text: 'READY' };
+  if (id === 'sneak' || id === 'lamp') return (id === 'sneak' ? u.silent : u.lamp) ? { state: 'on', level: 1, text: 'ON' } : { state: 'ready', level: 1, text: 'READY' };
   if (id === 'shells') {
     const { reload } = SPECIALS.kondor;
     return kit.special === 1 ? { state: 'ready', level: 1, text: '1×' } : { state: 'waiting', level: kit.special, text: `${Math.ceil((1 - kit.special) * reload)} s` };
