@@ -5,6 +5,16 @@ import type { groundSurfaces } from './textures';
 
 const CHUNK = 24;
 
+/** Rough surfaces reflect the sky almost evenly, so they reuse the diffuse light instead of a costly second lookup. */
+export function roughLight(shader: { fragmentShader: string }): void {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', `
+    #ifdef USE_ENVMAP
+      vec3 skyLight = getIBLIrradiance(geometryNormal);
+      irradiance += skyLight;
+      radiance += skyLight * RECIPROCAL_PI;
+    #endif`);
+}
+
 /** Terrain mesh in chunks, so that only the visible part is drawn. */
 export function buildGround(terrain: Terrain, surfaces: ReturnType<typeof groundSurfaces>): Group {
   const { cells, heights, size, biome } = terrain;
@@ -87,13 +97,24 @@ function groundMaterial({ soil, rock }: ReturnType<typeof groundSurfaces>, city:
         float gRock;`)
       .replace('#include <map_fragment>', /* glsl */ `
         vec3 gN = normalize(vUp);
-        vec3 far = texture2D(soilMap, vWorld.xz * 0.0137).rgb;
-        vec3 soilC = texture2D(soilMap, vWorld.xz * 0.085).rgb * mix(vec3(1.0), far / max(0.12, dot(far, vec3(0.333))), 0.35) * (0.62 + dot(far, vec3(0.333)) * 0.75);
         float edge = texture2D(soilNormal, vWorld.xz * 0.03).a;
         gRock = smoothstep(0.86, 0.66, gN.y + (edge - 0.5) * 0.16);
+        // Most of the ground is only soil or only rock, so the other one is not even looked up.
+        // At the edge of each branch its share is nearly zero, which hides a wrong mip level there.
         float side = step(abs(gN.x), abs(gN.z));
+        vec2 soilUv = vWorld.xz;
         vec2 rockUv = mix(vWorld.zy, vWorld.xy, side) * 0.052;
-        vec3 rockC = texture2D(rockMap, rockUv).rgb * (0.7 + texture2D(rockMap, rockUv * 0.23).g * 0.75);
+        vec3 soilC = vec3(0.0), rockC = vec3(0.0);
+        vec2 sn = vec2(0.0), rn = vec2(0.0);
+        if (gRock < 1.0) {
+          vec3 far = texture2D(soilMap, soilUv * 0.0137).rgb;
+          soilC = texture2D(soilMap, soilUv * 0.085).rgb * mix(vec3(1.0), far / max(0.12, dot(far, vec3(0.333))), 0.35) * (0.62 + dot(far, vec3(0.333)) * 0.75);
+          sn = (texture2D(soilNormal, soilUv * 0.085).xy - 0.5) * 1.5 + (texture2D(soilNormal, soilUv * 0.019).xy - 0.5) * 0.7;
+        }
+        if (gRock > 0.0) {
+          rockC = texture2D(rockMap, rockUv).rgb * (0.7 + texture2D(rockMap, rockUv * 0.23).g * 0.75);
+          rn = (texture2D(rockNormal, rockUv).xy - 0.5) * 2.4;
+        }
         ${city ? /* glsl */ `
         vec2 inCity = step(abs(vWorld.xz), vec2(400.0, 440.0));
         float inside = inCity.x * inCity.y;
@@ -112,10 +133,9 @@ function groundMaterial({ soil, rock }: ReturnType<typeof groundSurfaces>, city:
         soilC = mix(soilC, vec3(0.55, 0.5, 0.36), line * road * 0.75);` : ''}
         diffuseColor.rgb *= mix(soilC, rockC, gRock);`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `
-        vec2 sn = (texture2D(soilNormal, vWorld.xz * 0.085).xy - 0.5) * 1.5 + (texture2D(soilNormal, vWorld.xz * 0.019).xy - 0.5) * 0.7;
-        vec2 rn = (texture2D(rockNormal, rockUv).xy - 0.5) * 2.4;
         vec3 bent = gN + mix(vec3(sn.x, 0.0, sn.y) * ${city ? '0.4' : '0.8'}, mix(vec3(0.0, rn.y, rn.x), vec3(rn.x, rn.y, 0.0), side), gRock);
         normal = normalize((viewMatrix * vec4(normalize(bent), 0.0)).xyz);`);
+    if (!snow) roughLight(shader);
   };
   return material;
 }

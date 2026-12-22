@@ -1,4 +1,5 @@
 import { BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, MeshStandardMaterial, SRGBColorSpace, Vector3 } from 'three';
+import { roughLight } from './Ground';
 import { createRandom } from '../sim/vec';
 
 /** Quarters of the picture that all plants share. */
@@ -302,6 +303,7 @@ export function plantMaterial(snowy: boolean): MeshStandardMaterial {
         diffuseColor.a *= 1.0 + level * 0.3;
         if (diffuseColor.a < alphaTest) discard;
         diffuseColor.a = 1.0;`);
+    roughLight(shader);
   };
   materials.set(snowy, m);
   return m;

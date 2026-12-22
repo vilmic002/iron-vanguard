@@ -108,6 +108,8 @@ function crackTexture(): Texture {
   return new CanvasTexture(c);
 }
 
+const depthOnly = new MeshBasicMaterial({ colorWrite: false });
+
 /**
  * The pilot's place: canopy frame, dashboard with three monitors, and hands on the controls. Drawn in
  * a pass of its own over the world. Modelled for a 2:1 screen and stretched to the real one, so that
@@ -216,6 +218,18 @@ export class Cockpit {
     this.lamps.color = new Color(1.3, 1.3, 1.3).multiplyScalar(0.08 + s.power * 0.92);
     this.glass.material.opacity = Math.min(0.75, s.damage);
     this.glass.visible = s.damage > 0.02;
+  }
+
+  /** Only the depth of the cabin, as near as possible: the world behind the panels is then never computed. */
+  mask(renderer: WebGLRenderer): void {
+    const gl = renderer.getContext();
+    this.glass.visible = false;
+    this.scene.overrideMaterial = depthOnly;
+    gl.depthRange(0, 0);
+    renderer.render(this.scene, this.camera);
+    gl.depthRange(0, 1);
+    this.scene.overrideMaterial = null;
+    this.glass.visible = true;
   }
 
   render(renderer: WebGLRenderer): void {

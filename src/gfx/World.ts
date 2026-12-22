@@ -1,6 +1,6 @@
 import {
   ACESFilmicToneMapping, Color, DirectionalLight, Fog, HemisphereLight, Mesh, PCFShadowMap, PMREMGenerator, PerspectiveCamera, Scene,
-  Vector2, Vector3, WebGLRenderer, type Material, type Object3D, type Texture, WebGLRenderTarget,
+  ShaderChunk, Vector2, Vector3, WebGLRenderer, type Material, type Object3D, type Texture, WebGLRenderTarget,
 } from 'three';
 import type { Arena } from '../sim/arena';
 import type { Battle, BattleEvent, Projectile } from '../sim/battle';
@@ -59,6 +59,10 @@ export function dispose(root: Object3D): void {
   });
   materials.forEach((m) => m.dispose());
 }
+
+// Lights of explosions that are out, or too far away, cost nothing.
+ShaderChunk.lights_fragment_begin = ShaderChunk.lights_fragment_begin.replace(
+  /(getPointLightInfo\([^;]*;[\s\S]*?)(RE_Direct\([^;]*;)/, '$1if ( directLight.visible ) { $2 }');
 
 /** The battlefield as the player sees it. One instance per battle. */
 export class World {
@@ -309,7 +313,12 @@ export class World {
     this.filter.vision = this.vision;
     glowWarm(this.vision === 2 ? (this.look.night ? 1.6 : 4) : 0);
     this.filter.through(this.renderer, () => {
+      if (inside) {
+        this.cockpit.mask(this.renderer);
+        this.renderer.autoClear = false;
+      }
       this.renderer.render(this.scene, this.camera);
+      this.renderer.autoClear = true;
       if (this.open <= 0.05) return;
       this.lens.position.copy(this.camera.position);
       this.lens.quaternion.copy(this.camera.quaternion);

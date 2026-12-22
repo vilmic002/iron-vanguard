@@ -54,6 +54,8 @@ const hangar = new Hangar(renderer, filter);
 const input = new InputManager();
 const sound = new Sound();
 const stats = new FrameStats();
+/** The last battle since the resolution last changed */
+const settled = new FrameStats(60_000);
 /** The whole of the last battle */
 let fight = new FrameStats(Infinity);
 const hud = new Hud(app);
@@ -156,6 +158,7 @@ async function launch(id: MissionId): Promise<void> {
   sound.setMusic(battleMusic());
   stats.reset();
   fight = new FrameStats(Infinity);
+  settled.reset();
   slow = 0;
   cruise = null;
 }
@@ -208,11 +211,13 @@ function report(): string {
   const { pad } = input;
   const canvas = renderer.domElement;
   const whole = fight.summary();
+  const steady = settled.summary();
   return [
     `Iron Vanguard ${__VERSION__}`,
     `UA: ${navigator.userAgent}`,
     `Home screen app: ${matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone ? 'yes' : 'no'}`,
     `Last battle: ${whole.fps.toFixed(1)} fps, 1% low ${whole.low.toFixed(1)} (${whole.seconds.toFixed(0)} s), lowest resolution ${Math.round(lowest * 100)} %`,
+    `Steady: ${steady.fps.toFixed(1)} fps, 1% low ${steady.low.toFixed(1)} (last ${steady.seconds.toFixed(0)} s at ${settings.quality === 2 ? 70 : Math.round(scale * 100)} %)`,
     `Scene: ${drawn.calls} draw calls, ${drawn.triangles} triangles, ${canvas.width}×${canvas.height}${settings.crt ? ', CRT' : ''}`,
     `Screen: ${screen.width}×${screen.height}, window ${innerWidth}×${innerHeight}`,
     `Controller: ${pad ? `${pad.id}, mapping ${pad.mapping || 'non-standard'}, ${pad.buttons.length} buttons, axes ${pad.axes.map((v) => v.toFixed(1)).join(' ')}` : 'not connected'}, pressed so far: ${[...input.seen].sort((x, y) => x - y).join(' ') || 'none'}`,
@@ -250,6 +255,7 @@ function adapt(dt: number, elapsed: number): void {
   slow = 0;
   scale = Math.max(0.6, scale - 0.1);
   lowest = Math.min(lowest, scale);
+  settled.reset();
   needsResize = true;
 }
 
@@ -365,7 +371,10 @@ function frame(now: number): void {
   if (elapsed > 1000) stats.reset();
   else if (elapsed > 0) {
     stats.add(elapsed);
-    if (stage === 'fight' && !session?.paused) fight.add(elapsed);
+    if (stage === 'fight' && !session?.paused) {
+      fight.add(elapsed);
+      settled.add(elapsed);
+    }
   }
   const dt = Math.min(elapsed / 1000, 0.1);
 
