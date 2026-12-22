@@ -120,6 +120,8 @@ export class Hud {
   private hits: { angle: number; age: number }[] = [];
   private hitMark = 9;
   private killMark = 9;
+  /** How the last enemy was beaten */
+  private beaten = '';
   /** Whether the last hit went through the armor. */
   private hard = false;
   /** Parts of the target that were hit a moment ago. */
@@ -190,6 +192,7 @@ export class Hud {
       else if (e.type === 'order') this.ordered = 0;
       else if (e.type === 'denied') this.say(e.text, AMBER);
       else if (e.type === 'notice') this.say(e.text, '#fff');
+      else if (e.type === 'toppled' && e.unit.team === 1) this.say('LEGS DESTROYED', '#fff');
       else if (e.type === 'marked') this.say(e.on ? t('{0} marked', t(e.unit.name)) : 'MARK REMOVED', '#fff');
       else if (e.type === 'staggered' && e.unit !== player) this.say('KNOCKED OFF BALANCE', '#fff');
       if ((e.type === 'fire' || e.type === 'swing') && e.unit === player && e.spec.level !== undefined) this.force = { level: e.spec.level, age: 0 };
@@ -206,7 +209,10 @@ export class Hud {
         const m = player.mech;
         this.hits.push({ angle: bearing(m, e.owner.mech) - m.heading - m.torsoYaw, age: 0 });
         if (this.hits.length > 5) this.hits.shift();
-      } else if (e.type === 'destroyed' && e.unit.team === 1) this.killMark = 0;
+      } else if ((e.type === 'destroyed' || e.type === 'disabled') && e.unit.team === 1) {
+        this.killMark = 0;
+        this.beaten = e.type !== 'disabled' ? 'TARGET DESTROYED' : e.cause === 'pilot' ? 'PILOT ELIMINATED' : 'ENEMY SURRENDERED';
+      }
     }
   }
 
@@ -1084,7 +1090,7 @@ export class Hud {
     const y = r.y + r.h - 7;
     const left = condition(target);
     this.text(`${Math.round(distance2d(b.player.mech, target.mech))} m`, box.x, y, 9.5, GREEN);
-    this.text(target.shutdown ? 'SHUT DOWN' : `${Math.round(left * 100)} %`, r.x + r.w - 5, y, 9.5, target.shutdown ? AMBER : this.health(left), 'right', true);
+    this.text(target.shutdown ? 'SHUT DOWN' : target.fallen !== null ? 'IMMOBILE' : `${Math.round(left * 100)} %`, r.x + r.w - 5, y, 9.5, target.shutdown || target.fallen !== null ? AMBER : this.health(left), 'right', true);
     if (b.player.mounts.some((m) => m.spec.shot === 'guided' && mountAlive(b.player, m))) {
       const locked = b.player.lock >= 1;
       this.bar(box.x + 46, y - 2, r.w - 96, 4, b.player.lock, locked ? RED : AMBER);
@@ -1210,7 +1216,7 @@ export class Hud {
       }
       c.globalAlpha = 1;
     }
-    if (this.killMark < 1.6) this.text('TARGET DESTROYED', x, y - 62, 14, AMBER, 'center', true);
+    if (this.killMark < 1.6) this.text(this.beaten, x, y - 62, 14, AMBER, 'center', true);
     else if (this.notice.age < 1.5) this.text(this.notice.text, x, y - 60, 11, this.notice.color, 'center', true);
     for (const e of this.hits) {
       c.strokeStyle = `rgba(255,70,40,${1 - e.age / 1.2})`;

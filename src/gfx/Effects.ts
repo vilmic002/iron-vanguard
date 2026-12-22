@@ -271,6 +271,19 @@ export class Effects {
           this.scatter(at, 9, 0.45, 11);
           break;
         }
+        case 'disabled': {
+          if (e.cause !== 'pilot') break;
+          const { y, z } = e.unit.chassis.eye;
+          const at = torsoPoint(e.unit, { x: 0, y, z });
+          this.explosion(at, 0.8);
+          this.scatter(at, 7, 0.35, 12);
+          break;
+        }
+        case 'toppled': {
+          const { x, y, z } = e.unit.mech;
+          this.dustCloud({ x, y: y + 1, z }, 16, 2.4);
+          break;
+        }
         case 'destroyed': {
           const { x, y, z } = e.unit.mech;
           const at = { x, y: y + e.unit.chassis.height * 0.6, z };
@@ -634,7 +647,11 @@ export class Effects {
       }
       if (t <= 0) {
         t = 0.14;
-        if (!alive(u)) {
+        if (u.disabled) {
+          // Smoke from an open cockpit; whoever has given up only cools down.
+          const { y, z } = u.chassis.eye;
+          if (!sectionAlive(u, 'head') && Math.random() < 0.6) this.emit(this.smoke, torsoPoint(u, { x: 0, y, z }), 1, { color: 0x2c2928, size: 1, speed: 0.4, life: 2.6, growth: 1.7, lift: 2.6, alpha: 0.55 });
+        } else if (!alive(u)) {
           if (u.deadFor! < 30) {
             const at = { x: m.x, y: m.y + 2, z: m.z };
             this.emit(this.smoke, at, 1, { color: 0x1c1a19, size: 2.4, speed: 0.8, life: 4, growth: 2, lift: 4.5, alpha: 0.7, drag: 0.4 });

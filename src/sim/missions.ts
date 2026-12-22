@@ -718,7 +718,8 @@ function range(): MissionScript {
     },
     update(b, dt) {
       units.forEach((u, i) => {
-        if ((u.deadFor ?? 0) < 2.5) return;
+        // An abandoned machine stays long enough to be looked at.
+        if ((u.deadFor ?? 0) < (u.disabled ? 12 : 2.5)) return;
         // Past the time after which wrecks are cleared away
         u.deadFor = 999;
         const next = (units[i] = place(b, MARKS[i]!));

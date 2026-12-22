@@ -1,7 +1,7 @@
 import type { Building } from './arena';
 import type { Battle } from './battle';
 import { NO_CONTROLS, type MechControls } from './mech';
-import { cloakReach, alive, centre, cloaked, condition, mountAlive, type Mount, type Order, type Unit } from './unit';
+import { cloakReach, alive, centre, cloaked, condition, lowered, mountAlive, type Mount, type Order, type Unit } from './unit';
 import { CURIOUS, HUNTER, visibility } from './stealth';
 import { bearing, clamp, distance2d, wrapAngle, type Random, type Vec2, type Vec3 } from './vec';
 
@@ -191,7 +191,7 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
     u.target = !battle.guarded || u.team === 0 || ai.sight >= HUNTER || ai.order === 'attack' ? chooseTarget(u, ai, battle) : ai.sight > 0 ? watch(u, ai, battle, 0.3) : null;
     if (ai.siege?.dead) ai.siege = null;
     const goal = u.target ? centre(u.target) : ai.siege ? { x: ai.siege.x, y: ai.siege.y + ai.siege.h * 0.6, z: ai.siege.z } : null;
-    const eye = { x: m.x, y: m.y + u.chassis.height * 0.75, z: m.z };
+    const eye = { x: m.x, y: m.y + u.chassis.height * 0.75 - lowered(u), z: m.z };
     ai.canSee = false;
     if (goal && u.target) ai.canSee = arena.clear(eye, goal);
     else if (goal && ai.siege) {
