@@ -10,6 +10,7 @@ import { t } from '../i18n';
 import { controllerPicture } from './controller';
 import { MISSIONS, MISSION_IDS, type MissionId } from '../sim/missions';
 import { Btn } from '../input/gamepad';
+import { SPARRING } from '../sim/sparring';
 import { groupLabel, groupOrder } from '../input/layout';
 import { createArena } from '../sim/missions';
 import { chart } from './chart';
@@ -30,6 +31,8 @@ export interface MenuHost {
   store(): void;
   launch(id: MissionId, loadout?: Loadout): void;
   resume(): void;
+  /** Who attacks on the test range, as an index into SPARRING */
+  sparring: { get(): number; set(mode: number): void };
   leave(): void;
   click(kind: 'move' | 'ok' | 'no'): void;
   report(): string;
@@ -500,7 +503,7 @@ export class Menus {
   }
 
   private pause(): string {
-    return `<h2>${t('Paused')}</h2><nav>${this.button('Continue', () => this.host.resume(), 'main')}${this.button('Settings', () => this.openSettings('pause'))}`
+    return `<h2>${t('Paused')}</h2><nav>${this.button('Continue', () => this.host.resume(), 'main')}${this.mission === 'range' ? this.button(`${t('Attacks you')}: ${t(SPARRING[this.host.sparring.get()]!)}`, () => this.host.sparring.set(cycle(this.host.sparring.get(), 1, SPARRING.length))) : ''}${this.button('Settings', () => this.openSettings('pause'))}`
       + `${this.button('Controls', () => this.openControls('pause'))}${this.copyButton()}${this.button(this.mission === 'range' ? 'Back to the hangar' : 'Quit mission', () => this.host.leave())}</nav>`;
   }
 

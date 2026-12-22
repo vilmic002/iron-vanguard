@@ -12,6 +12,7 @@ import { groupLabel } from '../input/layout';
 import type { Battle, BattleEvent, Objective } from '../sim/battle';
 import { standing } from '../sim/infantry';
 import { SECTION_NAMES, type ChassisId, type SectionId } from '../sim/chassis';
+import { awake } from '../sim/sparring';
 import { CURIOUS, HUNTER, signature } from '../sim/stealth';
 import type { MissionDef } from '../sim/missions';
 import { cloakReach, cloaked, alive, centre, condition, mountAlive, type Mount, type Order, type Unit } from '../sim/unit';
@@ -203,6 +204,11 @@ export class Hud {
         if (this.hits.length > 5) this.hits.shift();
       } else if (e.type === 'destroyed' && e.unit.team === 1) this.killMark = 0;
     }
+  }
+
+  /** A short remark above the reticle */
+  remark(text: string): void {
+    this.say(text, AMBER);
   }
 
   private say(text: string, color: string): void {
@@ -729,7 +735,8 @@ export class Hud {
       [0, -1, 'MARK', GREEN, `${t('SCAN')}${wait(kit.scan, SCAN.reload)}`, tone(kit.scan === 1, b.contacts.scanning > 0)],
       [1, 0, `${t('FLARES')} ${kit.flares}`, tone(kit.flares > 0, kit.flaring > 0), `${t(special.short)}${kit.working > 0 ? '' : wait(kit.special, special.reload)}`, tone(kit.special === 1, kit.working > 0)],
       [0, 1, 'SNEAK', player.silent ? BLUE : GREEN, `${t('SUPPORT')} ${kit.support}`, tone(kit.support > 0)],
-      [-1, 0, next ? orders[next] : '—', next ? GREEN : DIM, 'COOLANT', '#7fe4ff'],
+      b.sparring === null ? [-1, 0, next ? orders[next] : '—', next ? GREEN : DIM, 'COOLANT', '#7fe4ff']
+        : [-1, 0, player.target ? (awake(player.target) ? 'CEASE FIRE' : 'FIGHT ME') : '—', player.target ? GREEN : DIM, 'COOLANT', '#7fe4ff'],
     ];
     const step = r.h / rows.length;
     rows.forEach(([dx, dy, tap, a, hold, z], i) => {

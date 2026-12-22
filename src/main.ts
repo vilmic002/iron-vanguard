@@ -14,6 +14,7 @@ import { Battle, NO_INPUT, type BattleEvent, type PlayerInput, type Projectile }
 import { DIFFICULTIES, followButtons, parseSave, settle } from './sim/campaign';
 import { CHASSIS } from './sim/chassis';
 import type { MechState } from './sim/mech';
+import { challenge, setSparring } from './sim/sparring';
 import { regroup, type Loadout } from './sim/loadout';
 import { BOMBS, SUPPORT_CHARGES, type SupportId } from './sim/abilities';
 import { MISSIONS, createArena, wingmanLoadout, type MissionId } from './sim/missions';
@@ -128,6 +129,10 @@ const menus = new Menus(ui, {
   },
   launch: (id, loadout) => void launch(id, loadout),
   resume,
+  sparring: {
+    get: () => session?.battle.sparring ?? 0,
+    set: (mode) => session && setSparring(session.battle, mode),
+  },
   leave() {
     if (session) close(session.battle.phase === 'fighting');
   },
@@ -411,7 +416,14 @@ function buttons({ pressed, tapped, held, move, player }: InputFrame): void {
   if (held.has(Btn.Up)) battle.scan();
   if (tapped.has(Btn.Down)) battle.toggleSilent();
   // A long press releases coolant.
-  if (tapped.has(Btn.Left)) battle.orderNext();
+  if (tapped.has(Btn.Left)) {
+    if (battle.sparring === null) battle.orderNext();
+    else {
+      const on = challenge(battle);
+      sound.click(on === null ? 'no' : 'ok');
+      hud.remark(on === null ? 'SELECT A TARGET WITH X' : on ? 'IT FIGHTS YOU' : 'IT CEASES FIRE');
+    }
+  }
   if (tapped.has(Btn.Right)) battle.flare();
   if (held.has(Btn.Right)) battle.special();
 }

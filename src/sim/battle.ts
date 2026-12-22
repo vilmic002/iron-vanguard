@@ -140,6 +140,8 @@ export class Battle {
   };
   /** Unit that the aim assist holds on to. */
   assisted: Unit | null = null;
+  /** On the test range: who attacks, as an index into SPARRING; null in every other mission */
+  sparring: number | null = null;
   private readonly chainTimer = [0, 0, 0, 0, 0];
   assist: number;
   /** Sniper mode: no aim assist, shots go exactly where the player points. */

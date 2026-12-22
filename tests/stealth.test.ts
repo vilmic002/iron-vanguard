@@ -1,3 +1,4 @@
+import { challenge, setSparring } from '../src/sim/sparring';
 import { describe, expect, it } from 'vitest';
 import { NO_INPUT, type Battle } from '../src/sim/battle';
 import type { ChassisId } from '../src/sim/chassis';
@@ -187,14 +188,40 @@ describe('Silent Valley', () => {
 });
 
 describe('test range', () => {
-  it('targets come back and only the missile carrier shoots', () => {
+  it('targets come back and nobody shoots of his own accord', () => {
     const b = missionBattle('range', defaultLoadout('kolos'), 1);
     const count = b.hostiles().length;
     run(b, NO_INPUT, 5);
     expect(b.record.damageTaken).toBe(0);
+    expect(b.watched).toBe(false);
     for (const u of b.hostiles().slice(0, 5)) u.deadFor = 0;
     run(b, NO_INPUT, 4);
     expect(b.hostiles().length).toBe(count);
     expect(b.phase).toBe('fighting');
+  });
+  it('the selected target can be called to a fight and calmed down again', () => {
+    const b = missionBattle('range', defaultLoadout('kolos'), 1);
+    expect(challenge(b)).toBeNull();
+    const foe = b.hostiles().find((u) => u.chassis.id === 'sakal')!;
+    b.setTarget(foe);
+    expect(challenge(b)).toBe(true);
+    run(b, NO_INPUT, 20);
+    expect(b.record.damageTaken).toBeGreaterThan(0);
+    expect(b.hostiles().filter((u) => u.target).length).toBe(1);
+    b.setTarget(foe);
+    expect(challenge(b)).toBe(false);
+    run(b, NO_INPUT, 3);
+    const { damageTaken } = b.record;
+    run(b, NO_INPUT, 10);
+    expect(b.record.damageTaken).toBe(damageTaken);
+  });
+  it('everybody attacks and stops again from the menu', () => {
+    const b = missionBattle('range', defaultLoadout('kolos'), 1);
+    setSparring(b, 2);
+    run(b, NO_INPUT, 6);
+    expect(b.hostiles().filter((u) => u.target).length).toBeGreaterThan(5);
+    setSparring(b, 0);
+    run(b, NO_INPUT, 3);
+    expect(b.hostiles().some((u) => u.target)).toBe(false);
   });
 });

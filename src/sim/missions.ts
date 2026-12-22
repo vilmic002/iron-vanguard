@@ -3,6 +3,7 @@ import { Arena, type BuildingKind, type BuildingSpec } from './arena';
 import type { Battle, MissionScript } from './battle';
 import { VEHICLES, type ChassisId, type VehicleId } from './chassis';
 import type { Unit } from './unit';
+import { awake, CARRIER, settleIn } from './sparring';
 import { defaultGroup, defaultLoadout, type Loadout } from './loadout';
 import { cityBlocks } from './city';
 import { standing } from './infantry';
@@ -681,14 +682,14 @@ interface Mark {
   far: number;
   /** Walks this far to both sides */
   roam?: number;
-  live?: boolean;
+  tag?: string;
 }
 const MARKS: Mark[] = [
   { kind: 'tank', x: -28, far: 100 }, { kind: 'sakal', x: 26, far: 150 }, { kind: 'truck', x: -60, far: 230 }, { kind: 'scout', x: 0, far: 300, roam: 75 },
   { kind: 'kondor', x: 40, far: 400 }, { kind: 'tank', x: -95, far: 415 }, { kind: 'heli', x: 60, far: 340, roam: 60 }, { kind: 'rys', x: 0, far: 520, roam: 90 },
   { kind: 'turret', x: -50, far: 650 }, { kind: 'tank', x: 40, far: 800 }, { kind: 'kolos', x: -20, far: 1000 }, { kind: 'turret', x: 60, far: 1130 },
-  // Fires at whoever it notices, for trying flares, shield, cloak and silent running
-  { kind: 'truck', x: 165, far: 190, live: true },
+  // For trying flares, shield, cloak and silent running
+  { kind: 'truck', x: 165, far: 190, tag: CARRIER },
 ];
 const isVehicle = (kind: Mark['kind']): kind is VehicleId => kind in VEHICLES;
 
@@ -697,17 +698,20 @@ function range(): MissionScript {
   const history: [time: number, damage: number][] = [];
   const place = (b: Battle, m: Mark): Unit => {
     const z = 620 - m.far;
-    const u = isVehicle(m.kind) ? b.addVehicle(1, m.kind, { x: m.x, z }, { sight: m.live ? 330 : 0 }) : b.addMech(1, variant(m.kind), { x: m.x, z }, { sight: 0 });
+    const u = isVehicle(m.kind) ? b.addVehicle(1, m.kind, { x: m.x, z }, { sight: 0 }) : b.addMech(1, variant(m.kind), { x: m.x, z }, { sight: 0 });
     if (m.roam) Object.assign(u.ai!, { patrol: [{ x: m.x - m.roam, z }, { x: m.x + m.roam, z }], pace: 0.4 });
-    if (m.live) u.power = 0.1;
+    else u.ai!.post = { x: m.x, z };
+    u.tag = m.tag ?? '';
+    settleIn(b, u);
     return u;
   };
   return {
     start(b) {
       b.guarded = true;
+      b.sparring = 0;
       for (const m of MARKS) units.push(place(b, m));
       b.addObjective({ id: 'damage', text: 'Damage in the last 5 s:' });
-      b.addObjective({ id: 'live', text: 'The missile carrier on the right shoots back when it notices you', bonus: true });
+      b.addObjective({ id: 'live', text: 'D-pad ←: the selected target fights you', bonus: true });
       b.addObjective({ id: 'back', text: 'Menu: back to the hangar', bonus: true });
     },
     update(b, dt) {
@@ -717,6 +721,8 @@ function range(): MissionScript {
         u.deadFor = 999;
         units[i] = place(b, MARKS[i]!);
       });
+      const foes = units.filter((u) => awake(u) && u.deadFor === null).length;
+      b.objective('live').progress = foes ? `(${foes})` : '';
       const total = Object.values(b.record.damage).reduce((sum, d) => sum + d, 0);
       history.push([b.time, total]);
       while (b.time - history[0]![0] > 5) history.shift();
