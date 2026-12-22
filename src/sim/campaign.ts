@@ -1,6 +1,7 @@
 import type { Battle } from './battle';
 import { CHASSIS, CHASSIS_IDS, SECTIONS, type ChassisId } from './chassis';
-import { defaultLoadout, problems, regroup, type Loadout } from './loadout';
+import { defaultLoadout, problems, type Loadout } from './loadout';
+import { defaultSets, tidy } from './sets';
 import { MISSIONS, type MissionDef, type MissionId } from './missions';
 
 export const DIFFICULTIES = [
@@ -17,15 +18,13 @@ export interface Save {
   loadouts: Record<ChassisId, Loadout>;
   completed: Partial<Record<MissionId, number>>;
   difficulty: number;
-  /** Set once the groups follow the present buttons */
-  buttons?: 5;
 }
 
 export function newSave(): Save {
   return {
     version: 2, credits: 6_000_000, owned: ['rys', 'sakal'], current: 'sakal',
     loadouts: Object.fromEntries(CHASSIS_IDS.map((id) => [id, defaultLoadout(id)])) as Record<ChassisId, Loadout>,
-    completed: {}, difficulty: 1, buttons: 5,
+    completed: {}, difficulty: 1,
   };
 }
 
@@ -36,19 +35,18 @@ export function parseSave(text: string | null): Save {
     const s = JSON.parse(text) as Save;
     if (s.version !== 2 || !Number.isFinite(s.credits) || !s.owned.includes(s.current)) return newSave();
     for (const id of CHASSIS_IDS) if (s.loadouts[id]?.chassis !== id || problems(s.loadouts[id]).includes('Invalid loadout')) s.loadouts[id] = defaultLoadout(id);
+    for (const l of Object.values(s.loadouts)) {
+      // Saves from before the weapon sets had groups of weapons instead.
+      for (const old of ['groups', 'chain']) delete (l as unknown as Record<string, unknown>)[old];
+      if (l.sets?.length === 2 && l.sets.every(Boolean)) tidy(l.sets, l.weapons);
+      else l.sets = defaultSets(l.weapons);
+    }
     if (!DIFFICULTIES[s.difficulty]) s.difficulty = 1;
     for (const id of Object.keys(s.completed)) if (!(id in MISSIONS)) delete s.completed[id as MissionId];
     return s;
   } catch {
     return newSave();
   }
-}
-
-/** Earlier, group 3 was fired by RB and group 4 by LB where RB was in use. Every weapon stays on the button it had. */
-export function followButtons(s: Save, rightBumper: boolean): void {
-  if (s.buttons === 5) return;
-  s.buttons = 5;
-  if (rightBumper) for (const l of Object.values(s.loadouts)) regroup(l, { 3: 5, 4: 3 });
 }
 
 export function buy(s: Save, id: ChassisId): boolean {

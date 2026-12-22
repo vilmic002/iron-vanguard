@@ -26,9 +26,10 @@ Zvuky, hlasy a hudba sú nahrávky v `src/audio`, vytvárajú ich `scripts/sound
 | Chôdza a otáčanie nôh | ľavá páčka | W S A D |
 | Mierenie trupom | pravá páčka | šípky |
 | Vycentrovať trup | R3 | X |
-| Zbraňové skupiny 1 až 4 | RT LT RB LB | J K L U |
+| Zbrane (jedna na každom tlačidle) | RT LT LB B | J K L U |
+| Druhá sada zbraní / kruh zbraní | RB / podržať RB | E / podržať I |
 | Skokové motory | A (držať) | medzerník |
-| Vypustiť chladivo | B (držať) | F |
+| Vypustiť chladivo | D-pad ← (držať) | F |
 | Vybrať cieľ / cieľ, na ktorý mierim | X / podržať X | T / G |
 | Kokpit alebo pohľad zvonka | Y | C |
 | Priblíženie / tempomat | L3 / podržať L3 | Z / V |
@@ -36,4 +37,4 @@ Zvuky, hlasy a hudba sú nahrávky v `src/audio`, vytvárajú ich `scripts/sound
 | Wingman: útoč, za mnou, stoj, voľne | D-pad ↑ ↓ ← → | 1 2 3 4 |
 | Pauza | Menu | Esc |
 
-Pravé horné tlačidlo RB je predvolene vypnuté (Settings → Right bumper). Vtedy pália skupiny 1 až 4 tlačidlá RT LT LB B a chladivo vypúšťa podržaný D-pad ←.
+Ak pravé horné tlačidlo RB nefunguje, vypni ho (Settings → Right bumper). Sady a kruh potom ovláda Y; zariadenie a kamera sú v otvorenom kruhu na X a View.

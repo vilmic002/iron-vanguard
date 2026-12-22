@@ -113,7 +113,7 @@ describe('sniper mode', () => {
     run(b, NO_INPUT, 0.05);
     expect(b.aimedPart).toBe(id);
     const before = foe.sections[id]!.armor;
-    run(b, { ...NO_INPUT, fire: [false, true, false, false] }, 0.05);
+    run(b, { ...NO_INPUT, fire: [true, false, false, false] }, 0.05);
     run(b, NO_INPUT, 1);
     expect(foe.sections[id]!.armor).toBeLessThan(before);
     for (const [other, s] of Object.entries(foe.sections)) if (other !== id) expect(s.armor).toBe(s.maxArmor);

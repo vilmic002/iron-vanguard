@@ -28,7 +28,7 @@ function walk(b: Battle, way: readonly Vec2[], throttle: number, limit = 400, al
       const yaw = wrapAngle(bearing(m, at) - m.heading - m.torsoYaw);
       const pitch = Math.atan2(at.y - m.y - 4.5, distance2d(m, at)) - m.torsoPitch;
       const aimed = Math.abs(yaw) < 0.01 && Math.abs(pitch) < 0.015;
-      b.step({ ...NO_INPUT, controls: { ...NO_INPUT.controls, torsoYaw: clamp(-yaw * 6, -1, 1), torsoPitch: clamp(pitch * 6, -1, 1) }, fire: [false, aimed, false, false] }, DT);
+      b.step({ ...NO_INPUT, controls: { ...NO_INPUT.controls, torsoYaw: clamp(-yaw * 6, -1, 1), torsoPitch: clamp(pitch * 6, -1, 1) }, fire: [aimed, false, false, false] }, DT);
       b.takeEvents();
       continue;
     }
@@ -101,7 +101,7 @@ describe('Silent Valley', () => {
       mech.heading = bearing(mech, to);
       mech.torsoYaw = 0;
       mech.torsoPitch = Math.atan2(to.y - mech.y - 5, distance2d(mech, to));
-      b.step({ ...NO_INPUT, fire: [false, b.arena.clear({ x: mech.x, y: mech.y + 5, z: mech.z }, centre(officer)), false, false] }, DT);
+      b.step({ ...NO_INPUT, fire: [b.arena.clear({ x: mech.x, y: mech.y + 5, z: mech.z }, centre(officer)), false, false, false] }, DT);
       b.takeEvents();
     }
     expect(alive(officer)).toBe(false);
@@ -123,7 +123,7 @@ describe('Silent Valley', () => {
         const pitch = Math.atan2(at.y - m.y - 4.5, distance2d(m, at)) - m.torsoPitch;
         const aimed = Math.abs(yaw) < 0.006 && Math.abs(pitch) < 0.01 && b.arena.clear(eye, centre(officer));
         const turn = Math.abs(yaw) > 1 ? clamp(-yaw, -1, 1) : 0;
-        b.step({ ...NO_INPUT, controls: { ...NO_INPUT.controls, turn, torsoYaw: clamp(-yaw * 6, -1, 1), torsoPitch: clamp(pitch * 6, -1, 1) }, fire: [false, aimed, false, false] }, DT);
+        b.step({ ...NO_INPUT, controls: { ...NO_INPUT.controls, turn, torsoYaw: clamp(-yaw * 6, -1, 1), torsoPitch: clamp(pitch * 6, -1, 1) }, fire: [aimed, false, false, false] }, DT);
         b.takeEvents();
       }
       const killed = !alive(officer);

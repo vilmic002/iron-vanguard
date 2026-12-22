@@ -8,7 +8,9 @@ import { BARRAGE, BOMBS, MINES, SPECIALS, SUPPORT, SUPPORT_CHARGES, type Support
 import { FADE, SCAN, type Contact } from '../sim/contacts';
 import { chart } from './chart';
 import { CLOAK_START, DEVICES, MODULES, SHIELD } from '../sim/loadout';
-import { groupLabel } from '../input/layout';
+import { groupLabel, setLabel, usesRightBumper } from '../input/layout';
+import { GROUPS, SET_NAMES, buttonOf } from '../sim/sets';
+import { spoke } from './wheel';
 import type { Battle, BattleEvent, Objective } from '../sim/battle';
 import { standing } from '../sim/infantry';
 import { SECTION_NAMES, type ChassisId, type SectionId } from '../sim/chassis';
@@ -76,6 +78,8 @@ export interface HudState {
   hints: boolean;
   /** The map covers the screen and the battle waits. */
   map: boolean;
+  /** The open weapon wheel and the weapon that is pointed at */
+  wheel: { slot: string | null } | null;
   /** Place and kind of support that is being aimed from above */
   aim: { x: number; z: number; kind: SupportId; line: number; drawing: boolean; cursor: Vec2; view: number } | null;
   supports: SupportId[];
@@ -299,6 +303,7 @@ export class Hud {
     const near = cloaked(player) ? ` < ${Math.round(cloakReach(player))} m` : '';
     if (modes.length) this.text(modes.map((m) => t(m)).join('  ·  ') + near, w / 2, h * 0.67, 9, AMBER, 'center');
     c.globalAlpha = 1;
+    if (s.wheel) this.chooser(battle, s.wheel.slot);
     this.radio();
     this.warnings(battle);
     if (s.intro !== null) this.boot(s.intro - FLYOVER - DROP);
@@ -619,24 +624,28 @@ export class Hud {
     const step = Math.min(14, (r.h - 15) / (u.mounts.length + (u.device ? 1 : 0)));
     const size = Math.min(10, step - 1);
     this.panel(r);
-    this.text('WEAPON', r.x + 42, r.y + 6.5, 8.5, PALE);
+    this.text(SET_NAMES[b.set]!, r.x + 42, r.y + 6.5, 8.5, AMBER, 'left', true);
+    this.text(setLabel(), r.x + 13, r.y + 6.5, 8.5, AMBER, 'center', true);
     this.text('RANGE', r.x + w - 5, r.y + 6.5, 8.5, PALE, 'right');
     const distance = b.aimed ? b.aimDistance : u.target && alive(u.target) ? distance2d(u.target.mech, u.mech) : null;
-    [...u.mounts].sort((p, q) => p.group - q.group).forEach((m, i, all) => {
+    const inSet = GROUPS.flatMap((g) => b.mountOn(g) ?? []);
+    const rest = u.mounts.filter((m) => !inSet.includes(m));
+    [...inSet, ...rest].forEach((m, i) => {
       const y = r.y + 13 + step * (i + 0.5);
-      // A line between the weapons of one button and those of the next
-      if (i && all[i - 1]!.group !== m.group) this.line(FAINT, 1, r.x + 4, y - step / 2, r.x + w - 4, y - step / 2);
+      // Below the line: what the present set does not fire
+      const active = i < inSet.length;
+      if (i && i === inSet.length) this.line(FAINT, 1, r.x + 4, y - step / 2, r.x + w - 4, y - step / 2);
       const ok = mountAlive(u, m);
       const k = this.ready(m);
       const near = distance === null || distance <= m.spec.range;
-      const color = !ok ? '#8a4a40' : k < 1 ? AMBER : near ? GREEN : DIM;
-      this.text(groupLabel(m.group), r.x + 13, y, size - 0.5, color, 'center', true);
+      const color = !ok ? '#8a4a40' : !active ? (k < 1 ? '#7d6a2c' : DIM) : k < 1 ? AMBER : near ? GREEN : DIM;
+      if (active) this.text(groupLabel(buttonOf(u.loadout!.sets[b.set]!, m.slot.id)!), r.x + 13, y, size - 0.5, color, 'center', true);
       c.fillStyle = FAINT;
       c.fillRect(r.x + 26, y - 4, 10, 8);
       c.fillStyle = color;
       if (ok) c.fillRect(r.x + 26, y + 4 - 8 * k, 10, 8 * k);
       this.text(m.spec.short, r.x + 42, y, size, color);
-      this.text(ok ? `${m.spec.range}` : 'LOST', r.x + w - 5, y, size - 0.5, ok ? (near ? color : RED) : color, 'right');
+      this.text(ok ? `${m.spec.range}` : 'LOST', r.x + w - 5, y, size - 0.5, ok && active && !near ? RED : color, 'right');
       if (!ok) this.line(color, 1, r.x + 41, y, r.x + w - 34, y);
     });
     if (!u.device) return;
@@ -646,13 +655,45 @@ export class Hud {
     const cloak = u.device === 'cloak';
     const level = on ? u.active / time : u.charge;
     const color = on ? BLUE : u.charge < (cloak ? CLOAK_START : 1) ? AMBER : GREEN;
-    this.text('Y', r.x + 13, y, size - 0.5, color, 'center', true);
+    this.text(usesRightBumper() ? 'Y' : 'X', r.x + 13, y, size - 0.5, color, 'center', true);
     c.fillStyle = FAINT;
     c.fillRect(r.x + 26, y - 4, 10, 8);
     c.fillStyle = color;
     c.fillRect(r.x + 26, y + 4 - 8 * level, 10, 8 * level);
     this.text(MODULES[u.device].name, r.x + 42, y, size, color);
     this.text(cloak && (on || u.charge < 1) ? `${Math.round(level * 100)} %` : on ? `${Math.ceil(u.active)} s` : u.charge < 1 ? `${Math.ceil((1 - u.charge) * reload)} s` : 'READY', r.x + w - 5, y, size - 0.5, color, 'right');
+  }
+
+  /** The weapon wheel: all weapons around, what the buttons fire now in the middle. */
+  private chooser(b: Battle, chosen: string | null): void {
+    const { c, w, h } = this;
+    const { player: u } = b;
+    const [x, y, radius] = [w / 2, h / 2, Math.min(140, h * 0.355)];
+    const set = u.loadout!.sets[b.set]!;
+    c.fillStyle = 'rgba(0,8,5,.68)';
+    c.fillRect(0, 0, w, h);
+    u.mounts.forEach((m, i) => {
+      const [dx, dy] = spoke(i, u.mounts.length);
+      const [bx, by] = [x + dx * radius * 1.35, y + dy * radius];
+      const [on, ok, button] = [m.slot.id === chosen, mountAlive(u, m), buttonOf(set, m.slot.id)];
+      c.fillStyle = on ? '#3a3210' : 'rgba(4,24,14,.95)';
+      c.fillRect(bx - 56, by - 17, 112, 34);
+      c.strokeStyle = on ? AMBER : ok ? GREEN : '#8a4a40';
+      c.lineWidth = on ? 2.5 : 1;
+      c.strokeRect(bx - 56, by - 17, 112, 34);
+      this.text(m.spec.short, bx - 49, by - 7, 10.5, !ok ? '#8a4a40' : on ? AMBER : '#fff', 'left', true);
+      this.text(ok ? `${m.spec.range} m` : 'LOST', bx - 49, by + 8, 9, ok ? GREEN : '#c0563f');
+      if (button) this.text(groupLabel(button), bx + 49, by + 8, 10.5, '#fff', 'right', true);
+    });
+    this.text(SET_NAMES[b.set]!, x, y - 42, 12, AMBER, 'center', true);
+    GROUPS.forEach((g, i) => {
+      const m = b.mountOn(g);
+      const line = y - 22 + i * 15;
+      this.text(groupLabel(g), x - 50, line, 10, '#fff', 'left', true);
+      this.text(m ? m.spec.short : '—', x - 28, line, 10, m && m.slot.id === chosen ? AMBER : GREEN);
+    });
+    this.text(chosen ? 'PRESS ITS BUTTON' : 'RIGHT STICK: WEAPON', x, y + 45, 9, AMBER, 'center', true);
+    if (!usesRightBumper()) this.text(`X ${t(u.device ? MODULES[u.device].name : '—')}  ·  VIEW ${t('CAMERA')}`, x, h - this.inset.bottom - 8, 9, PALE, 'center');
   }
 
   /** Goals of the mission, and below them the wingman. */
@@ -1116,14 +1157,14 @@ export class Hud {
     if (aimed) this.text(aimed.name, x, y + R + (zoom ? 26 : 12), 11, RED, 'center', true);
     else if (house && !house.dead) this.text(`${t(house.name)} ${Math.ceil((house.hp / house.maxHp) * 100)} %`, x, y + R + 12, 10, house.team === 1 ? AMBER : DIM, 'center');
 
-    // One block for each weapon group: full when ready, hollow when the target is too far away.
-    for (const g of [1, 2, 3, 4, 5] as const) {
-      const list = player.mounts.filter((m) => m.group === g && mountAlive(player, m));
-      if (list.length === 0) continue;
-      const k = Math.min(...list.map(this.ready));
-      const near = !aimed || list.some((m) => m.spec.range >= b.aimDistance);
-      // Left hand, right hand; with RB in use, B stands beside it
-      const column = g === 2 || g === 3 ? 0 : g === 4 && player.mounts.some((m) => m.group === 5) ? 2 : 1;
+    // One block for each button of the present set: full when ready, hollow when the target is too far away.
+    for (const g of GROUPS) {
+      const m = b.mountOn(g);
+      if (!m || !mountAlive(player, m)) continue;
+      const k = this.ready(m);
+      const near = !aimed || m.spec.range >= b.aimDistance;
+      // Left hand, right hand
+      const column = g === 2 || g === 3 ? 0 : 1;
       const [bx, by] = [x + 40 + column * 20, y - 8 + (g > 2 ? 12 : 0)];
       c.fillStyle = FAINT;
       c.fillRect(bx, by, 18, 10);

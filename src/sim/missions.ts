@@ -4,7 +4,7 @@ import type { Battle, MissionScript } from './battle';
 import { VEHICLES, type ChassisId, type VehicleId } from './chassis';
 import type { Unit } from './unit';
 import { awake, rouse } from './sparring';
-import { defaultGroup, defaultLoadout, type Loadout } from './loadout';
+import { defaultLoadout, type Loadout } from './loadout';
 import { cityBlocks } from './city';
 import { standing } from './infantry';
 import { Terrain, type BiomeId, type Flat, type Road } from './terrain';
@@ -43,7 +43,6 @@ function variant(chassis: ChassisId, weapons: Record<string, WeaponId | null> = 
   // Others fight from farther away than the player's own Jackal.
   if (chassis === 'sakal') Object.assign(l.weapons, { ra1: null, rt1: null, lt1: 'guided10' });
   Object.assign(l.weapons, weapons);
-  for (const [slot, id] of Object.entries(l.weapons)) if (id) l.groups[slot] = defaultGroup(id);
   l.armor *= armor;
   return l;
 }
@@ -519,6 +518,7 @@ function lessons(): Lesson[] {
   const gate = { x: 0, z: 190 };
   let memory = 0;
   let ordered: string | undefined;
+  let set = 0;
   return [
     { text: 'Left stick: walk to the marker', say: 'Welcome to the range. The left stick walks and turns the legs.', marker: gate, done: (b) => near(b, gate, 22) },
     {
@@ -527,7 +527,12 @@ function lessons(): Lesson[] {
     },
     { text: 'R3: centre the torso', say: 'Press the right stick and the torso lines up with the legs.', done: (b) => Math.abs(b.player.mech.torsoYaw) < 0.05 },
     { text: 'X: select a target', say: 'There are targets ahead. Select one with X.', begin: (b) => [-30, 0, 30].forEach((x) => dummy(b, { x, z: 60 })), done: (b) => b.player.target !== null },
-    { text: 'Fire your weapon groups: destroy two targets', say: 'Each trigger fires its own weapon group. You set up the groups in the hangar.', done: (b) => b.record.kills >= 2 },
+    { text: 'RT, LT, LB, B: destroy two targets', say: 'Each button fires one weapon. Red ones do not reach the target.', done: (b) => b.record.kills >= 2 },
+    ...[true, false].map((bumper): Lesson => ({
+      text: bumper ? 'RB: switch to the other weapon set' : 'Y: switch to the other weapon set',
+      say: 'You carry two sets of weapons, for close combat and for long range. Hold the button to change what they fire.',
+      needs: (b) => b.bumper === bumper, begin: (b) => { set = b.set; }, done: (b) => b.set !== set,
+    })),
     {
       text: 'D-pad ←: hold to flush coolant', say: 'Firing heats the reactor. At full heat the mech shuts down. Coolant prevents it.',
       begin(b) {
@@ -537,7 +542,7 @@ function lessons(): Lesson[] {
       done: (b) => b.player.coolant < memory - 0.15,
     },
     { text: 'A: hold to jump', say: 'Jump jets carry the mech while they have fuel. The left stick steers the flight.', needs: (b) => b.player.mobility.jetTime > 0, done: (b) => b.player.mech.airborne && b.player.mech.y - b.arena.terrain.height(b.player.mech.x, b.player.mech.z) > 8 },
-    { text: 'Y: switch the view', say: 'The Y button switches between cockpit and outside view.', begin: (b) => { memory = b.cameraMode === 'cockpit' ? 0 : 1; }, done: (b) => (b.cameraMode === 'cockpit' ? 0 : 1) !== memory },
+    { text: 'Y: switch the view', needs: (b) => b.bumper, say: 'The Y button switches between cockpit and outside view.', begin: (b) => { memory = b.cameraMode === 'cockpit' ? 0 : 1; }, done: (b) => (b.cameraMode === 'cockpit' ? 0 : 1) !== memory },
     { text: 'D-pad ↑: mark an enemy in your sights', say: 'Aim at an enemy and press D-pad up to mark it. Marked enemies never leave your radar.', begin: (b) => { dummy(b, { x: 60, z: 20 }, 'truck'); dummy(b, { x: 90, z: 30 }); }, done: (b) => b.contacts.list.some((c) => c.marked) },
     { text: 'D-pad ↓: sneak', say: 'D-pad down makes the mech crouch and walk quietly. Press it again to stand up.', done: (b) => b.player.silent },
     { text: 'D-pad →: drop flares', say: 'D-pad right drops flares against missiles. Hold it for the special ability of your mech.', done: (b) => b.kit.flaring > 0 },

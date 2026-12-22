@@ -1,3 +1,4 @@
+import { defaultSets, type Sets } from './sets';
 import { t } from '../i18n';
 import { CHASSIS, type Chassis, type ChassisId, type Hardpoint } from './chassis';
 import { WEAPONS, WEAPON_IDS, weapon, type WeaponId } from './weapons';
@@ -32,7 +33,6 @@ export const CLOAK_START = 0.15;
 export const ENGINES = ['Economy', 'Light', 'Standard', 'High output', 'Racing'] as const;
 export const BASE_SINKS = 10;
 export const MAX_EXTRA_SINKS = 15;
-export type Group = 1 | 2 | 3 | 4 | 5;
 
 export interface Loadout {
   chassis: ChassisId;
@@ -44,11 +44,10 @@ export interface Loadout {
   sinks: number;
   jets: number;
   weapons: Record<string, WeaponId | null>;
-  groups: Record<string, Group>;
+  /** What the buttons fire, up close and at long range */
+  sets: Sets;
   modules: ModuleId[];
   paint: number;
-  /** Groups that fire their weapons one after another instead of all at once. */
-  chain?: Group[];
 }
 
 export const engineTons = (c: Chassis, level: number) => Math.round(c.tons * (0.1 + 0.04 * level) * 2) / 2;
@@ -68,23 +67,7 @@ export const freeTons = (l: Loadout) => CHASSIS[l.chassis].tons - usedTons(l);
 export const fits = (h: Hardpoint, id: WeaponId) => WEAPONS[id].type === h.type && WEAPONS[id].size <= h.size && (!weapon(id).melee || h.section === 'la' || h.section === 'ra');
 export const weaponsFor = (h: Hardpoint) => WEAPON_IDS.filter((id) => fits(h, id));
 
-/** Default trigger: lasers, cannons and heavy guns, rockets, guided missiles. */
-/** Put weapons and settings of some buttons on others. */
-export function regroup(l: Loadout, to: Partial<Record<Group, Group>>): void {
-  for (const slot of Object.keys(l.groups)) l.groups[slot] = to[l.groups[slot]!] ?? l.groups[slot]!;
-  if (l.chain) l.chain = [...new Set(l.chain.map((g) => to[g] ?? g))];
-}
-
-export function defaultGroup(id: WeaponId): Group {
-  const w = weapon(id);
-  if (w.shot === 'guided' || w.shot === 'swarm') return 4;
-  // The left trigger can be pulled lightly or hard.
-  if (w.melee) return 2;
-  if (w.type === 'missile') return 3;
-  return w.type === 'ballistic' ? 2 : 1;
-}
-
-type Preset = Omit<Loadout, 'groups' | 'paint'>;
+type Preset = Omit<Loadout, 'sets' | 'paint'>;
 const PRESETS: Record<ChassisId, Preset> = {
   lelek: { chassis: 'lelek', engine: 1, armor: 2, sinks: 0, jets: 0, modules: ['cloak'], weapons: { ra1: 'rifle', la1: null, ct1: 'laserS' } },
   rys: { chassis: 'rys', engine: 2, armor: 5.5, sinks: 1, jets: 3, modules: [], weapons: { ra1: 'laserM', la1: 'laserM', ct1: null, rt1: 'rockets6' } },
@@ -95,9 +78,7 @@ const PRESETS: Record<ChassisId, Preset> = {
 
 export function defaultLoadout(chassis: ChassisId): Loadout {
   const preset = structuredClone(PRESETS[chassis]);
-  const groups: Record<string, Group> = {};
-  for (const [slot, id] of Object.entries(preset.weapons)) if (id) groups[slot] = defaultGroup(id);
-  return { ...preset, groups, paint: 0 };
+  return { ...preset, sets: defaultSets(preset.weapons), paint: 0 };
 }
 
 /** Problems that keep a mech in the hangar. */

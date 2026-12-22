@@ -1,3 +1,4 @@
+import type { Group } from './sets';
 import { createAi, think, velocity } from './ai';
 import { MAX_SLOPE, type Arena, type Building } from './arena';
 import { CHASE, cameraPose, type CameraMode } from './camera';
@@ -115,8 +116,6 @@ const PACE = { mech: 0.62, tank: 0.8, turret: 1, air: 0.68 } as const;
 const LUNGE = { time: 0.32, speed: 34, reach: 14 } as const;
 /** A target stays in the same order for the button X for this long. */
 const CYCLE = 2.5;
-/** Pause between weapons of one group in chain fire. */
-const CHAIN_GAP = 0.32;
 const COOLING: Record<string, number> = { desert: 0.85, arctic: 1.3, city: 1, moon: 0.8, mesa: 1, forest: 1.05 };
 
 export class Battle {
@@ -142,7 +141,10 @@ export class Battle {
   assisted: Unit | null = null;
   /** On the test range the player calls single targets to a fight. */
   sparring = false;
-  private readonly chainTimer = [0, 0, 0, 0, 0];
+  /** Weapon set in use: 0 for close combat, 1 for long range */
+  set = 0;
+  /** RB switches the sets; without it Y does, and the training teaches that. */
+  bumper = true;
   assist: number;
   /** Sniper mode: no aim assist, shots go exactly where the player points. */
   precise = false;
@@ -172,7 +174,7 @@ export class Battle {
   /** Order of the targets for the button X */
   private cycle: { list: Unit[]; index: number; until: number } = { list: [], index: 0, until: 0 };
   /** For each weapon group: seconds the trigger has been held, and how deep at most in the beginning */
-  private readonly pulls = [0, 1, 2, 3, 4].map(() => ({ time: 0, peak: 0 }));
+  private readonly pulls = [0, 1, 2, 3].map(() => ({ time: 0, peak: 0 }));
   private seen = false;
   private events: BattleEvent[] = [];
   private nextId = 1;
@@ -870,7 +872,6 @@ export class Battle {
     }
     if (!active) return;
     for (let i = 0; i < this.pulls.length; i++) {
-      this.chainTimer[i]! -= dt;
       const depth = Number(input.fire[i] ?? 0);
       const pull = this.pulls[i]!;
       if (depth > 0) {
@@ -886,18 +887,23 @@ export class Battle {
       const peak = pull.peak;
       if (depth === 0) pull.peak = 0;
       if (depth === 0 && !tapped) continue;
-      for (const m of u.mounts) {
-        const { spec } = m;
-        if (spec.variable ? !measured : tapped) continue;
-        m.level = spec.variable || spec.flow ? strength(spec.variable ? peak : depth) : 1;
-        if (m.group !== i + 1 || m.cooldown > 0 || !mountAlive(u, m)) continue;
-        // Machine guns keep firing all the time.
-        const single = this.player.loadout!.chain?.includes(m.group) && m.spec.shot !== 'bullet' && !m.spec.flow;
-        if (single && this.chainTimer[i]! > 0) continue;
-        this.trigger(u, m);
-        if (single) this.chainTimer[i] = CHAIN_GAP;
-      }
+      const m = this.mountOn((i + 1) as Group);
+      if (!m) continue;
+      const { spec } = m;
+      if (spec.variable ? !measured : tapped) continue;
+      m.level = spec.variable || spec.flow ? strength(spec.variable ? peak : depth) : 1;
+      if (m.cooldown <= 0 && mountAlive(u, m)) this.trigger(u, m);
     }
+  }
+
+  /** The player's weapon on a button in one of the sets */
+  mountOn(button: Group, set = this.set): Mount | null {
+    const slot = this.player.loadout!.sets[set]![button];
+    return this.player.mounts.find((m) => m.slot.id === slot) ?? null;
+  }
+
+  switchSet(): void {
+    this.set = 1 - this.set;
   }
 
   /** Move while the sight stays on the same place of the target; the stick shifts that place. */

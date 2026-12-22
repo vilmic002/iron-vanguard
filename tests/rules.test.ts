@@ -24,7 +24,7 @@ function only(chassis: Loadout['chassis'], slot: string, weapon: Loadout['weapon
   const l = defaultLoadout(chassis);
   for (const k of Object.keys(l.weapons)) l.weapons[k] = null;
   l.weapons[slot] = weapon;
-  l.groups = { [slot]: 1 };
+  l.sets = [{ 1: slot, 2: null, 3: null, 4: null }, { 1: slot, 2: null, 3: null, 4: null }];
   return l;
 }
 
@@ -174,12 +174,12 @@ describe('combat', () => {
   it('overheats, shuts down, restarts; coolant prevents it', () => {
     const l = only('rys', 'ra1', 'pulse');
     Object.assign(l.weapons, { la1: 'pulse' });
-    l.groups.la1 = 1;
+    l.sets[0][2] = 'la1';
     l.sinks = 0;
     const b = battle(l);
     let t = 0;
     while (!b.player.shutdown && t < 60) {
-      b.step(trigger(1), DT);
+      b.step({ ...NO_INPUT, fire: [true, true, false, false] }, DT);
       t += DT;
     }
     expect(t).toBeGreaterThan(8);

@@ -1,3 +1,4 @@
+import { assign, defaultSets } from '../src/sim/sets';
 import { describe, expect, it } from 'vitest';
 import { NO_INPUT, type Battle, type PlayerInput } from '../src/sim/battle';
 import { cameraPose } from '../src/sim/camera';
@@ -13,7 +14,8 @@ import { missionBattle, run } from './helpers';
 function field(chassis: ChassisId, weapons: Record<string, WeaponId> = {}, change: (l: Loadout) => void = () => {}): Battle {
   const l = defaultLoadout(chassis);
   l.weapons = Object.fromEntries(CHASSIS[chassis].hardpoints.map((h) => [h.id, weapons[h.id] ?? null]));
-  l.groups = Object.fromEntries(Object.keys(weapons).map((id) => [id, 1]));
+  l.sets = defaultSets(l.weapons);
+  for (const s of l.sets) for (const slot of Object.keys(weapons)) assign(s, slot, 1);
   change(l);
   const b = missionBattle('range', l, 1);
   b.units = [b.player];

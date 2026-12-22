@@ -1,12 +1,11 @@
 import type { PlayerInput } from '../sim/battle';
 import type { MechControls } from '../sim/mech';
 import { Btn, aimCurve, applyDeadzone, depth, isDown } from './gamepad';
-import { TRIGGERS, usesRightBumper } from './layout';
+import { TRIGGERS, setButton } from './layout';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 
-/** Weapon groups 1 to 5 */
-const TRIGGER_KEYS = ['KeyJ', 'KeyK', 'KeyL', 'KeyU', 'KeyO'] as const;
+const TRIGGER_KEYS = ['KeyJ', 'KeyK', 'KeyL', 'KeyU'] as const;
 /** Keys that act as controller buttons. */
 const KEY_BUTTONS: Record<string, number> = {
   Enter: Btn.A, Backspace: Btn.B, KeyT: Btn.X, KeyC: Btn.Y, KeyZ: Btn.L3, Escape: Btn.Menu,
@@ -15,8 +14,10 @@ const KEY_BUTTONS: Record<string, number> = {
 /** Keys that act as a long press. */
 const KEY_HOLDS: Record<string, number> = { KeyG: Btn.X, KeyV: Btn.L3, KeyP: Btn.View, KeyB: Btn.Y, KeyR: Btn.Up, KeyH: Btn.Right, KeyY: Btn.R3 };
 const HOLD = 420;
-/** X is held to catch a moving target, so it takes less. */
-const holdTime = (button: number) => (button === Btn.X ? 230 : HOLD);
+/** X is held to catch a moving target and the weapon wheel is needed in a hurry, so they take less. */
+const holdTime = (button: number) => (button === Btn.X ? 230 : button === setButton() ? 260 : HOLD);
+/** Holds the weapon wheel open on the keyboard */
+const WHEEL_KEY = 'KeyI';
 const ARROWS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 const PAD_ARROWS: readonly [number, Direction][] = [[Btn.Up, 'up'], [Btn.Down, 'down'], [Btn.Left, 'left'], [Btn.Right, 'right']];
 const REPEAT_DELAY = 380;
@@ -29,6 +30,8 @@ export interface InputFrame {
   /** Short presses (on release) and long ones (while still held). */
   tapped: Set<number>;
   held: Set<number>;
+  /** The button of the weapon wheel is being held. */
+  wheel: boolean;
   /** Menu movement, repeating while held. */
   move: Direction | null;
   /** Right stick, for turning the mech in the hangar */
@@ -128,12 +131,12 @@ export class InputManager {
       this.since.clear();
     }
 
-    const works = (b: number) => b !== Btn.RB || usesRightBumper();
-    const fire = TRIGGER_KEYS.map((k, i) => (!works(TRIGGERS[i]!) ? 0 : key(k) ? 1 : pad ? depth(pad, TRIGGERS[i]!) : 0));
+    const fire = TRIGGER_KEYS.map((k, i) => (key(k) ? 1 : pad ? depth(pad, TRIGGERS[i]!) : 0));
+    const wheel = key(WHEEL_KEY) || this.since.get(setButton()) === -1;
     // Coolant flows once D-pad left counts as a long press.
     const cooling = this.since.get(Btn.Left) === -1;
     const flush = key('KeyF') || cooling;
-    return { player: { controls, fire, flush }, pressed, tapped, held, move: this.repeat(move, now), look };
+    return { player: { controls, fire, flush }, pressed, tapped, held, wheel, move: this.repeat(move, now), look };
   }
 
   private repeat(direction: Direction | null, now: number): Direction | null {

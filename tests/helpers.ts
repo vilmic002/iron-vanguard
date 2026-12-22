@@ -1,3 +1,4 @@
+import { buttonOf, defaultSets } from '../src/sim/sets';
 import { expect, it } from 'vitest';
 import { createAi, think } from '../src/sim/ai';
 import { Battle, NO_INPUT, type BattleEvent, type MissionScript, type PlayerInput } from '../src/sim/battle';
@@ -59,7 +60,13 @@ export function autoplay(b: Battle, limit: number, look?: () => void): void {
     ai.siege = goals.sort((p, q) => distance2d(p, b.player.mech) - distance2d(q, b.player.mech))[0] ?? null;
     const orders = think(b.player, b, DT);
     const fire = [false, false, false, false] as [boolean, boolean, boolean, boolean];
-    for (const m of orders.fire) fire[m.group - 1] = true;
+    // Like a player it pulls all its lasers together.
+    const lasers = orders.fire.some((m) => m.spec.type === 'energy') ? b.player.mounts.filter((m) => m.spec.type === 'energy') : [];
+    const volley = [...new Set([...orders.fire, ...lasers])];
+    // Take the set in which more of them fire.
+    const buttons = [0, 1].map((set) => volley.flatMap((m) => buttonOf(b.player.loadout!.sets[set]!, m.slot.id) ?? []));
+    if (buttons[1 - b.set]!.length > buttons[b.set]!.length) b.switchSet();
+    for (const g of buttons[b.set]!) fire[g - 1] = true;
     if (b.player.heat > b.player.heatCap * 0.7) fire.fill(false);
     b.step({ ...NO_INPUT, controls: orders.controls, fire }, DT);
     b.takeEvents();
@@ -73,7 +80,7 @@ export function testWinnable(id: MissionId, minimum = 2): void {
       const loadout = defaultLoadout(id === 'harbor' ? 'kondor' : 'sakal');
       // The automatic pilot needs weapons for longer distances than the default ones.
       if (id !== 'harbor') Object.assign(loadout.weapons, { ra1: null, rt1: null, lt1: 'guided10' });
-      if (id !== 'harbor') loadout.groups.lt1 = 4;
+      loadout.sets = defaultSets(loadout.weapons);
       const b = missionBattle(id, loadout, seed);
       autoplay(b, 1000);
       return {

@@ -27,6 +27,7 @@ describe('missions', () => {
       if (l.startsWith('Left stick')) say({}, 0.3, { throttle: 1 });
       else if (l.startsWith('Right stick')) say({}, 0.3, { torsoYaw: 1 });
       else if (l.startsWith('R3')) say({}, 0.3, { centerTorso: true });
+      else if (l.startsWith('RB:')) b.switchSet(), say({}, 0.3);
       else if (l.startsWith('X:')) b.selectTarget(), say({}, 0.3);
       else if (l.includes('coolant')) say({ flush: true }, 0.3);
       else if (l.startsWith('A:')) say({}, 0.3, { jets: true });
@@ -41,7 +42,7 @@ describe('missions', () => {
       }
     }
     expect(b.phase, reached.join(' | ')).toBe('won');
-    expect(reached.length).toBe(13);
+    expect(reached.length).toBe(14);
   });
 
   it.each([...MISSION_IDS, 'training'] as const)('%s: every important place can be reached', (id) => {

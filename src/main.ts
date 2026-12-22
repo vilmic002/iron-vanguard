@@ -1,6 +1,8 @@
 declare const __VERSION__: string;
 import './ui/style.css';
-import { setRightBumper } from './input/layout';
+import { setButton, setRightBumper } from './input/layout';
+import { GROUPS, SET_NAMES, assign, tidy } from './sim/sets';
+import { pointed } from './ui/wheel';
 import { WebGLRenderer } from 'three';
 import { Sound } from './audio/Sound';
 import { BOOT, DROP, FLYOVER, INTRO, TOUCHDOWN, drop, flyover, orbit, type Shot, overhead } from './gfx/cinema';
@@ -11,11 +13,11 @@ import { setLanguage, t } from './i18n';
 import { Btn } from './input/gamepad';
 import { InputManager, type InputFrame } from './input/InputManager';
 import { Battle, NO_INPUT, type BattleEvent, type PlayerInput, type Projectile } from './sim/battle';
-import { DIFFICULTIES, followButtons, parseSave, settle } from './sim/campaign';
-import { CHASSIS } from './sim/chassis';
+import { DIFFICULTIES, parseSave, settle } from './sim/campaign';
+import { CHASSIS, type ChassisId } from './sim/chassis';
 import type { MechState } from './sim/mech';
 import { challenge } from './sim/sparring';
-import { regroup, type Loadout } from './sim/loadout';
+import { type Loadout } from './sim/loadout';
 import { BOMBS, SUPPORT_CHARGES, type SupportId } from './sim/abilities';
 import { MISSIONS, createArena, wingmanLoadout, type MissionId } from './sim/missions';
 import { along, bearing, distance2d, type Vec2 } from './sim/vec';
@@ -69,7 +71,6 @@ app.append(ui);
 
 const save = parseSave(read(SAVE_KEY));
 const settings = parseSettings(read(SETTINGS_KEY));
-followButtons(save, settings.rightBumper);
 
 type Stage = 'menu' | 'loading' | 'intro' | 'fight' | 'outro';
 interface Aim {
@@ -90,6 +91,12 @@ function run({ x, z, view, from }: Aim): { x: number; z: number; line: number } 
   const half = ((BOMBS.count - 1) / 2) * BOMBS.spacing;
   return { x: from.x - Math.sin(line) * half, z: from.z - Math.cos(line) * half, line };
 }
+interface Wheel {
+  /** Hardpoint of the weapon that is pointed at */
+  slot: string | null;
+  /** Buttons that were down in the last frame; one that was down at the start does not count until it is let go. */
+  down: boolean[];
+}
 interface Session {
   battle: Battle;
   world: World;
@@ -100,6 +107,8 @@ interface Session {
   map: boolean;
   /** Support is being aimed with the picture of a drone. */
   aim: Aim | null;
+  /** The weapon wheel is open; the battle goes on slowly meanwhile. */
+  wheel: Wheel | null;
   /** The triggers count again once they have been let go. */
   hush: boolean;
   /** Seconds in the current stage. */
@@ -115,14 +124,6 @@ const history: string[] = [];
 const menus = new Menus(ui, {
   save, settings,
   store() {
-    if (!settings.rightBumper) {
-      // Nothing may stay on a button that does not fire.
-      for (const l of Object.values(save.loadouts)) regroup(l, { 5: 3 });
-      if (session) {
-        regroup(session.battle.player.loadout!, { 5: 3 });
-        for (const m of session.battle.player.mounts) if (m.group === 5) m.group = 3;
-      }
-    }
     write(SAVE_KEY, save);
     write(SETTINGS_KEY, settings);
     applySettings();
@@ -187,9 +188,10 @@ async function launch(id: MissionId, trial?: Loadout): Promise<void> {
     u.ai!.leader = battle.player;
     u.mech.heading = mission.heading;
   }
+  battle.bumper = settings.rightBumper;
   hud.equip(loadout.chassis);
   const world = new World(renderer, arena, mission, loadout.chassis, filter, hud.screens);
-  session = { battle, world, mission: id, stage: settings.intro && id !== 'range' ? 'intro' : 'fight', paused: false, map: false, aim: null, hush: false, clock: 0, before: new Map() };
+  session = { battle, world, mission: id, stage: settings.intro && id !== 'range' ? 'intro' : 'fight', paused: false, map: false, aim: null, wheel: null, hush: false, clock: 0, before: new Map() };
   world.resize(renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight));
   hud.reset();
   await world.prepare();
@@ -216,6 +218,7 @@ function begin(s: Session): void {
 function pause(): void {
   if (!session || session.paused || stage === 'loading') return;
   session.paused = true;
+  session.wheel = null;
   menus.open('pause');
 }
 function resume(): void {
@@ -317,13 +320,19 @@ function interpolate(a: MechState, b: MechState, t: number): MechState {
   return m;
 }
 
-function buttons({ pressed, tapped, held, move, player }: InputFrame): void {
+function buttons({ pressed, tapped, held, wheel, move, player }: InputFrame): void {
   const s = session;
   if (stage === 'loading') return;
   if ((!s || s.paused) && menus.page === 'controls') {
     // Every other button only lights up on the picture.
     menus.lightUp(input.down, input.pad?.axes ?? []);
     if (pressed.has(Btn.Menu)) menus.back();
+    return;
+  }
+  if ((!s || s.paused) && menus.mapping) {
+    // The next button that fires gets the weapon.
+    if (move === 'left' || move === 'right' || pressed.has(Btn.RB)) menus.otherSet();
+    else for (const b of pressed) menus.map(b);
     return;
   }
   if (!s || s.paused) {
@@ -378,6 +387,26 @@ function buttons({ pressed, tapped, held, move, player }: InputFrame): void {
     } else if (call) aim.from = null;
     return;
   }
+  if (s.wheel) {
+    // Where Y opens the wheel, what Y does otherwise is found on it.
+    if (setButton() === Btn.Y && pressed.has(Btn.X)) battle.activate();
+    if (setButton() === Btn.Y && pressed.has(Btn.View)) switchView(battle);
+    if (!wheel) {
+      s.wheel = null;
+      s.hush = true;
+    }
+    return;
+  }
+  if (held.has(setButton()) || (wheel && !input.pad)) {
+    s.wheel = { slot: null, down: [true, true, true, true] };
+    sound.click('ok');
+    return;
+  }
+  if (tapped.has(setButton())) {
+    battle.switchSet();
+    sound.click('ok');
+    hud.remark(SET_NAMES[battle.set]!);
+  }
   if (held.has(Btn.Down)) {
     openSupport(s);
     return;
@@ -387,8 +416,10 @@ function buttons({ pressed, tapped, held, move, player }: InputFrame): void {
     sound.click('ok');
     return;
   }
-  if (tapped.has(Btn.Y)) battle.cameraMode = battle.cameraMode === 'chase' ? 'cockpit' : 'chase';
-  if (held.has(Btn.Y)) battle.activate();
+  if (setButton() !== Btn.Y) {
+    if (tapped.has(Btn.Y)) switchView(battle);
+    if (held.has(Btn.Y)) battle.activate();
+  }
   if (tapped.has(Btn.X)) battle.selectTarget();
   if (held.has(Btn.X)) battle.selectAimed();
   if (tapped.has(Btn.L3)) {
@@ -422,6 +453,38 @@ function buttons({ pressed, tapped, held, move, player }: InputFrame): void {
   }
   if (tapped.has(Btn.Right)) battle.flare();
   if (held.has(Btn.Right)) battle.special();
+}
+
+const switchView = (battle: Battle) => {
+  battle.cameraMode = battle.cameraMode === 'chase' ? 'cockpit' : 'chase';
+};
+
+/** Point at a weapon with the right stick, then press the button that should fire it from now on. */
+function turnWheel({ battle }: Session, wheel: Wheel, pad: PlayerInput, look: readonly [number, number]): void {
+  const { player } = battle;
+  const [x, y] = input.pad ? look : [pad.controls.torsoYaw, -pad.controls.torsoPitch];
+  if (Math.hypot(x, y) > 0.5) {
+    // The choice stays when the thumb leaves the stick for B.
+    const slot = player.mounts[pointed(x, y, player.mounts.length)]?.slot.id ?? null;
+    if (slot !== wheel.slot) sound.click('move');
+    wheel.slot = slot;
+  }
+  const down = pad.fire.map((depth) => Number(depth) > 0.4);
+  GROUPS.forEach((g, i) => {
+    if (!down[i] || wheel.down[i]) return;
+    if (!wheel.slot) return sound.click('no');
+    assign(player.loadout!.sets[battle.set]!, wheel.slot, g);
+    sound.click('ok');
+    // The hangar remembers it as well.
+    const { loadouts } = save;
+    const kept = loadouts[player.chassis.id as ChassisId];
+    if (kept) {
+      kept.sets = structuredClone(player.loadout!.sets);
+      tidy(kept.sets, kept.weapons);
+      write(SAVE_KEY, save);
+    }
+  });
+  wheel.down = down;
 }
 
 const supports = (battle: Battle): SupportId[] => (battle.player.chassis.id === 'kondor' ? ['strike', 'mines', 'shells'] : ['strike', 'mines']);
@@ -518,7 +581,7 @@ function frame(now: number): void {
     resize();
   }
   renderer.info.reset();
-  if (session && stage !== 'loading') play(session, player, dt);
+  if (session && stage !== 'loading') play(session, player, polled.look, dt);
   else {
     if (stage === 'menu') {
       hangar.show(menus.shown);
@@ -534,11 +597,11 @@ function frame(now: number): void {
   drawn.triangles = renderer.info.render.triangles;
 }
 
-function play(s: Session, pad: PlayerInput, dt: number): void {
+function play(s: Session, pad: PlayerInput, look: readonly [number, number], dt: number): void {
   const { battle, world } = s;
   const running = !s.paused && !s.map;
-  // Time runs slowly while support is being aimed.
-  const step = running ? dt * (s.aim ? 0.3 : 1) : 0;
+  // Time runs slowly while support is being aimed or a weapon chosen.
+  const step = running ? dt * (s.aim ? 0.3 : s.wheel ? 0.2 : 1) : 0;
   s.clock += step;
   let control = NO_INPUT;
   if (s.stage === 'fight') {
@@ -550,8 +613,13 @@ function play(s: Session, pad: PlayerInput, dt: number): void {
     control = { ...pad, controls: { ...pad.controls, throttle: cruise ?? throttle, centerTorso: pad.controls.centerTorso && !world.zoom, torsoYaw: pad.controls.torsoYaw * slowed, torsoPitch: pad.controls.torsoPitch * slowed } };
   }
 
+  if (s.wheel && running) {
+    turnWheel(s, s.wheel, pad, look);
+    if (battle.phase !== 'fighting' || !alive(battle.player)) s.wheel = null;
+    control = { ...control, controls: { ...control.controls, torsoYaw: 0, torsoPitch: 0, centerTorso: false } };
+  }
   if (s.hush && !pad.fire.some(Number)) s.hush = false;
-  if (s.hush || s.aim) control = { ...control, fire: NO_INPUT.fire };
+  if (s.hush || s.aim || s.wheel) control = { ...control, fire: NO_INPUT.fire };
   if (s.aim && running) {
     const { aim } = s;
     control = { ...control, controls: NO_INPUT.controls };
@@ -629,7 +697,7 @@ function play(s: Session, pad: PlayerInput, dt: number): void {
   hud.handle(events, player);
   hud.draw({
     battle, mission: MISSIONS[s.mission], shape: (u) => world.shape(u), project: (p, lens) => world.project(p, lens), intro: intro ? s.clock : null, outro: s.stage === 'outro' ? s.clock : null,
-    power, inside, zoom: world.zoomed ? world.zoom : 0, vision: world.vision, cruise: cruise !== null, paused: s.paused, hints: settings.hints, map: s.map && s.stage === 'fight', aim: s.stage === 'fight' && s.aim ? { ...run(s.aim), kind: s.aim.kind, drawing: s.aim.from !== null, cursor: s.aim, view: s.aim.view } : null, supports: supports(battle),
+    power, inside, zoom: world.zoomed ? world.zoom : 0, vision: world.vision, cruise: cruise !== null, paused: s.paused, hints: settings.hints, map: s.map && s.stage === 'fight', aim: s.stage === 'fight' && s.aim ? { ...run(s.aim), kind: s.aim.kind, drawing: s.aim.from !== null, cursor: s.aim, view: s.aim.view } : null, supports: supports(battle), wheel: s.stage === 'fight' && s.wheel ? { slot: s.wheel.slot } : null,
     speed: settings.fps ? { fps: shownFps, scale: share() } : null,
   }, step);
   world.refresh(hud.fresh);

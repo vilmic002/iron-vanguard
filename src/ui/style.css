@@ -143,10 +143,11 @@ h5 { margin: 0; font-size: 9.5px; font-weight: 400; color: #8fa797; text-align: 
 .bay.s2 { min-height: 50px; } .bay.s3 { min-height: 70px; }
 .bay b { font-size: 10.5px; line-height: 12px; color: #fff; font-weight: 600; } .bay small { color: #8fa797; font-size: 9.5px; line-height: 11px; }
 .bay em { position: absolute; right: 3px; bottom: 3px; font-style: normal; line-height: 1; } .bay em kbd { margin: 0; }
-.fires { margin: 0 0 3px; text-align: left; } .fires i { font-style: normal; font-size: 9px; color: #8fa797; margin-left: 6px; } .triggers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 2px; }
-.trigger { display: grid; grid-template-columns: auto 1fr; align-content: center; align-items: center; column-gap: 6px; min-height: 42px; padding: 2px 6px; background: #0f1a14; border: 1px solid #46584e; font-size: 10px; line-height: 12px; color: #fff; }
-.triggers.n5 { grid-template-columns: repeat(5, 1fr); } .trigger kbd { margin: 0; } .trigger span { grid-column: 1 / span 2; margin-top: 3px; } .trigger small { color: #ffc04a; font-size: 9px; }
-.trigger.idle { opacity: .55; } .trigger.mine { border-color: #ffc04a; background: #2a2712; opacity: 1; } .trigger.on { outline: 2px solid #ffc04a; background: #2a2712; opacity: 1; }
+.board h5 { margin: 0 0 3px; text-align: left; } .bay em kbd + kbd { margin-left: 2px; } kbd.none { background: #d8402c; color: #fff; }
+.triggers { display: grid; grid-template-columns: 62px repeat(4, 1fr); align-items: center; gap: 4px; padding: 2px; border: 1px solid transparent; } .triggers > b { font-size: 9.5px; line-height: 11px; color: #ffc04a; }
+.triggers.waiting { border-color: #ffc04a; background: #2a2712; }
+.trigger { display: flex; align-items: center; gap: 5px; min-width: 0; height: 24px; padding: 0 4px; background: #0f1a14; border: 1px solid #46584e; font-size: 10px; color: #fff; white-space: nowrap; } .trigger kbd { margin: 0; }
+.trigger.idle { opacity: .55; } .trigger.mine { border-color: #ffc04a; background: #2a2712; } .trigger.on { outline: 2px solid #ffc04a; background: #2a2712; opacity: 1; }
 .detail kbd { margin: 0 2px; }
 .cells { position: absolute; left: 3px; top: 3px; bottom: 3px; width: 7px; display: flex; flex-direction: column-reverse; gap: 2px; }
 .cells i { flex: 1; } .cells i.full { background: var(--c); filter: brightness(1.5); }

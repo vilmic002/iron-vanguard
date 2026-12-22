@@ -1,7 +1,7 @@
 import type { Arena } from './arena';
 import type { AiState } from './ai';
 import { CHASSIS, SECTIONS, VEHICLES, type Chassis, type Hardpoint, type SectionId, type VehicleId } from './chassis';
-import { defaultGroup, isDevice, mechStats, type DeviceId, type Group, type Loadout, type ModuleId } from './loadout';
+import { isDevice, mechStats, type DeviceId, type Loadout, type ModuleId } from './loadout';
 import { DUCK, createMech, type MechState, type Mobility } from './mech';
 import { clamp, type Vec2, type Vec3 } from './vec';
 import { WEAPONS, type WeaponId, type WeaponSpec } from './weapons';
@@ -17,7 +17,6 @@ export interface Mount {
   slot: Hardpoint;
   id: WeaponId;
   spec: WeaponSpec;
-  group: Group;
   cooldown: number;
   /** Shots of the current salvo still to be fired. */
   pending: number;
@@ -85,8 +84,8 @@ const CORE: Record<SectionId, number> = { head: 0.16, ct: 0.62, lt: 0.42, rt: 0.
 
 const section = (armor: number, core: number): Section => ({ armor, maxArmor: armor, core, maxCore: core });
 
-const mount = (slot: Hardpoint, id: WeaponId, group: Group): Mount =>
-  ({ slot, id, spec: WEAPONS[id], group, cooldown: 0, pending: 0, timer: 0, level: 1, warm: 0 });
+const mount = (slot: Hardpoint, id: WeaponId): Mount =>
+  ({ slot, id, spec: WEAPONS[id], cooldown: 0, pending: 0, timer: 0, level: 1, warm: 0 });
 
 function base(id: number, team: Team, chassis: Chassis, mech: MechState) {
   return {
@@ -105,7 +104,7 @@ export function createMechUnit(
   const mounts: Mount[] = [];
   for (const slot of chassis.hardpoints) {
     const w = loadout.weapons[slot.id];
-    if (w) mounts.push(mount(slot, w, loadout.groups[slot.id] ?? defaultGroup(w)));
+    if (w) mounts.push(mount(slot, w));
   }
   return {
     ...base(id, team, chassis, createMech(arena, at.x, at.z, heading)),
@@ -127,7 +126,7 @@ export function createVehicle(id: number, team: Team, kind: VehicleId, arena: Ar
     ...base(id, team, chassis, createMech(arena, at.x, at.z, heading)),
     name: chassis.name, loadout: null, modules: kind === 'flak' ? ['interceptor'] : [],
     sections: { ct: section(...VEHICLE_ARMOR[kind]) },
-    mounts: chassis.hardpoints.map((slot, i) => mount(slot, VEHICLE_WEAPONS[kind][i]!, 1)),
+    mounts: chassis.hardpoints.map((slot, i) => mount(slot, VEHICLE_WEAPONS[kind][i]!)),
     mobility: { chassis, maxSpeed: chassis.speed, jetTime: 0, jetThrust: 0 },
     heatCap: 60, cooling: 6, coolant: 0,
   };
