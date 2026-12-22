@@ -69,6 +69,11 @@ export class Scenery {
   /** Colours of the street lamps */
   readonly lights: Color[] = [];
 
+  /** Snow and dust do not fall under a roof. */
+  set sheltered(on: boolean) {
+    if (this.weather) this.weather.visible = !on;
+  }
+
   constructor(private readonly arena: Arena, look: BiomeLook, surface: Surface, keepClear: readonly Vec2[]) {
     const { terrain } = arena;
     const random = createRandom(terrain.seed * 91 + 3);
@@ -82,7 +87,7 @@ export class Scenery {
         const z = (random() - 0.5) * arena.edge * 2;
         const h = terrain.height(x, z);
         const slope = Math.hypot(terrain.height(x + 3, z) - h, terrain.height(x, z + 3) - h) / 3;
-        if (!allowed(x, z, slope) || keepClear.some((p) => distance2d(p, { x, z }) < clear) || terrain.track(x, z) > 0.15 || arena.obstacle(x, z, h, 3)) continue;
+        if (terrain.works?.closed?.(x, z) || terrain.room(x, z) || !allowed(x, z, slope) || keepClear.some((p) => distance2d(p, { x, z }) < clear) || terrain.track(x, z) > 0.15 || arena.obstacle(x, z, h, 3)) continue;
         const s = size();
         o.position.set(x, h - s * sink, z);
         o.rotation.set(0, random() * 6.28, 0);

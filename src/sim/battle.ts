@@ -1,6 +1,6 @@
 import type { Group } from './sets';
 import { createAi, think, velocity } from './ai';
-import { MAX_SLOPE, type Arena, type Building } from './arena';
+import { MAX_SLOPE, covers, type Arena, type Building } from './arena';
 import { CHASE, cameraPose, type CameraMode } from './camera';
 import { SECTION_NAMES, VEHICLES, type ChassisId, type SectionId, type VehicleId } from './chassis';
 import { BARRAGE, BOMBS, BULWARK, EMP_RANGE, FLARES, MINES, REPAIR, SMOKE, SPECIALS, SPRINT, SUPPORT, SUPPORT_CHARGES, type SupportId } from './abilities';
@@ -40,6 +40,7 @@ export type BattleEvent =
   | { type: 'shutdown' | 'restart' | 'destroyed' | 'flush'; unit: Unit }
   | { type: 'device' | 'deviceOver' | 'absorbed'; unit: Unit }
   | { type: 'collapse'; building: Building }
+  | { type: 'door'; building: Building }
   | { type: 'radio'; text: string; from: 'command' | 'wing' }
   | { type: 'order'; order: Order }
   | { type: 'denied'; text: string }
@@ -86,6 +87,17 @@ export interface MissionScript {
   update(battle: Battle, dt: number): void;
 }
 
+/** A control panel: it works while its console stands and the power is on. */
+export interface Panel {
+  console: Building;
+  /** Tag of the doors that it moves; 'service' repairs the mech instead, once */
+  door: string;
+  /** Seconds the player has stood there; negative until he has gone away again */
+  held: number;
+}
+/** How near one has to stand, and for how long */
+export const PANEL = { reach: 13, time: 1.4, repair: 70 } as const;
+
 export interface BattleOptions {
   arena: Arena;
   loadout: Loadout;
@@ -123,6 +135,10 @@ export class Battle {
   readonly player: Unit;
   units: Unit[] = [];
   projectiles: Projectile[] = [];
+  /** The power is cut: rooms under the ground lie in the dark. */
+  dark = false;
+  /** Panels that raise and lower doors when the player's mech stands before them */
+  panels: Panel[] = [];
   objectives: Objective[] = [];
   phase: 'fighting' | 'won' | 'lost' = 'fighting';
   time = 0;
@@ -544,6 +560,7 @@ export class Battle {
   private shell(at: Vec3, target: Unit | null): boolean {
     const { player, kit } = this;
     if (kit.special < 1) this.recharging();
+    else if (this.buried()) return false;
     else if (distance2d(at, player.mech) > BARRAGE.range) this.events.push({ type: 'denied', text: 'Too far for the artillery.' });
     else {
       this.barrage = { target, at, shells: BARRAGE.shells, timer: BARRAGE.delay };
@@ -563,7 +580,7 @@ export class Battle {
   /** Call help from above to a place; bombs fall along the line in direction `yaw`. */
   callSupport(kind: SupportId, place: Vec2, yaw: number): boolean {
     const { kit, player } = this;
-    if (!this.ready()) return false;
+    if (!this.ready() || this.buried()) return false;
     const at = { x: place.x, y: this.arena.ground(place.x, place.z, 999), z: place.z };
     if (kind === 'shells') return this.shell(at, null);
     if (kit.support === 0) {
@@ -641,6 +658,55 @@ export class Battle {
 
   private ready(): boolean {
     return this.phase === 'fighting' && !this.player.shutdown && alive(this.player);
+  }
+
+  /** Raise or lower the doors with a tag. Nothing is crushed: a door stays open while somebody stands below it. */
+  moveDoors(tag: string, open: boolean): boolean {
+    const doors = this.arena.buildings.filter((d) => d.tag === tag && !d.dead && d.open !== open);
+    if (!doors.length || (!open && doors.some((d) => this.units.some((u) => alive(u) && covers(d, u.mech.x, u.mech.z, u.chassis.radius + 1))))) return false;
+    for (const d of doors) {
+      d.open = open;
+      this.events.push({ type: 'door', building: d });
+    }
+    this.arena.invalidatePaths();
+    return true;
+  }
+
+  /** Repair the player's mech at a panel, a little everywhere, the worst parts first. */
+  service(p: Panel): void {
+    for (let i = 0; i < PANEL.repair; i += 5) this.repair(this.player, 5);
+    this.panels = this.panels.filter((x) => x !== p);
+    this.events.push({ type: 'notice', text: 'ARMOR REPAIRED' });
+  }
+
+  private stepPanels(dt: number): void {
+    const { mech } = this.player;
+    for (const p of this.panels) {
+      const near = !p.console.dead && !this.player.shutdown && Math.abs(mech.y - p.console.y) < 5 && distance2d(mech, p.console) < PANEL.reach;
+      if (!near) p.held = 0;
+      else if (p.held >= 0 && (p.held += dt) >= PANEL.time) {
+        p.held = -1;
+        if (p.door === 'service') {
+          this.service(p);
+          continue;
+        }
+        const door = this.arena.buildings.find((d) => d.tag === p.door && !d.dead);
+        if (!door) this.events.push({ type: 'notice', text: 'NOTHING LEFT TO MOVE' });
+        else if (this.dark) this.events.push({ type: 'notice', text: 'NO POWER' });
+        else {
+          const open = !door.open;
+          this.events.push({ type: 'notice', text: !this.moveDoors(p.door, open) ? 'DOOR BLOCKED' : open ? 'DOOR OPENS' : 'DOOR CLOSES' });
+        }
+      }
+    }
+  }
+
+  /** Nothing from above reaches the player under the ground. */
+  buried(): boolean {
+    const { x, y, z } = this.player.mech;
+    if (!this.arena.terrain.indoors(x, z, y)) return false;
+    this.events.push({ type: 'denied', text: 'No support underground.' });
+    return true;
   }
 
   private recharging(): void {
@@ -837,6 +903,7 @@ export class Battle {
     this.stepProjectiles(dt);
     this.stepStealth(dt);
     this.stepKit(dt);
+    this.stepPanels(dt);
     this.contacts.step(this, dt);
     this.units = this.units.filter((u) => u.player || (u.deadFor ?? 0) < 45);
   }
@@ -1502,7 +1569,7 @@ export class Battle {
     const m = u.mech;
     const x = m.x + dx;
     const z = m.z + dz;
-    if (!this.arena.inside(x, z) || this.arena.obstacle(x, z, m.y, u.chassis.radius)) return;
+    if (!this.arena.inside(x, z) || this.arena.obstacle(x, z, m.y, u.chassis.radius) || this.arena.cramped(x, z, m.y, u.chassis.radius, u.chassis.height)) return;
     const y = this.arena.ground(x, z, m.y);
     if (y - m.y > MAX_SLOPE * Math.hypot(dx, dz) + 0.05) return;
     m.x = x;

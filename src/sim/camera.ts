@@ -27,8 +27,13 @@ export function cameraPose(m: MechState, c: Chassis, mode: CameraMode, arena: Ar
   let back = distance * Math.cos(pitch);
   const top = m.y + c.height * 1.2 - m.crouch * DUCK * c.hip;
   // Pull the camera in when a building is behind the mech.
-  while (back > 4 && arena.obstacle(m.x + Math.sin(yaw) * back, m.z + Math.cos(yaw) * back, top, 1.5)) back -= 1.5;
+  const shut = (d: number) => {
+    const [x, z] = [m.x + Math.sin(yaw) * d, m.z + Math.cos(yaw) * d];
+    return arena.obstacle(x, z, top, 1.5) || arena.cramped(x + Math.cos(yaw) * side, z - Math.sin(yaw) * side, m.y, 2, 1);
+  };
+  while (back > 4 && shut(back)) back -= 1.5;
   const x = m.x + Math.sin(yaw) * back + Math.cos(yaw) * side;
   const z = m.z + Math.cos(yaw) * back - Math.sin(yaw) * side;
-  return { x, y: Math.max(top - Math.sin(pitch) * distance, arena.terrain.height(x, z) + 1.5), z, yaw, pitch };
+  const y = Math.min(Math.max(top - Math.sin(pitch) * distance, arena.terrain.height(x, z) + 1.5), arena.terrain.ceiling(x, z, m.y) - 1.5);
+  return { x, y, z, yaw, pitch };
 }

@@ -9,9 +9,11 @@ import { cityBlocks } from './city';
 import { standing } from './infantry';
 import { Terrain, type BiomeId, type Flat, type Road } from './terrain';
 import { distance2d, type Vec2 } from './vec';
+import { BRIDGE, CORE, CROSSING, DATA as RECORDS, DOOR, HALL, VAULT, VAULT_BUILDINGS, YARD } from './vault';
 import type { WeaponId } from './weapons';
+import type { Works } from './works';
 
-export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber';
+export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber' | 'vault';
 
 export interface MissionDef {
   id: MissionId;
@@ -35,6 +37,8 @@ export interface MissionDef {
   flats: Flat[];
   roads: Road[];
   buildings: BuildingSpec[];
+  /** A chasm, or rooms under the ground */
+  works?: Works;
   script(): MissionScript;
 }
 
@@ -678,6 +682,125 @@ function valley(): MissionScript {
   };
 }
 
+// ---- Chasm and laboratory -------------------------------------------------------------------
+
+const LANDING = { x: 0, z: 660 };
+
+function vault(): MissionScript {
+  let copied = 0;
+  let warned = false;
+  let hinted = false;
+  const below = (b: Battle) => b.arena.terrain.indoors(b.player.mech.x, b.player.mech.z, b.player.mech.y);
+  const post = (u: Unit, p: Vec2) => Object.assign(u.ai!, { post: p });
+  const guard = (u: Unit) => Object.assign(u.ai!, { zone: YARD, post: { x: u.mech.x, z: u.mech.z } });
+  const intact = (b: Battle, tag: string) => b.arena.buildings.filter((x) => x.tag === tag && !x.dead);
+  /** Without power it is dark, turrets sleep and locks let go. */
+  const cut = (b: Battle) => {
+    if (b.dark) return;
+    b.dark = true;
+    b.moveDoors('lock', true);
+    for (const u of b.hostiles()) {
+      if (!b.arena.terrain.indoors(u.mech.x, u.mech.z, u.mech.y)) continue;
+      u.ai!.sight *= u.chassis.kind === 'turret' ? 0 : 0.55;
+      u.ai!.alerted = false;
+    }
+  };
+  return staged([
+    {
+      text: 'Clear the far side of the chasm', say: 'They hold the far side of the chasm. Thin them out from here before you cross.', marker: nearest('rim', BRIDGE), progress: count('rim'),
+      done: (b) => left(b, 'rim') === 0,
+    },
+    {
+      text: 'Get through the blast door', say: 'The way is clear. The panel at their hangar can patch up your armor once. Then open the blast door at its panel, or shoot it to pieces.', marker: DOOR,
+      done: (b) => intact(b, 'gate').every((x) => x.open),
+    },
+    {
+      text: 'Fight your way through the hall', say: 'You are on your own down there. Nothing from above will reach you.', marker: around('hall', HALL), progress: count('hall'),
+      done: (b) => left(b, 'hall') === 0 || (below(b) && (b.player.mech.z < CROSSING.z + 25 || Math.abs(b.player.mech.x) > 118)),
+    },
+    {
+      text: 'Destroy the core of the laboratory', say: 'The core lies behind a locked door in the east wing. A panel in the west wing opens it. Or find another way: cracked walls do not hold much.', marker: CORE,
+      done: (b) => intact(b, 'core').length === 0,
+      after(b) {
+        cut(b);
+        b.settle('data', 'failed');
+      },
+    },
+    {
+      text: 'Get out of the mountain', say: 'The core is gone, and so is the light. Something is moving in the hall. Get out of there!', marker: DOOR, delay: 3,
+      begin(b) {
+        // They come close and with blades; in the dark that is enough.
+        const hunt = (chassis: ChassisId, weapons: Record<string, WeaponId | null>, at: Vec2, way: Vec2[]) => {
+          const u = b.addMech(1, variant(chassis, weapons, 0.8), at, { skill: 0.35, sight: 105, tag: 'dark' });
+          drive(u, way, 0.5);
+        };
+        hunt('rys', { ra1: null, la1: 'saber', rt1: null, ct1: 'gun' }, { x: 0, z: -420 }, [CROSSING, { x: 132, z: -468 }, { x: 132, z: -380 }, { x: 60, z: -312 }]);
+        hunt('sakal', { la1: 'laserM', lt1: null, ra1: 'saw' }, { x: -70, z: -270 }, [{ x: -25, z: -240 }, { x: 28, z: -260 }, { x: 28, z: -350 }, { x: -28, z: -330 }]);
+      },
+      done: (b) => !below(b) && b.player.mech.z > DOOR.z,
+    },
+    {
+      text: 'Get to the extraction point', say: 'Good to see you in daylight. They have called for help, so do not wait for them. Back across the chasm.', marker: LANDING, delay: 1,
+      begin(b) {
+        guard(b.addMech(1, variant('sakal', { la1: 'laserL' }), { x: -150, z: 190 }, { skill: 0.4, sight: 420 }));
+        b.addVehicle(1, 'heli', { x: 330, z: 330 }, { sight: 2000 });
+      },
+      done: (b) => near(b, LANDING, 42),
+    },
+  ], {
+    start(b) {
+      b.panels = b.arena.buildings.filter((x) => x.kind === 'console').map((x) => ({ console: x, door: x.tag.slice(6), held: 0 }));
+      b.addObjective({ id: 'data', text: 'Copy the research data in the west wing', marker: RECORDS, bonus: true });
+      // Who is there differs from one time to the next.
+      const heavy = b.random() < 0.5;
+      const rim = { skill: 0.4, tag: 'rim', sight: 480 };
+      b.addVehicle(1, 'turret', { x: heavy ? -96 : 88, z: 262 }, { tag: 'rim', sight: 420 });
+      if (heavy) guard(b.addMech(1, variant('kondor', { lt1: null }, 0.65), { x: 0, z: 190 }, rim));
+      else for (const x of [-50, 60]) guard(b.addMech(1, variant('sakal', { la1: 'laserL' }, 0.8), { x, z: 200 }, rim));
+      guard(b.addVehicle(1, 'tank', { x: heavy ? 40 : -10, z: 235 }, { tag: 'rim', sight: 440 }));
+      guard(b.addVehicle(1, heavy ? 'tank' : 'truck', { x: -110, z: 180 }, { tag: 'rim', sight: 440 }));
+      for (const x of [-30, 24]) b.addSquad(1, { x, z: 268 }, { tag: 'rim' });
+
+      const hall = { skill: 0.4, tag: 'hall', sight: 260 };
+      if (heavy) {
+        post(b.addMech(1, variant('sakal', { la1: 'laserM', lt1: null, ra1: 'cannonL' }, 0.8), { x: 66, z: -300 }, hall), { x: 66, z: -300 });
+        post(b.addMech(1, variant('rys', { rt1: null }), { x: -60, z: -300 }, hall), { x: -60, z: -300 });
+      }
+      else post(b.addMech(1, variant('kondor', { rt1: null, la1: 'arc' }, 0.65), { x: 40, z: -350 }, hall), { x: 40, z: -350 });
+      if (!heavy) post(b.addVehicle(1, 'tank', { x: -30, z: -330 }, { tag: 'hall', sight: 240 }), { x: -30, z: -330 });
+      for (const [x, z] of [[-60, -235], [30, -240], [0, -375]] as const) b.addSquad(1, { x, z }, { tag: 'hall' });
+
+      b.addSquad(1, { x: 0, z: -470 });
+      drive(b.addMech(1, variant('rys', { rt1: null }, 0.7), { x: 132, z: -468 }, { skill: 0.35, sight: 130 }), [{ x: 132, z: -468 }, { x: 132, z: -585 }], 0.3);
+      for (const [x, z] of [[-132, -560], [132, -625]] as const) b.addSquad(1, { x, z });
+      b.addVehicle(1, 'turret', { x: 160, z: -725 }, { sight: 150 });
+    },
+    update(b, dt) {
+      const data = b.objective('data');
+      if (data.state === 'active') {
+        copied = below(b) && near(b, RECORDS, 24) ? copied + dt : Math.max(0, copied - dt);
+        data.progress = copied > 0 ? `${Math.round((copied / 8) * 100)} %` : '';
+        if (copied >= 8) {
+          b.settle('data', 'done');
+          b.radio('We have the data. Good work.');
+        }
+      }
+      if (!b.dark && intact(b, 'power').length === 0) {
+        cut(b);
+        b.radio('You have cut their power. The turrets are asleep and the locks are open, but you will not see much either.');
+      }
+      if (!hinted && b.arena.buildings.some((x) => x.kind === 'crack' && x.dead)) {
+        hinted = true;
+        b.radio('That wall was hiding a passage. Good eye.');
+      }
+      if (!warned && b.arena.buildings.some((x) => x.kind === 'deck' && x.dead)) {
+        warned = true;
+        b.radio('The bridge is broken. You will have to go through the bottom, or jump.');
+      }
+    },
+  });
+}
+
 // ---- Test range -----------------------------------------------------------------------------
 
 interface Mark {
@@ -855,6 +978,14 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
     ],
     script: timber,
   },
+  vault: {
+    id: 'vault', name: 'Cold Vault', place: 'Ice chasm and laboratory', type: 'Break-in', biome: 'arctic', threat: 4, pay: 4_600_000,
+    brief: 'Our client wants a laboratory inside a mountain destroyed. A chasm lies before it, and the guards hold the far side. Cross the bridge under fire or go down to the bottom. Behind the blast door the tunnel leads deep under the ground, where no support reaches you. Panels open and close the doors, cracked walls hide shortcuts, and without the two generators in the hall it is dark. You go alone.',
+    goals: ['Clear the far side of the chasm', 'Get through the blast door', 'Destroy the core of the laboratory', 'Get out to the extraction point', 'Bonus: copy the research data'],
+    start: { x: 0, z: 690 }, heading: 0, wingman: null, seed: 34, route: [BRIDGE, DOOR, HALL, CORE],
+    flats: [{ x: 0, z: 690, radius: 60, level: 20 }], roads: [], works: VAULT, buildings: VAULT_BUILDINGS,
+    script: vault,
+  },
   arena: {
     id: 'arena', name: 'Crater', place: 'Lunar arena', type: 'Survival', biome: 'moon', threat: 1, pay: 450_000,
     brief: 'Endless waves of opponents in low gravity, where jump jets carry you much further. The pay grows with every mech destroyed. No wingman.',
@@ -864,9 +995,9 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   },
 };
 /** Missions with pay; the training stands apart. */
-export const MISSION_IDS: MissionId[] = ['canyon', 'timber', 'icefield', 'harbor', 'valley', 'arena'];
+export const MISSION_IDS: MissionId[] = ['canyon', 'timber', 'icefield', 'harbor', 'valley', 'vault', 'arena'];
 
-export const createArena = (m: MissionDef) => new Arena(new Terrain(m.biome, m.seed, m.flats, m.roads, m.size), m.buildings);
+export const createArena = (m: MissionDef) => new Arena(new Terrain(m.biome, m.seed, m.flats, m.roads, m.size, m.works), m.buildings);
 
 export function wingmanLoadout(m: MissionDef): Loadout | null {
   return m.wingman ? { ...variant(m.wingman), paint: 1 } : null;

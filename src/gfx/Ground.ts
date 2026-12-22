@@ -77,7 +77,10 @@ export function buildGround(terrain: Terrain, surfaces: ReturnType<typeof ground
       g.setAttribute('position', new BufferAttribute(position, 3));
       g.setAttribute('normal', new BufferAttribute(normal, 3));
       g.setAttribute('color', new BufferAttribute(color, 3));
-      g.setIndex(index);
+      // Rooms under the ground have floors of their own.
+      const roofed = (k: number) => terrain.room(terrain.coord(ci + (k % CHUNK) + 0.5), terrain.coord(cj + Math.floor(k / CHUNK) + 0.5)) !== null;
+      const holes = terrain.works?.rooms.length ? Array.from({ length: CHUNK * CHUNK }, (_, k) => roofed(k)) : [];
+      g.setIndex(holes.includes(true) ? index.filter((_, k) => !holes[Math.floor(k / 6)]) : index);
       const half = (CHUNK * cell) / 2;
       const centre = new Vector3(terrain.coord(ci) + half, (low + high) / 2, terrain.coord(cj) + half);
       g.boundingSphere = new Sphere(centre, Math.hypot(half, half, (high - low) / 2));
