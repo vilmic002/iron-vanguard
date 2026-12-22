@@ -120,6 +120,8 @@ export class UnitModel {
   private readonly rock = new Spring(110, 10);
 
   private outline: Shape | null = null;
+  /** How far the arms hang down without power, 0..1 */
+  limp = 0;
 
   constructor(private readonly chassis: Chassis, private readonly loadout: Loadout | null, private readonly paint: Paint) {
     const m = shared();
@@ -332,7 +334,7 @@ export class UnitModel {
       arm.sawing = Math.max(0, arm.sawing - dt);
       const blow = (arm.swing ? swingAngle(arm.swing) : 0) + (arm.sawing > 0 ? 0.12 + Math.sin(this.time * 60) * 0.02 : 0);
       if (arm.swing) top.rotation.y -= arm.side * blow * 0.16;
-      a += blow;
+      a += blow - this.limp * 0.45;
       arm.mesh.rotation.x = a;
       arm.mesh.position.set(0, y * (1 - Math.cos(a)), -y * Math.sin(a) + clamp(arm.push.step(0, dt), -0.1, 0.7));
     }

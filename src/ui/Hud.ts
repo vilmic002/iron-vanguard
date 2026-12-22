@@ -1,7 +1,7 @@
 import { t } from '../i18n';
 import type { Vision } from '../gfx/Filter';
 import { LENS } from '../gfx/World';
-import { FLYOVER, INTRO, DROP, BOOT } from '../gfx/cinema';
+import { FLYOVER, INTRO, DROP, BOOT, REPORTS } from '../gfx/cinema';
 import { CABINS, MONITORS, type Layout, type MonitorId } from '../gfx/layouts';
 import { dyed, type Shape } from '../gfx/silhouette';
 import { BARRAGE, BOMBS, MINES, SPECIALS, SUPPORT, SUPPORT_CHARGES, type SupportId } from '../sim/abilities';
@@ -1427,7 +1427,7 @@ export class Hud {
     const lines = ['REACTOR .......... ONLINE', 'SENSORS .......... ONLINE', 'WEAPONS .......... ONLINE', 'TORSO ............ UNLOCKED', 'ALL SYSTEMS NOMINAL'];
     this.c.globalAlpha = Math.min(1, (BOOT - time) * 2);
     lines.forEach((l, i) => {
-      const shown = t(l).slice(0, Math.max(0, Math.floor((time - 0.4 - i * 0.45) * 60)));
+      const shown = t(l).slice(0, Math.max(0, Math.floor((time - REPORTS[i]!) * 60)));
       this.text(shown, this.w / 2 - 100, this.h * 0.3 + i * 17, 12, i === lines.length - 1 ? AMBER : GREEN);
     });
     this.c.globalAlpha = 1;

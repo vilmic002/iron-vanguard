@@ -21,6 +21,10 @@ export const INTRO = FLYOVER + DROP + BOOT;
 /** Moment when the mech touches the ground, from the start of the drop. */
 export const TOUCHDOWN = 3.7;
 const RELEASE = 2.5;
+/** Moments when the systems report one after another, in seconds after the power comes on: reactor, sensors, weapons, torso, all. */
+export const REPORTS = [0.4, 0.85, 1.3, 1.75, 2.2] as const;
+/** The torso clicks into place. */
+export const LOCKED = 2.75;
 /** How far the head of a mech without power hangs, in radians. */
 const BOW = (10 * Math.PI) / 180;
 const HANG = 5;
@@ -73,8 +77,14 @@ export function drop(arena: Arena, m: MissionDef, height: number, t: number): Sh
   };
 }
 
-/** Pitch of the torso `t` seconds after the power comes on: it hangs before that, then rises until it is level. */
-export const rise = (t: number): number => -BOW * (1 - ease(clamp((t - 0.4) / 1.7, 0, 1)));
+/** Pitch of the torso `t` seconds after the power comes on: it hangs until it is unlocked, rises a little too far and settles level. */
+export function rise(t: number): number {
+  const k = clamp((t - REPORTS[3]) / (LOCKED - REPORTS[3]), 0, 1);
+  const settle = clamp((t - LOCKED) / 0.3, 0, 1);
+  return -BOW * (1 - ease(k) * 1.1) - BOW * 0.1 * ease(settle);
+}
+/** How limp the arms hang, from 1 to 0: they come up when the weapons report. */
+export const limp = (t: number): number => 1 - ease(clamp((t - REPORTS[2]) / 0.6, 0, 1));
 
 /** Closing shot: a slow circle around the player's mech. */
 export function orbit(arena: Arena, u: Unit, t: number): Shot {

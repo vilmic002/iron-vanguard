@@ -323,6 +323,19 @@ export class Sound {
     if (this.running) this.tone('sawtooth', 28, 330, 1.7, 0.16);
   }
 
+  /** Sounds of the systems that report after the drop, quieter than the computer that talks meanwhile; 5 is the torso clicking into place. */
+  boot(step: number): void {
+    if (!this.running) return;
+    if (step === 0) this.effect('step', 0.35, HERE, 0.6);
+    else if (step === 1) this.tones([1250, 1650], 'sine', 0.05, 0.07);
+    else if (step === 2) {
+      this.effect('mark', 0.3, HERE, 0.5);
+      this.effect('mark', 0.3, HERE, 0.42, 0.14);
+    } else if (step === 3) this.tone('triangle', 150, 310, 1, 0.09);
+    else if (step === 4) this.tones([660, 990], 'sine', 0.05, 0.12);
+    else this.effect('step', 0.3, HERE, 1.3);
+  }
+
   impact(): void {
     if (this.running) this.effect('land', 1.1);
   }

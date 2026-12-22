@@ -4,7 +4,7 @@ import { GROUPS, SET_NAMES, assign, tidy } from './sim/sets';
 import { pointed } from './ui/wheel';
 import { WebGLRenderer } from 'three';
 import { Sound } from './audio/Sound';
-import { BOOT, DROP, FLYOVER, INTRO, TOUCHDOWN, drop, flyover, orbit, rise, type Shot, overhead } from './gfx/cinema';
+import { BOOT, DROP, FLYOVER, INTRO, LOCKED, REPORTS, TOUCHDOWN, drop, flyover, orbit, rise, type Shot, overhead } from './gfx/cinema';
 import { Filter, type Vision } from './gfx/Filter';
 import { Hangar } from './gfx/Hangar';
 import { World, type UnitView } from './gfx/World';
@@ -721,6 +721,11 @@ function play(s: Session, pad: PlayerInput, look: readonly [number, number], dt:
       sound.power();
       sound.say('Reactor online. Sensors online. Weapons online. All systems nominal.');
     }
+    [...REPORTS, LOCKED].forEach((at, i) => {
+      if (before >= FLYOVER + DROP + at || s.clock < FLYOVER + DROP + at) return;
+      sound.boot(i);
+      if (i === 0 || i === 5) world.shudder(i ? 0.22 : 0.4);
+    });
     if (s.clock >= INTRO) begin(s);
   } else if (s.stage === 'fight' && battle.phase !== 'fighting') {
     s.stage = stage = 'outro';
@@ -749,7 +754,7 @@ function play(s: Session, pad: PlayerInput, look: readonly [number, number], dt:
   const power = booted * (player.shutdown ? 0.25 : 1);
   world.render(battle, views, projectiles, battle.cameraMode, {
     throttle: control.controls.throttle, turn: control.controls.turn + control.controls.torsoYaw, pitch: control.controls.torsoPitch,
-    hot: player.heat > player.heatCap * 0.8 || player.shutdown, power, waking: intro,
+    hot: player.heat > player.heatCap * 0.8 || player.shutdown, power, waking: intro ? s.clock - FLYOVER - DROP : null,
   }, shot, step);
   const inside = !shot && battle.cameraMode === 'cockpit';
   world.picture(!shot && player.target && alive(player.target) ? player.target : null, player, hud.picture, inside);

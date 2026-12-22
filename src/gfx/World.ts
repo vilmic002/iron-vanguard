@@ -18,7 +18,7 @@ import type { Filter, Vision } from './Filter';
 import { Cockpit } from './Cockpit';
 import { MONITORS, type MonitorId } from './layouts';
 import type { Shape } from './silhouette';
-import type { Shot } from './cinema';
+import { limp, type Shot } from './cinema';
 import { Dropship } from './Dropship';
 import { Effects } from './Effects';
 import { buildGround } from './Ground';
@@ -39,8 +39,8 @@ export interface CockpitState {
   hot: boolean;
   /** Instruments fade in from 0 to 1. */
   power: number;
-  /** The mech raises its head after the drop; the camera behind it stays level, so that the movement can be seen. */
-  waking?: boolean;
+  /** Seconds since the power came on after the drop, negative before that; null once the mech is awake. */
+  waking: number | null;
 }
 
 export interface UnitView {
@@ -299,6 +299,7 @@ export class World {
       }
       // On roofs the feet stay level.
       const onTerrain = Math.abs(ground(mech.x, mech.z) - mech.y) < 1.5;
+      if (unit.player) model.limp = state.waking === null ? 0 : limp(state.waking);
       model.update(mech, unit, onTerrain ? ground : null, dt);
       model.shade(distance2d(mech, this.camera.position) < 55);
       model.root.visible = !(unit.player && mode === 'cockpit' && !shot);
@@ -484,7 +485,8 @@ export class World {
   }
 
   private placeCamera({ unit, mech }: UnitView, mode: CameraMode, state: CockpitState, dt: number): void {
-    const pose = cameraPose(state.waking && mode === 'chase' ? { ...mech, torsoPitch: 0 } : mech, unit.chassis, mode, this.arena);
+    // While the mech raises its head, the camera behind it stays level, so that the movement can be seen.
+    const pose = cameraPose(state.waking !== null && mode === 'chase' ? { ...mech, torsoPitch: 0 } : mech, unit.chassis, mode, this.arena);
     const stride = mech.airborne ? 0 : Math.min(1, Math.abs(mech.speed) / 6);
     const weight = (mode === 'cockpit' ? 0.7 : 0.35) * (0.6 + unit.chassis.tons / 120);
     const beat = dip(mech.cycle);
@@ -539,6 +541,11 @@ export class World {
     for (const n of this.dropship.nozzles()) this.effects.thrust(n, 1.5);
     const ground = this.arena.terrain.height(at.x, at.z);
     if (at.y - ground < 45) this.effects.dustCloud({ x: at.x, y: ground + 0.6, z: at.z }, 2, 3);
+  }
+
+  /** The reactor starts, or a heavy part locks. */
+  shudder(strength: number): void {
+    this.kick(strength);
   }
 
   touchdown(at: Vec3): void {
