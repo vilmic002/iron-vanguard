@@ -12,6 +12,7 @@ import {
   alive, centre, cloakReach, cloaked, createMechUnit, createVehicle, hitSection, mountAlive, muzzle, rayUnit, sectionAlive,
   type Mount, type Order, type Team, type Unit,
 } from './unit';
+import { LEVELS, levelFor, type Tactics } from './tactics';
 import { footfall, loudness, radarContact, signature, stateOf, suspect, type Radar, type WatchState } from './stealth';
 import { along, bearing, clamp, createRandom, direction, distance2d, towards, type Random, type Vec2, type Vec3, wrapAngle } from './vec';
 import { WEAPONS, WEAPON_IDS, strength, type WeaponId, type WeaponSpec } from './weapons';
@@ -97,6 +98,8 @@ export interface BattleOptions {
   seed: number;
   /** Aim assist for the player: 0 off, 1 light, 2 strong. */
   assist?: number;
+  /** How clever the enemy is; by default as `enemyPower` suggests. */
+  tactics?: Tactics;
 }
 
 const AIM_RANGE = 1450;
@@ -182,12 +185,15 @@ export class Battle {
   private nextId = 1;
   private readonly script: MissionScript;
   readonly enemyPower: number;
+  /** How clever the machines of each side are */
+  readonly tactics: [own: Tactics, enemy: Tactics];
   private readonly coolingFactor: number;
 
   constructor(o: BattleOptions) {
     this.arena = o.arena;
     this.script = o.script;
     this.enemyPower = o.enemyPower;
+    this.tactics = [LEVELS.normal, o.tactics ?? levelFor(o.enemyPower)];
     this.assist = o.assist ?? 0;
     this.random = createRandom(o.seed);
     this.coolingFactor = COOLING[o.arena.terrain.biome]!;
