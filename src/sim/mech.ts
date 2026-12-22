@@ -81,6 +81,27 @@ export function stepMech(m: MechState, c: MechControls, u: Mobility, arena: Aren
   return 0;
 }
 
+const FLIGHT = 24;
+
+/** Movement of a helicopter: it keeps its height over the ground and the roofs around it. */
+export function stepAircraft(m: MechState, c: MechControls, u: Mobility, arena: Arena, dt: number): void {
+  const { turnRate, spoolUp, torsoRate, yawLimit, pitchUp, pitchDown } = u.chassis;
+  m.heading -= c.turn * turnRate * dt;
+  m.torsoYaw = clamp(m.torsoYaw - c.torsoYaw * torsoRate * dt, -yawLimit, yawLimit);
+  m.torsoPitch = clamp(m.torsoPitch + c.torsoPitch * torsoRate * 0.6 * dt, -pitchDown, pitchUp);
+  m.speed = approach(m.speed, c.throttle * u.maxSpeed, (u.maxSpeed / spoolUp) * dt);
+  m.vx = -Math.sin(m.heading) * m.speed;
+  m.vz = -Math.cos(m.heading) * m.speed;
+  m.x = clamp(m.x + m.vx * dt, -EDGE, EDGE);
+  m.z = clamp(m.z + m.vz * dt, -EDGE, EDGE);
+  // Look ahead, so that it climbs before it reaches a tower.
+  let floor = -Infinity;
+  for (const t of [0, 0.7, 1.5, 2.4]) floor = Math.max(floor, arena.ground(m.x + m.vx * t, m.z + m.vz * t, 1e4));
+  m.vy = clamp((floor + FLIGHT - m.y) * 1.1, -9, 22);
+  m.y = Math.max(arena.ground(m.x, m.z, 1e4) + 3, m.y + m.vy * dt);
+  m.airborne = true;
+}
+
 function takeOff(m: MechState, vy: number): void {
   m.airborne = true;
   m.vx = -Math.sin(m.heading) * m.speed;

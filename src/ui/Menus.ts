@@ -8,16 +8,20 @@ import {
 import { t } from '../i18n';
 import { controllerPicture } from './controller';
 import { MISSIONS, MISSION_IDS, type MissionId } from '../sim/missions';
-import { groupLabel } from '../sim/battle';
+import { groupLabel, type WeaponLine } from '../sim/battle';
 import { WEAPONS, type SlotType } from '../sim/weapons';
 import type { Direction } from '../input/InputManager';
-import { ASSISTS, QUALITIES, SENSITIVITIES, type Settings } from './settings';
+import { ASSISTS, COMPUTERS, QUALITIES, SENSITIVITIES, type Settings } from './settings';
 
 export type Page = 'controls' | 'title' | 'missions' | 'brief' | 'lab' | 'settings' | 'pause' | 'result' | 'loading' | 'none';
 
 export interface MenuHost {
   save: Save;
   settings: Settings;
+  /** Picture size in use, for example 1748×804 */
+  resolution(): string;
+  /** Let the computer voice speak */
+  sample(): void;
   store(): void;
   launch(id: MissionId): void;
   resume(): void;
@@ -51,7 +55,7 @@ export class Menus {
   private focus = 0;
   private controls: Control[] = [];
   private from: Page = 'title';
-  private outcome: { settlement: Settlement; stats: string } | null = null;
+  private outcome: { settlement: Settlement; stats: string; weapons: readonly WeaponLine[] } | null = null;
   private copied = '';
 
   constructor(parent: HTMLElement, private readonly host: MenuHost) {
@@ -81,8 +85,8 @@ export class Menus {
     this.root.querySelector('.scroll')?.scrollTo(0, 0);
   }
 
-  showResult(settlement: Settlement, stats: string): void {
-    this.outcome = { settlement, stats };
+  showResult(settlement: Settlement, stats: string, weapons: readonly WeaponLine[]): void {
+    this.outcome = { settlement, stats, weapons };
     this.open('result');
   }
 
@@ -280,6 +284,10 @@ export class Menus {
       this.host.store();
     }, note);
     return `<header><h2>${t('Settings')}</h2></header><div class="sheet scroll">`
+      + this.row('Resolution', QUALITIES[s.quality]!, (by) => {
+        s.quality = cycle(s.quality, by, QUALITIES.length);
+        this.host.store();
+      }, this.host.resolution())
       + this.row('Language', s.language === 'sk' ? 'Slovenčina' : 'English', () => {
         s.language = s.language === 'sk' ? 'en' : 'sk';
         this.host.store();
@@ -293,11 +301,13 @@ export class Menus {
         this.host.store();
       }, 'pulls shots to the target')
       + flag('invert', 'Invert vertical axis') + flag('vibration', 'Vibration', 'if controller and browser support it') + flag('crt', 'Old monitor picture', 'scanlines, mask, lower resolution')
-      + flag('music', 'Music') + flag('voice', 'Voices') + flag('intro', 'Opening scenes')
-      + this.row('Resolution', QUALITIES[s.quality]!, (by) => {
-        s.quality = cycle(s.quality, by, QUALITIES.length);
+      + flag('music', 'Music') + flag('voice', 'Voices')
+      + this.row('Computer voice', `${s.computer + 1} / ${COMPUTERS}`, (by) => {
+        s.computer = cycle(s.computer, by, COMPUTERS);
         this.host.store();
-      })
+        this.host.sample();
+      }, 'plays a sample')
+      + flag('intro', 'Opening scenes')
       + `</div><div class="bottom">${this.button('Back', () => this.back())}</div>`;
   }
 
@@ -324,10 +334,11 @@ export class Menus {
   }
 
   private result(): string {
-    const { settlement: s, stats } = this.outcome!;
-    return `<h2 class="${s.won ? 'won' : 'lost'}">${t(s.won ? 'Mission complete' : 'Mission failed')}</h2><div class="sheet"><table>`
+    const { settlement: s, stats, weapons } = this.outcome!;
+    const list = weapons.length ? `<table class="guns"><tr><td></td><td>${t('hits')}</td><td>${t('damage')}</td></tr>${weapons.map((w) => `<tr><th>${t(WEAPONS[w.id].name)}</th><td>${w.shots ? Math.round((w.hits / w.shots) * 100) : 0} %</td><td>${Math.round(w.damage)}</td></tr>`).join('')}</table>` : '';
+    return `<h2 class="${s.won ? 'won' : 'lost'}">${t(s.won ? 'Mission complete' : 'Mission failed')}</h2><div class="sheet"><div class="two"><table>`
       + this.showLine('Pay', s.pay) + this.showLine('Bonus objectives', s.bonus) + this.showLine('Enemies destroyed', s.kills)
-      + this.showLine('Repairs', -s.repair) + this.showLine('Total', s.total) + `</table><p class="small">${stats}</p></div>`
+      + this.showLine('Repairs', -s.repair) + this.showLine('Total', s.total) + `</table>${list}</div><p class="small">${stats}</p></div>`
       + `<div class="bottom">${this.button('Continue', () => this.open('missions'), 'main')}${this.button('Play again', () => this.host.launch(this.mission))}${this.button('Hangar', () => this.openLab())}${this.copyButton()}</div>`;
   }
 
@@ -408,9 +419,14 @@ export class Menus {
       };
       const group = l.groups[h.id] ?? (id ? defaultGroup(id) : 1);
       return this.row(`${t(SECTION_NAMES[h.section])}<small>${t(TYPE[h.type])}, ${t(SIZE[h.size]!)}</small>`, id ? WEAPONS[id].name : `<s>${t('empty')}</s>`, change, id ? `${WEAPONS[id].tons} t` : '', id ? {
-        label: groupLabel[group],
+        label: groupLabel[group] + (l.chain?.includes(group) ? ' 1×1' : ''),
         run: () => {
-          l.groups[h.id] = ((group % 4) + 1) as Group;
+          // All at once, one by one, then the next trigger
+          const chain = l.chain ?? [];
+          if (chain.includes(group)) {
+            l.chain = chain.filter((g) => g !== group);
+            l.groups[h.id] = ((group % 4) + 1) as Group;
+          } else l.chain = [...chain, group];
           this.host.store();
         },
       } : { label: '' });
@@ -449,7 +465,7 @@ export class Menus {
       const id = h && l.weapons[h.id];
       if (!id) return h ? t('Left and right choose a weapon') : '';
       const w = WEAPONS[id];
-      return t('Damage {0} · heat {1} · reload {2} s · range {3} m · X changes the trigger', `${w.salvo > 1 ? `${w.salvo}× ` : ''}${w.damage}`, w.heat, w.cooldown, w.range);
+      return t('Damage {0} · heat {1} · {2} s · {3} m · X: trigger, 1×1 one by one', `${w.salvo > 1 ? `${w.salvo}× ` : ''}${w.damage}`, w.heat, w.cooldown, w.range);
     }
     if (this.tab === 2) return index >= 4 && MODULE_IDS[index - 4] ? t(MODULES[MODULE_IDS[index - 4]!].text) : t('Free: {0} t', freeTons(l).toFixed(1));
     return t('LB and RB switch tabs');

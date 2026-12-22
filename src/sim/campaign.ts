@@ -4,8 +4,8 @@ import { defaultLoadout, problems, type Loadout } from './loadout';
 import { MISSIONS, type MissionDef, type MissionId } from './missions';
 
 export const DIFFICULTIES = [
-  { name: 'Easy', power: 0.28, pay: 0.8 },
-  { name: 'Normal', power: 0.45, pay: 1 },
+  { name: 'Easy', power: 0.26, pay: 0.8 },
+  { name: 'Normal', power: 0.4, pay: 1 },
   { name: 'Hard', power: 0.75, pay: 1.35 },
 ] as const;
 

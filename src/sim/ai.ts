@@ -1,7 +1,7 @@
 import type { Building } from './arena';
 import type { Battle } from './battle';
 import { NO_CONTROLS, type MechControls } from './mech';
-import { alive, centre, mountAlive, type Mount, type Order, type Unit } from './unit';
+import { alive, centre, condition, mountAlive, type Mount, type Order, type Unit } from './unit';
 import { bearing, clamp, distance2d, wrapAngle, type Random, type Vec2, type Vec3 } from './vec';
 
 export interface AiState {
@@ -24,6 +24,8 @@ export interface AiState {
   canSee: boolean;
   jump: number;
   error: Vec3;
+  /** Seconds left of falling back. */
+  retreat: number;
   /** 0..1; better pilots aim more precisely and shoot more often. */
   skill: number;
 }
@@ -39,9 +41,37 @@ export function createAi(random: Random, skill = 0.5, sight = 420): AiState {
     order: 'free', leader: null, post: null, siege: null, sight, alerted: false,
     side: random() < 0.5 ? -1 : 1, sideTimer: 4 + random() * 6, stuck: 0, reverse: 0,
     hold: 0.8 + random() * 1.5, think: random() * 0.3, canSee: false, jump: 4 + random() * 10,
-    error: { x: 0, y: 0, z: 0 }, skill,
+    error: { x: 0, y: 0, z: 0 }, retreat: 0, skill,
   };
 }
+
+/** How each class fights: distance it keeps as a share of its range, and the courses it takes around its target. */
+interface Style {
+  keep: number;
+  near: number;
+  far: number;
+  /** Angles to the direct course when too far, at a good distance, and too close. */
+  course: readonly [number, number, number];
+  /** Seconds between changes of side. */
+  swing: number;
+  /** Weapons fired at once. */
+  volley: number;
+  /** Share of its condition below which it breaks off for a while. */
+  nerve: number;
+}
+const NORMAL: Style = { keep: 0.45, near: 70, far: 240, course: [0.7, 1.45, 2.1], swing: 6, volley: 2, nerve: 0 };
+const STYLES: Record<string, Style> = {
+  // Runs circles around its victim, changes direction all the time.
+  rys: { keep: 0.3, near: 45, far: 110, course: [0.55, 1.5, 2], swing: 3.5, volley: 2, nerve: 0.35 },
+  sakal: { ...NORMAL, nerve: 0.3 },
+  // Stays away and backs off when somebody comes close.
+  kondor: { keep: 0.55, near: 170, far: 360, course: [0.5, 1.4, 2.5], swing: 9, volley: 2, nerve: 0 },
+  // Walks straight at you and fires everything at once.
+  kolos: { keep: 0.28, near: 80, far: 150, course: [0.1, 0.6, 1.3], swing: 14, volley: 2, nerve: 0 },
+  scout: { ...NORMAL, near: 40, far: 90, swing: 4 },
+  truck: { ...NORMAL, keep: 0.6, near: 200, far: 480 },
+  heli: { keep: 0.4, near: 70, far: 130, course: [0.25, 1.3, 1.9], swing: 5, volley: 2, nerve: 0 },
+};
 
 const axis = (v: number) => clamp(v, -1, 1);
 
@@ -76,13 +106,14 @@ function steer(u: Unit, wanted: number, side: number, battle: Battle): number {
 export function think(u: Unit, battle: Battle, dt: number): AiOrders {
   const ai = u.ai!;
   const m = u.mech;
+  const style = u.player ? NORMAL : (STYLES[u.chassis.id] ?? NORMAL);
   const { arena, random, time } = battle;
   ai.hold -= dt;
   ai.sideTimer -= dt;
   ai.jump -= dt;
   if (ai.sideTimer <= 0) {
     ai.side = -ai.side;
-    ai.sideTimer = 5 + random() * 7;
+    ai.sideTimer = style.swing * (0.7 + random());
   }
 
   ai.think -= dt;
@@ -112,8 +143,20 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
   const goalPoint: Vec3 | null = target ? centre(target) : ai.siege ? { x: ai.siege.x, y: ai.siege.y + ai.siege.h * 0.5, z: ai.siege.z } : null;
   const distance = goalPoint ? distance2d(m, goalPoint) : Infinity;
   const guns = u.mounts.filter((w) => mountAlive(u, w));
-  const reach = guns.length ? Math.max(...guns.map((w) => w.spec.range)) : 0;
-  const preferred = clamp(reach * 0.45, 70, 240);
+  // Range at which most of the damage can be dealt
+  let power = 0;
+  let reach = 0;
+  for (const { spec } of guns) {
+    const dps = (spec.damage * spec.salvo) / (spec.cooldown + spec.interval * spec.salvo);
+    power += dps;
+    reach += dps * spec.range;
+  }
+  reach /= power || 1;
+  const preferred = clamp(reach * style.keep, style.near, style.far);
+
+  // Once in a fight a badly damaged light mech runs for cover.
+  if (style.nerve > 0 && ai.retreat === 0 && u.team === 1 && target && condition(u) < style.nerve) ai.retreat = 4.5;
+  if (ai.retreat > 0) ai.retreat = Math.max(0.001, ai.retreat - dt);
 
   const controls: MechControls = { ...NO_CONTROLS };
   if (u.mobility.maxSpeed > 0) move();
@@ -121,7 +164,8 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
   function move(): void {
     let course: number | null = null;
     let throttle = 1;
-    const path = (key: string, to: Vec2) => arena.pathHeading(key, m, to, time);
+    const flies = u.chassis.kind === 'air';
+    const path = (key: string, to: Vec2) => flies ? bearing(m, to) : arena.pathHeading(key, m, to, time);
     const { leader } = ai;
     const leaderFar = leader && alive(leader) && distance2d(m, leader.mech) > (target ? 230 : 45);
 
@@ -133,8 +177,8 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
       const direct = bearing(m, goalPoint);
       if (ai.canSee && distance < preferred * 1.5) {
         // Circle; close in or back off to stay at the preferred distance.
-        const offset = distance > preferred * 1.15 ? 0.7 : distance > preferred * 0.65 ? 1.45 : 2.1;
-        course = steer(u, direct + offset * ai.side, ai.side, battle);
+        const offset = ai.retreat > 0.01 ? 2.7 : style.course[distance > preferred * 1.15 ? 0 : distance > preferred * 0.65 ? 1 : 2];
+        course = flies ? direct + offset * ai.side : steer(u, direct + offset * ai.side, ai.side, battle);
       } else {
         course = path(target ? `u${target.id}` : `b${ai.siege!.id}`, goalPoint) ?? direct;
       }
@@ -142,6 +186,9 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
       course = path(`p${Math.round(ai.post.x)},${Math.round(ai.post.z)}`, ai.post);
       throttle = 0.6;
     } else throttle = 0;
+
+    // Fights must not wander off to the edge of the map.
+    if (throttle > 0 && !leader && !u.player && Math.hypot(m.x, m.z) > 560) course = path('middle', { x: 0, z: 0 }) ?? course;
 
     if (course !== null) {
       const off = wrapAngle(course - m.heading);
@@ -165,7 +212,7 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
 
     // Jump now and then in a fight, and always when stuck.
     if (u.mobility.jetTime > 0) {
-      if (ai.jump <= 0 && m.fuel > 0.95 && ((target && ai.canSee) || ai.reverse > 0)) ai.jump = 9 + random() * 14;
+      if (ai.jump <= 0 && m.fuel > 0.95 && ai.retreat <= 0.01 && ((target && ai.canSee) || ai.reverse > 0)) ai.jump = 9 + random() * 14;
       controls.jets = ai.jump > 8.4 && m.fuel > 0.25;
     }
   }
@@ -197,7 +244,7 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
       if (w.spec.shot === 'guided' && (target ? u.lock < 1 : false)) continue;
       fire.push(w);
       heat += w.spec.heat;
-      if (fire.length >= 2 && w.spec.shot !== 'bullet') break;
+      if (fire.length >= style.volley && w.spec.shot !== 'bullet') break;
     }
     if (fire.some((w) => w.spec.shot !== 'bullet')) ai.hold = 0.5 + (1.6 - ai.skill) * (0.4 + random());
   }

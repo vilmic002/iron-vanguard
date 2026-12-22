@@ -1,10 +1,9 @@
 import { createAi, think, velocity } from './ai';
 import { MAX_SLOPE, type Arena, type Building } from './arena';
 import { CHASE, cameraPose, type CameraMode } from './camera';
-import { t } from '../i18n';
 import { VEHICLES, type SectionId, type VehicleId } from './chassis';
 import type { Group, Loadout } from './loadout';
-import { NO_CONTROLS, stepMech, type MechControls } from './mech';
+import { NO_CONTROLS, stepAircraft, stepMech, type MechControls } from './mech';
 import {
   alive, centre, createMechUnit, createVehicle, hitSection, mountAlive, muzzle, rayUnit, sectionAlive,
   type Mount, type Order, type Team, type Unit,
@@ -28,12 +27,14 @@ export type BattleEvent =
   | { type: 'step'; unit: Unit }
   | { type: 'land'; unit: Unit; speed: number }
   | { type: 'fire'; weapon: WeaponId; spec: WeaponSpec; unit: Unit; from: Vec3; to: Vec3 }
-  | { type: 'impact'; weapon: WeaponId; spec: WeaponSpec; at: Vec3; owner: Unit; target: Unit | null; building: Building | null }
+  | { type: 'impact'; weapon: WeaponId; spec: WeaponSpec; at: Vec3; owner: Unit; target: Unit | null; building: Building | null; section: SectionId | null; breach: boolean }
   | { type: 'intercept'; at: Vec3; unit: Unit }
   | { type: 'section'; unit: Unit; section: SectionId }
   | { type: 'shutdown' | 'restart' | 'destroyed' | 'flush'; unit: Unit }
   | { type: 'collapse'; building: Building }
-  | { type: 'radio'; text: string }
+  | { type: 'radio'; text: string; from: 'command' | 'wing' }
+  | { type: 'order'; order: Order }
+  | { type: 'denied'; text: string }
   | { type: 'objective' }
   | { type: 'won' | 'lost' };
 
@@ -104,12 +105,11 @@ export class Battle {
   readonly random: Random;
   readonly record = {
     shots: {} as Partial<Record<WeaponId, number>>, hits: {} as Partial<Record<WeaponId, number>>,
+    damage: {} as Partial<Record<WeaponId, number>>,
     shutdowns: 0, kills: 0, damageTaken: 0, wingmenLost: 0,
   };
   /** Unit that the aim assist holds on to. */
   assisted: Unit | null = null;
-  /** Fire the weapons of a group one after another instead of all at once. */
-  chain = false;
   private readonly chainTimer = [0, 0, 0, 0];
   assist: number;
   private events: BattleEvent[] = [];
@@ -173,8 +173,8 @@ export class Battle {
     return at;
   }
 
-  radio(text: string): void {
-    this.events.push({ type: 'radio', text });
+  radio(text: string, from: 'command' | 'wing' = 'command'): void {
+    this.events.push({ type: 'radio', text, from });
   }
 
   objective(id: string): Objective {
@@ -212,16 +212,20 @@ export class Battle {
   command(order: Order): void {
     if (this.wingmen.length === 0 || this.phase !== 'fighting') return;
     if (order === 'attack' && !this.player.target) {
-      this.radio('Select a target first.');
+      this.events.push({ type: 'denied', text: 'Select a target first.' });
       return;
     }
+    // The same order again is only confirmed on the display.
+    const known = this.wingmen.every((w) => w.ai!.order === order && (order !== 'attack' || w.target === this.player.target));
+    this.events.push({ type: 'order', order });
+    if (known) return;
     for (const w of this.wingmen) {
       w.ai!.order = order;
       if (order === 'attack') w.target = this.player.target;
     }
     this.radio({
       attack: 'Copy, attacking your target.', follow: 'Forming up on you.', hold: 'Holding position.', free: 'Engaging at will.',
-    }[order]);
+    }[order], 'wing');
   }
 
   /** Target under the reticle, else the one closest to it; repeated use goes through the rest. */
@@ -242,6 +246,19 @@ export class Battle {
       .sort((a, b) => a.off - b.off);
     const current = list.findIndex((e) => e.u === player.target);
     this.setTarget(list[(current + 1) % Math.max(1, list.length)]?.u ?? null);
+  }
+
+  /** The enemy closest to the player, for a surprise from behind. */
+  selectNearest(): void {
+    const { mech } = this.player;
+    this.setTarget(this.hostiles().filter((u) => distance2d(u.mech, mech) < this.radarRange).sort((a, b) => distance2d(a.mech, mech) - distance2d(b.mech, mech))[0] ?? null);
+  }
+
+  /** Distance of the nearest guided missile that is flying at the player, or null. */
+  get incoming(): number | null {
+    let near = Infinity;
+    for (const p of this.projectiles) if (p.target === this.player) near = Math.min(near, towards(p, centre(this.player)).distance);
+    return near < Infinity ? near : null;
   }
 
   private setTarget(u: Unit | null): void {
@@ -276,6 +293,8 @@ export class Battle {
         continue;
       }
       this.cool(u, dt);
+      // An order to attack ends with the target.
+      if (u.ai?.order === 'attack' && u.ai.leader && !(u.target && alive(u.target))) u.ai.order = 'follow';
       if (u.player) this.stepPlayer(u, input, dt);
       else this.stepAi(u, dt);
       this.updateLock(u, dt);
@@ -304,7 +323,7 @@ export class Battle {
       for (const m of u.mounts) {
         if (m.group !== i + 1 || m.cooldown > 0 || !mountAlive(u, m)) continue;
         // Machine guns keep firing all the time.
-        const single = this.chain && m.spec.shot !== 'bullet';
+        const single = this.player.loadout!.chain?.includes(m.group) && m.spec.shot !== 'bullet';
         if (single && this.chainTimer[i]! > 0) continue;
         this.trigger(u, m);
         if (single) this.chainTimer[i] = CHAIN_GAP;
@@ -352,6 +371,10 @@ export class Battle {
     const before = Math.floor(m.cycle * 2);
     const limping = u.chassis.kind === 'mech' && (!sectionAlive(u, 'll') || !sectionAlive(u, 'rl'));
     const mobility = limping ? { ...u.mobility, maxSpeed: u.mobility.maxSpeed * 0.45 } : u.mobility;
+    if (u.chassis.kind === 'air') {
+      stepAircraft(m, controls, mobility, this.arena, dt);
+      return;
+    }
     const landing = stepMech(m, controls, mobility, this.arena, dt);
     if (landing > 0) this.events.push({ type: 'land', unit: u, speed: landing });
     if (u.chassis.kind === 'mech' && Math.floor(m.cycle * 2) !== before) this.events.push({ type: 'step', unit: u });
@@ -544,15 +567,18 @@ export class Battle {
   }
 
   private impact(weapon: WeaponId, spec: WeaponSpec, at: Vec3, owner: Unit, target: Unit | null, building: Building | null): void {
-    this.events.push({ type: 'impact', weapon, spec, at, owner, target, building });
-    if (this.phase !== 'fighting') return;
     const damage = spec.damage * owner.power;
+    const section = target ? hitSection(target, at, this.random) : null;
+    const armor = section ? target!.sections[section]!.armor : 0;
+    this.events.push({ type: 'impact', weapon, spec, at, owner, target, building, section, breach: armor > 0 && armor <= damage });
+    if (this.phase !== 'fighting') return;
+    if (owner.player && (target || building)) this.record.damage[weapon] = (this.record.damage[weapon] ?? 0) + damage;
     if (building) this.damageBuilding(building, damage);
     if (!target) return;
     if (owner.player) this.record.hits[weapon] = (this.record.hits[weapon] ?? 0) + 1;
     if (target.player) this.record.damageTaken += damage;
     if (target.ai) target.ai.alerted = true;
-    this.damageUnit(target, hitSection(target, at, this.random), damage, owner);
+    this.damageUnit(target, section!, damage, owner);
   }
 
   damageBuilding(b: Building, damage: number): void {
@@ -592,7 +618,7 @@ export class Battle {
     if (u.player) this.finish('lost');
     else if (u.team === 0) {
       this.record.wingmenLost++;
-      this.radio(t('{0} is down, the pilot ejected.', t(u.name)));
+      this.radio('I am hit, ejecting!', 'wing');
     } else if (by.player) this.record.kills++;
   }
 
@@ -629,10 +655,23 @@ export class Battle {
   }
 
   /** Accuracy per weapon, for the report. */
+  /** What the player's weapons achieved, the most useful first. */
+  weaponReport(): WeaponLine[] {
+    const { shots, hits, damage } = this.record;
+    return WEAPON_IDS.filter((id) => shots[id]).map((id) => ({ id, shots: shots[id]!, hits: hits[id] ?? 0, damage: damage[id] ?? 0 })).sort((a, b) => b.damage - a.damage);
+  }
+
   accuracy(): string {
     return WEAPON_IDS.filter((id) => this.record.shots[id])
-      .map((id) => `${id} ${this.record.hits[id] ?? 0}/${this.record.shots[id]}`).join(', ');
+      .map((id) => `${id} ${this.record.hits[id] ?? 0}/${this.record.shots[id]} (${Math.round(this.record.damage[id] ?? 0)})`).join(', ');
   }
+}
+
+export interface WeaponLine {
+  id: WeaponId;
+  shots: number;
+  hits: number;
+  damage: number;
 }
 
 export const groupLabel: Record<Group, string> = { 1: 'RT', 2: 'LT', 3: 'RB', 4: 'LB' };

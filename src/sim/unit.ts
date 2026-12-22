@@ -97,9 +97,9 @@ export function createMechUnit(
 }
 
 export const VEHICLE_WEAPONS: Record<VehicleId, WeaponId[]> = {
-  tank: ['cannonL', 'rockets6'], truck: ['guided10'], scout: ['gun'], turret: ['laserL', 'rockets6'], flak: ['cannonL', 'cannonL', 'guided10'],
+  tank: ['cannonL', 'rockets6'], truck: ['guided10'], scout: ['gun'], turret: ['laserL', 'rockets6'], flak: ['cannonL', 'cannonL', 'guided10'], heli: ['gun', 'rockets6'],
 };
-const VEHICLE_ARMOR: Record<VehicleId, [armor: number, core: number]> = { tank: [34, 12], truck: [20, 10], scout: [9, 6], turret: [60, 20], flak: [48, 18] };
+const VEHICLE_ARMOR: Record<VehicleId, [armor: number, core: number]> = { tank: [34, 12], truck: [20, 10], scout: [9, 6], turret: [60, 20], flak: [48, 18], heli: [12, 7] };
 
 export function createVehicle(id: number, team: Team, kind: VehicleId, arena: Arena, at: Vec2, heading: number): Unit {
   const chassis = VEHICLES[kind];

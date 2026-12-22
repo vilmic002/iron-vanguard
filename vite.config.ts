@@ -1,7 +1,19 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+
+/** Name the recordings in the page: the service worker stores what the page refers to, so the game has sound offline. */
+const recordings: Plugin = {
+  name: 'recordings',
+  transformIndexHtml: {
+    order: 'post',
+    handler: (_html, { bundle }) => Object.keys(bundle ?? {}).filter((f) => /\.(pack|mp3)$/.test(f)).map((f) => ({ tag: 'link', attrs: { rel: 'prefetch', href: `./${f}` }, injectTo: 'head' as const })),
+  },
+};
 
 // Relative base: the same build works on GitHub Pages and inside a native web view.
 export default defineConfig({
   base: './',
+  define: { __VERSION__: JSON.stringify(`3.0 (${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC)`) },
+  assetsInclude: ['**/*.pack'],
+  plugins: [recordings],
   build: { target: 'es2022', chunkSizeWarningLimit: 900 },
 });

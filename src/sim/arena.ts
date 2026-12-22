@@ -15,6 +15,12 @@ export const BUILDINGS = {
   generator: { name: 'Generator', w: 17, d: 12, h: 10, hp: 90 },
   reactor: { name: 'Reactor', w: 26, d: 26, h: 24, hp: 420 },
   crates: { name: 'Containers', w: 13, d: 6, h: 6, hp: 25 },
+  shed: { name: 'Shed', w: 8, d: 6, h: 4.5, hp: 14 },
+  bunker: { name: 'Bunker', w: 48, d: 17, h: 9, hp: 260 },
+  gantry: { name: 'Launch tower', w: 13, d: 13, h: 48, hp: 170 },
+  crane: { name: 'Crane', w: 7, d: 7, h: 52, hp: 70 },
+  stack: { name: 'Smokestack', w: 9, d: 9, h: 60, hp: 120 },
+  ruin: { name: 'Ruin', w: 40, d: 18, h: 30, hp: 300 },
 } as const;
 export type BuildingKind = keyof typeof BUILDINGS;
 
@@ -25,6 +31,9 @@ export interface BuildingSpec extends Vec2 {
   /** Owner: 0 = player's side, 1 = enemy, null = nobody. */
   team?: 0 | 1 | null;
   tag?: string;
+  /** Factors of the footprint and of the height, so that no two buildings look the same. */
+  wide?: number;
+  tall?: number;
 }
 
 export interface Building extends Vec3 {
@@ -40,6 +49,8 @@ export interface Building extends Vec3 {
   team: 0 | 1 | null;
   tag: string;
   dead: boolean;
+  wide: number;
+  tall: number;
 }
 
 export interface RayHit {
@@ -68,12 +79,14 @@ export class Arena {
     this.buildings = specs.map((s, id) => {
       const b = BUILDINGS[s.kind];
       const turned = s.turned ?? false;
-      const w = turned ? b.d : b.w;
-      const d = turned ? b.w : b.d;
+      const { wide = 1, tall = 1 } = s;
+      const w = (turned ? b.d : b.w) * wide;
+      const d = (turned ? b.w : b.d) * wide;
+      const hp = Math.round(b.hp * wide * tall);
       const corners = [-1, 1].flatMap((i) => [-1, 1].map((j) => terrain.height(s.x + (i * w) / 2, s.z + (j * d) / 2)));
       return {
-        id, kind: s.kind, name: b.name, turned, x: s.x, y: Math.min(...corners), z: s.z, w, d, h: b.h,
-        hp: b.hp, maxHp: b.hp, team: s.team ?? null, tag: s.tag ?? '', dead: false,
+        id, kind: s.kind, name: b.name, turned, x: s.x, y: Math.min(...corners), z: s.z, w, d, h: b.h * tall, wide, tall,
+        hp, maxHp: hp, team: s.team ?? null, tag: s.tag ?? '', dead: false,
       };
     });
   }

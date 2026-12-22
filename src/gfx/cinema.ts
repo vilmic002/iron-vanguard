@@ -21,6 +21,7 @@ export const INTRO = FLYOVER + DROP + BOOT;
 /** Moment when the mech touches the ground, from the start of the drop. */
 export const TOUCHDOWN = 3.7;
 const RELEASE = 2.5;
+const HANG = 5;
 
 function above(arena: Arena, x: number, z: number, h: number): Vec3 {
   let y = arena.terrain.height(x, z) + h;
@@ -44,18 +45,19 @@ export function flyover(arena: Arena, m: MissionDef, goal: Vec2 | null, t: numbe
   };
 }
 
-/** Second shot: the dropship lowers the mech and leaves. Returns heights above the ground. */
-export function drop(arena: Arena, m: MissionDef, height: number, t: number): Shot & { mech: number; ship: Vec3 & { tilt: number } } {
+/** Second shot: the dropship lowers the mech and leaves. The mech hangs under the belly until it is released. */
+export function drop(arena: Arena, m: MissionDef, height: number, t: number): Shot & { mech: Vec3; ship: Vec3 & { tilt: number } } {
   const { x, z } = m.start;
   const ground = arena.terrain.height(x, z);
   const [s, c] = [Math.sin(m.heading), Math.cos(m.heading)];
-  const hover = height + 10;
+  const hover = height + 11;
   const arrive = ease(clamp(t / 2.2, 0, 1));
   const leave = clamp((t - RELEASE - 0.5) / 4, 0, 1) ** 2;
   const shipY = ground + hover + (1 - arrive) * 55 + leave * 90;
   const ahead = (1 - arrive) * -90 + leave * 190;
   const fall = clamp((t - RELEASE) / (TOUCHDOWN - RELEASE), 0, 1);
-  const mech = Math.max(0, t < RELEASE ? shipY - ground - height - 3.5 : (hover - height - 3.5) * (1 - fall * fall));
+  // The clamps hold it 5 m below the middle of the ship.
+  const mech = Math.max(0, t < RELEASE ? shipY - ground - height - HANG : (hover - height - HANG) * (1 - fall * fall));
   // The camera stands on the ground in front of the mech and moves aside.
   const a = mix(0.75, 0.25, ease(clamp(t / DROP, 0, 1)));
   const r = height * 2.5;
@@ -65,7 +67,7 @@ export function drop(arena: Arena, m: MissionDef, height: number, t: number): Sh
   return {
     eye: { x: ex, y: Math.max(arena.terrain.height(ex, ez), ground - 2) + 2, z: ez },
     look: { x, y: ground + height * 0.62 + mech * mix(0, 0.75, ease(follow)), z }, fov: 48,
-    mech, ship: { x: x - s * ahead, y: shipY, z: z - c * ahead, tilt: leave * 0.25 - (1 - arrive) * 0.12 },
+    mech: { x: x - s * (1 - arrive) * -90, y: mech, z: z - c * (1 - arrive) * -90 }, ship: { x: x - s * ahead, y: shipY, z: z - c * ahead, tilt: leave * 0.25 - (1 - arrive) * 0.12 },
   };
 }
 

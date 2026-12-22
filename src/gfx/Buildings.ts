@@ -115,6 +115,87 @@ const SHAPES: Record<BuildingKind, () => Parts> = {
         .box(12, 2.9, 2.7, [-0.3, 4.2, -0.2], { color: 0x6a7a44, bevel: 0.1 }).build(),
     };
   },
+  shed() {
+    const { w, d, h } = BUILDINGS.shed;
+    return {
+      metal: new ShapeBuilder(6).box(w, h * 0.74 + 2, d, [0, h * 0.37 - 1, 0], { color: 0x7d8078, bevel: 0.1 }).box(w + 0.7, h * 0.3, d + 0.7, [0, h * 0.86, 0], { color: 0x5a4436, top: [0.98, 0.35], bevel: 0.08 })
+        .box(2.4, 2.8, 0.2, [-1, 1.4, d / 2 + 0.05], { color: DARK }).cylinder(0.25, 2, [w * 0.3, h, 1], { color: DARK, sides: 6 }).build(),
+    };
+  },
+  bunker() {
+    const { w, d, h } = BUILDINGS.bunker;
+    const b = new ShapeBuilder(9).box(w, h * 0.7 + 3, d, [0, h * 0.35 - 1.5, 0], { color: 0x8e8b82, top: [0.95, 0.76], bevel: 0.5 }).box(w * 0.4, h * 0.34, d * 0.6, [w * 0.2, h * 0.84, 0], { color: 0x76746c, top: [0.9, 0.8], bevel: 0.3 });
+    for (let i = -3; i <= 3; i++) b.box(1.5, h * 0.72, d + 1.2, [i * w * 0.15, h * 0.32, 0], { color: 0x6c6a63, top: [1, 0.8], bevel: 0.2 });
+    b.box(5, 2.4, 5, [-w * 0.28, h * 0.8, 0], { color: DARK }).cylinder(0.18, 9, [-w * 0.4, h, 2], { color: DARK, sides: 6 });
+    const glow = new ShapeBuilder();
+    for (let i = 0; i < 6; i++) for (const s of [-1, 1]) glow.box(3.4, 0.45, 0.3, [(i - 2.5) * w * 0.15, h * 0.46, s * d * 0.455], { color: 0xe0b060 });
+    return { metal: b.build(), glow: glow.build() };
+  },
+  gantry() {
+    const { h } = BUILDINGS.gantry;
+    const RUST = 0x4c3f3a;
+    const b = new ShapeBuilder(5).box(13, 5, 13, [0, 0, 0], { color: 0x77746c, top: [0.86, 0.86], bevel: 0.4 });
+    // Service tower: corner posts with platforms and braces
+    for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) b.box(0.9, h * 0.96, 0.9, [2.6 + x * 3, h * 0.48, z * 3], { color: RUST });
+    for (let i = 0; i < 9; i++) {
+      const y = 5 + i * 4.9;
+      b.box(7.2, 0.6, 7.2, [2.6, y, 0], { color: i % 2 ? 0x5a4a42 : 0x3a3432 });
+      if (i < 8) for (const s of [-1, 1]) b.box(0.4, 6.8, 0.4, [2.6, y + 2.45, s * 3.1], { color: RUST, rot: [0, 0, i % 2 ? 0.85 : -0.85] }).box(0.4, 6.8, 0.4, [2.6 + s * 3.1, y + 2.45, 0], { color: RUST, rot: [i % 2 ? 0.85 : -0.85, 0, 0] });
+      if (i % 3 === 1) b.box(5, 0.7, 1.2, [-2.2, y + 1, 0], { color: 0x8a7030 });
+    }
+    b.box(4, 26, 4, [3.2, 16, 0], { color: 0x34302e }).box(1.2, 1.2, 10, [2.6, h * 0.97, -2], { color: RUST }).cylinder(0.16, 8, [4, h + 2, 2], { color: DARK, sides: 6 });
+    // The rocket beside it
+    b.cylinder(1.9, 25, [-3.9, 16, 0], { color: 0xb4b2aa, sides: 16 }).cylinder(1.9, 7, [-3.9, 32, 0], { color: 0x9a3a28, sides: 16, cone: 0.08 }).cylinder(1.95, 1.2, [-3.9, 21, 0], { color: DARK, sides: 16 });
+    for (const [x, z] of [[-1, 0], [0, 1], [0, -1]] as const) b.box(x ? 1.8 : 0.25, 5, z ? 1.8 : 0.25, [-3.9 + x * 2.4, 6, z * 2.4], { color: 0x9a3a28, top: [0.4, 0.4] });
+    return { metal: b.build(), glow: new ShapeBuilder().box(0.8, 0.8, 0.8, [4, h + 6, 2], { color: 0xff2010 }).box(0.5, 0.5, 0.5, [-0.4, h * 0.5, 3.4], { color: 0xffc060 }).build() };
+  },
+  crane() {
+    const { h } = BUILDINGS.crane;
+    const colors = [0xb03a28, 0xd8d4c8];
+    const b = new ShapeBuilder(5).box(7, 3.4, 7, [0, 0.6, 0], { color: CONCRETE, bevel: 0.2 });
+    for (let i = 0; i < 10; i++) {
+      const [y, s] = [4.6 + i * (h * 0.084), h * 0.084];
+      for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) b.box(0.34, s, 0.34, [x * 1.2, y, z * 1.2], { color: colors[i % 2]! });
+      for (const z of [-1.2, 1.2]) b.box(0.2, s * 1.12, 0.2, [0, y, z], { color: colors[i % 2]!, rot: [0, 0, i % 2 ? 0.55 : -0.55] });
+      for (const x of [-1.2, 1.2]) b.box(0.2, s * 1.12, 0.2, [x, y, 0], { color: colors[i % 2]!, rot: [i % 2 ? 0.55 : -0.55, 0, 0] });
+    }
+    const top = h * 0.9;
+    b.box(3, 2.6, 3.4, [0, top, 0], { color: 0xd0b040 }).box(1.6, 1.8, 1.8, [1.9, top - 0.5, -1.4], { color: 0x5a6a70 }).box(0.6, h * 0.1, 0.6, [0, h * 0.95, 0], { color: colors[0]! });
+    for (let i = 0; i < 12; i++) {
+      const z = -3 - i * 3;
+      b.box(0.24, 0.24, 3.1, [-0.7, top + 0.2, z], { color: colors[(i >> 1) % 2]! }).box(0.24, 0.24, 3.1, [0.7, top + 0.2, z], { color: colors[(i >> 1) % 2]! }).box(0.24, 0.24, 3.1, [0, top + 1.6, z], { color: colors[(i >> 1) % 2]! })
+        .box(0.16, 0.16, 3.4, [0, top + 0.9, z], { color: colors[(i >> 1) % 2]!, rot: [i % 2 ? 0.44 : -0.44, 0, 0] });
+    }
+    b.box(1.6, 0.4, 12, [0, top + 0.2, 7], { color: colors[0]! }).box(3, 3, 2.6, [0, top - 1.2, 12], { color: 0x6a6860 }).box(0.12, 0.12, 36, [0, top + 3.2, -18], { color: DARK, rot: [0.1, 0, 0] })
+      .box(0.1, 18, 0.1, [0, top - 9, -26], { color: DARK }).box(1.4, 1.2, 1.4, [0, top - 18, -26], { color: 0xd0b040 });
+    return { metal: b.build(), glow: new ShapeBuilder().box(0.7, 0.7, 0.7, [0, h, 0], { color: 0xff2010 }).box(0.5, 0.5, 0.5, [0, top + 2, -38], { color: 0xff2010 }).build() };
+  },
+  stack() {
+    const { h } = BUILDINGS.stack;
+    const b = new ShapeBuilder(6).box(9, 6, 9, [0, 0.6, 0], { color: 0x7a736a, bevel: 0.3 });
+    for (let i = 0; i < 8; i++) {
+      const [r, s] = [3.6 - i * 0.2, h / 8];
+      b.cylinder(r, s + 0.05, [0, s * (i + 0.5), 0], { color: i === 7 || i === 5 ? 0xa23c2a : i === 6 ? 0xcac5b8 : 0x8c8378, sides: 18, cone: 1 - 0.2 / r });
+      if (i % 2) b.cylinder(r + 0.25, 0.4, [0, s * (i + 0.5), 0], { color: DARK, sides: 18 });
+    }
+    b.box(0.7, h * 0.95, 0.3, [0, h * 0.48, 3.5], { color: DARK, rot: [-0.026, 0, 0] });
+    return { metal: b.build(), glow: new ShapeBuilder().box(0.7, 0.7, 0.7, [2.2, h + 0.4, 0], { color: 0xff2010 }).build() };
+  },
+  ruin() {
+    const { w, d, h } = BUILDINGS.ruin;
+    const random = createRandom(5);
+    const [SOOT, ASH] = [0x37312d, 0x4b443e];
+    const b = new ShapeBuilder(7).box(9, h + 3, d, [-w / 2 + 4.5, h / 2 - 1.5, 0], { color: SOOT, top: [0.92, 0.96], bevel: 0.5 }).box(8, h * 0.86 + 3, d * 0.9, [w / 2 - 4, h * 0.43 - 1.5, 0], { color: ASH, top: [0.7, 0.96], bevel: 0.5 });
+    // Between the two stair wells only the frame is left.
+    for (const z of [-d / 2 + 1, d / 2 - 1]) {
+      for (let i = 0; i < 5; i++) b.box(1.3, h * (0.5 + random() * 0.45), 1.3, [-8 + i * 4.6, h * 0.35, z], { color: i % 2 ? SOOT : ASH, top: [0.7, 0.7] });
+      for (let f = 1; f <= 3; f++) for (let i = 0; i < 5; i++) if (random() < 0.66) b.box(4.8, 1.3 + random() * 1.4, 1, [-10 + i * 4.6, f * 7 - 0.5, z], { color: random() < 0.5 ? SOOT : ASH });
+    }
+    for (let f = 1; f <= 2; f++) b.box(12 + random() * 6, 0.7, d - 2, [-4 + random() * 3, f * 7, 0], { color: SOOT, rot: [0, 0, -0.06 * f] });
+    b.box(1, 19, 1, [3, 12, 3], { color: ASH, rot: [0.2, 0, 0.85] }).box(0.8, 16, 0.8, [6, 14, -4], { color: SOOT, rot: [-0.3, 0, -0.7] }).box(1, 5, 1, [-w / 2 + 3, h + 2, 4], { color: SOOT, rot: [0, 0, 0.2] }).box(0.5, 7, 0.5, [w / 2 - 6, h * 0.9 + 1, -5], { color: SOOT, rot: [0.2, 0, -0.3] });
+    for (let i = 0; i < 9; i++) b.box(2 + random() * 4, 1.4 + random() * 2, 2 + random() * 3, [-10 + random() * 20, 0.6, -d / 2 + random() * d], { color: random() < 0.5 ? SOOT : ASH, rot: [random(), random() * 3, random()] });
+    return { metal: b.build() };
+  },
 };
 
 const FALL_TIME = 2.2;
@@ -173,7 +254,7 @@ export class Buildings {
       new Vector3(b.x, b.y - (1 - scale) * b.h * 0.25, b.z),
       new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), b.turned ? Math.PI / 2 : 0)
         .premultiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0.6).normalize(), tilt)),
-      new Vector3(1, Math.max(0.0001, scale), 1),
+      new Vector3(b.wide, Math.max(0.0001, scale * b.tall), b.wide),
     );
     for (const mesh of meshes) {
       mesh.setMatrixAt(index, m);

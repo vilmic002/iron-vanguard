@@ -1,10 +1,10 @@
 import {
   ACESFilmicToneMapping, Color, DirectionalLight, Fog, HemisphereLight, Mesh, PCFShadowMap, PMREMGenerator, PerspectiveCamera, Scene,
-  Vector3, WebGLRenderer, type Material, type Object3D, type Texture, WebGLRenderTarget,
+  Vector2, Vector3, WebGLRenderer, type Material, type Object3D, type Texture, WebGLRenderTarget,
 } from 'three';
 import type { Arena } from '../sim/arena';
 import type { Battle, BattleEvent, Projectile } from '../sim/battle';
-import { cameraPose, type CameraMode } from '../sim/camera';
+import { CHASE, cameraPose, type CameraMode } from '../sim/camera';
 import type { ChassisId } from '../sim/chassis';
 import type { MechState } from '../sim/mech';
 import type { MissionDef } from '../sim/missions';
@@ -42,7 +42,10 @@ export interface UnitView {
 
 /** Vertical field of view in degrees. */
 const FOV = 54;
-const ZOOM = 3;
+/** Magnification of the window in the middle of the screen, and its place as fractions of the screen. */
+export const ZOOM = 4;
+export const LENS = { x: 0.31, y: 0.31, w: 0.38, h: 0.38 } as const;
+const size = new Vector2();
 let clouds: Texture | null = null;
 let sprites: Texture | null = null;
 
@@ -63,7 +66,11 @@ export class World {
   readonly camera = new PerspectiveCamera(FOV, 2, 0.4, 1700);
   zoom = false;
   vision: Vision = 0;
-  private zoomed = 1;
+  private readonly lens = new PerspectiveCamera(8, 2, 0.4, 1700);
+  /** How far the window is open, 0..1 */
+  private open = 0;
+  private readonly portrait = new PerspectiveCamera(40, 1, 0.5, 80);
+  private readonly parts: { mesh: Mesh; v: Vector3; spin: Vector3; age: number; rest: boolean }[] = [];
   private readonly look: BiomeLook;
   private readonly sky: Sky;
   private readonly sun: DirectionalLight;
@@ -115,11 +122,14 @@ export class World {
 
   resize(aspect: number): void {
     this.camera.aspect = aspect;
-    this.fit();
+    this.fit(FOV);
+    this.lens.aspect = (aspect * LENS.w) / LENS.h;
+    this.lens.fov = (360 / Math.PI) * Math.atan((Math.tan((FOV * Math.PI) / 360) * LENS.h) / ZOOM);
+    this.lens.updateProjectionMatrix();
   }
 
-  private fit(): void {
-    this.camera.fov = FOV / this.zoomed;
+  private fit(fov: number): void {
+    this.camera.fov = fov;
     this.camera.updateProjectionMatrix();
     this.cockpit.aspect = this.camera.aspect;
   }
@@ -128,6 +138,7 @@ export class World {
     this.effects.handle(events);
     for (const e of events) {
       if (e.type === 'fire') this.models.get(e.unit.id)?.recoil(e.spec, e.from);
+      else if (e.type === 'section') this.tear(e.unit, e.section);
       else if (e.type === 'impact' && e.target) this.models.get(e.target.id)?.flinch(e.spec.damage, e.at);
       if (e.type === 'impact' && e.target === player) {
         this.kick(Math.min(0.5, 0.08 + e.spec.damage * 0.015));
@@ -149,6 +160,43 @@ export class World {
         this.buildings.collapse(e.building);
         this.kick(40 / (40 + distance2d(e.building, player.mech)));
       }
+    }
+  }
+
+  /** An arm flies off. */
+  private tear(unit: Unit, section: string): void {
+    const mesh = this.models.get(unit.id)?.severed(section);
+    if (!mesh) return;
+    const yaw = unit.mech.heading + unit.mech.torsoYaw;
+    const side = (section === 'la' ? -1 : 1) * (6 + Math.random() * 5);
+    const random = (v: number) => (Math.random() * 2 - 1) * v;
+    this.scene.add(mesh);
+    this.parts.push({ mesh, v: new Vector3(Math.cos(yaw) * side + random(2), 8 + Math.random() * 5, -Math.sin(yaw) * side + random(2)), spin: new Vector3(random(5), random(3), random(6)), age: 0, rest: false });
+    if (this.parts.length > 8) this.drop(this.parts.shift()!.mesh);
+  }
+
+  private drop(mesh: Mesh): void {
+    this.scene.remove(mesh);
+    mesh.geometry.dispose();
+  }
+
+  private moveParts(dt: number): void {
+    for (const p of this.parts) {
+      p.age += dt;
+      if (dt > 0 && p.age < 9 && Math.random() < dt * (p.rest ? 5 : 26)) this.effects.burning(p.mesh.position);
+      if (p.rest) continue;
+      p.v.y -= this.arena.gravity * dt;
+      p.mesh.position.addScaledVector(p.v, dt);
+      p.mesh.rotation.x += p.spin.x * dt;
+      p.mesh.rotation.y += p.spin.y * dt;
+      p.mesh.rotation.z += p.spin.z * dt;
+      const floor = this.arena.terrain.height(p.mesh.position.x, p.mesh.position.z) + 0.7;
+      if (p.mesh.position.y > floor) continue;
+      p.mesh.position.y = floor;
+      if (p.v.y < -4) this.effects.dustCloud(p.mesh.position, 4, 1);
+      p.v.set(p.v.x * 0.45, -p.v.y * 0.3, p.v.z * 0.45);
+      p.spin.multiplyScalar(0.4);
+      p.rest = p.v.y < 1;
     }
   }
 
@@ -180,6 +228,7 @@ export class World {
     }
     this.effects.units(battle.units, dt);
     this.effects.buildings(this.arena.buildings, dt);
+    this.moveParts(dt);
     this.effects.update(projectiles, dt);
     this.buildings.update(dt);
 
@@ -189,17 +238,91 @@ export class World {
     this.moveSun(player.mech);
     this.sky.time = this.time;
     this.scenery.update(this.time, this.camera.position, this.renderer.domElement.height * 0.9);
-    this.show(!shot && mode === 'cockpit');
+    this.open = shot ? 0 : clamp(this.open + (this.zoom ? dt : -dt) * 9, 0, 1);
+    this.show(!shot && mode === 'cockpit', player, mode);
   }
 
-  private show(inside: boolean): void {
+  get zoomed(): boolean {
+    return this.open === 1;
+  }
+
+  /** Draw with another camera into a part of the picture; `r` in fractions of the screen. */
+  private inset(camera: PerspectiveCamera, r: { x: number; y: number; w: number; h: number }): void {
+    const { renderer } = this;
+    const target = renderer.getRenderTarget();
+    renderer.shadowMap.autoUpdate = false;
+    if (target) {
+      const [w, h] = [target.width, target.height];
+      const at = [Math.round(r.x * w), Math.round((1 - r.y - r.h) * h), Math.round(r.w * w), Math.round(r.h * h)] as const;
+      target.viewport.set(...at);
+      target.scissor.set(...at);
+      target.scissorTest = true;
+      renderer.setRenderTarget(target);
+      renderer.render(this.scene, camera);
+      target.viewport.set(0, 0, w, h);
+      target.scissor.set(0, 0, w, h);
+      target.scissorTest = false;
+      renderer.setRenderTarget(target);
+    } else {
+      const { x: w, y: h } = renderer.getSize(size);
+      const at = [r.x * w, (1 - r.y - r.h) * h, r.w * w, r.h * h] as const;
+      renderer.setViewport(...at);
+      renderer.setScissor(...at);
+      renderer.setScissorTest(true);
+      renderer.render(this.scene, camera);
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, w, h);
+    }
+    renderer.shadowMap.autoUpdate = true;
+  }
+
+  /** Live picture of the target for the display, seen from the player's side. */
+  picture(unit: Unit, player: Unit, r: { x: number; y: number; w: number; h: number }): void {
+    const model = this.models.get(unit.id);
+    if (!model) return;
+    const { x, y, z } = model.root.position;
+    const middle = { x, y: y + unit.chassis.height * 0.5, z };
+    const { dir } = towards(middle, { x: player.mech.x, y: middle.y, z: player.mech.z });
+    const distance = Math.max(unit.chassis.height, unit.chassis.radius * 2.6) * 1.75;
+    const c = this.portrait;
+    c.aspect = (r.w * this.camera.aspect) / r.h;
+    c.position.set(x + dir.x * distance, middle.y + distance * 0.2, z + dir.z * distance);
+    c.lookAt(middle.x, middle.y, middle.z);
+    c.near = distance * 0.3;
+    c.far = distance * 2.2;
+    c.updateProjectionMatrix();
+    const mine = this.models.get(player.id);
+    const seen = mine?.root.visible ?? false;
+    if (mine) mine.root.visible = false;
+    this.renderer.toneMappingExposure = this.look.exposure * (this.look.night ? 2.6 : 1.15);
+    this.inset(c, r);
+    if (mine) mine.root.visible = seen;
+  }
+
+  private show(inside: boolean, player: UnitView, mode: CameraMode): void {
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = this.look.exposure * [1, this.look.night ? 4 : 0.75, this.look.night ? 0.8 : 0.3][this.vision]!;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
     this.filter.vision = this.vision;
     glowWarm(this.vision === 2 ? (this.look.night ? 1.6 : 4) : 0);
-    this.filter.through(this.renderer, () => this.renderer.render(this.scene, this.camera), inside ? () => {
+    this.filter.through(this.renderer, () => {
+      this.renderer.render(this.scene, this.camera);
+      if (this.open <= 0.05) return;
+      this.lens.position.copy(this.camera.position);
+      this.lens.quaternion.copy(this.camera.quaternion);
+      // The player's own mech is not in the magnified picture.
+      this.lens.near = mode === 'chase' ? player.unit.chassis.height * CHASE + 6 : 4;
+      this.lens.updateProjectionMatrix();
+      this.lens.updateMatrixWorld();
+      const h = LENS.h * this.open;
+      const { aspect } = this.lens;
+      this.lens.setViewOffset(1, 1, 0, (1 - this.open) / 2, 1, this.open);
+      this.lens.aspect = aspect;
+      this.lens.updateProjectionMatrix();
+      this.inset(this.lens, { ...LENS, y: 0.5 - h / 2, h });
+      this.lens.clearViewOffset();
+    }, inside ? () => {
       this.renderer.toneMappingExposure = this.look.exposure;
       this.cockpit.render(this.renderer);
     } : undefined);
@@ -248,21 +371,14 @@ export class World {
       }, dt);
     }
     this.flash = Math.max(0, this.flash - dt * 7);
-
-    const goal = this.zoom ? ZOOM : 1;
-    if (this.zoomed !== goal) {
-      this.zoomed += (goal - this.zoomed) * Math.min(1, dt * 12);
-      if (Math.abs(this.zoomed - goal) < 0.01) this.zoomed = goal;
-      this.fit();
-    }
+    if (this.camera.fov !== FOV) this.fit(FOV);
   }
 
   private film({ eye, look, fov }: Shot): void {
     this.camera.position.set(eye.x, eye.y, eye.z);
     this.camera.up.set(0, 1, 0);
     this.camera.lookAt(look.x, look.y, look.z);
-    this.zoomed = FOV / fov;
-    this.fit();
+    this.fit(fov);
   }
 
   /** Show the dropship at a place, or remove it. */
@@ -286,14 +402,16 @@ export class World {
     this.kick(0.7);
   }
 
-  /** Position on the screen from 0 to 1, or null behind the camera. */
-  project(p: Vec3): { x: number; y: number; distance: number } | null {
+  /** Position on the screen from 0 to 1, or null behind the camera. `lens` looks through the zoom window. */
+  project(p: Vec3, lens = false): { x: number; y: number; distance: number } | null {
+    const camera = lens ? this.lens : this.camera;
     this.point.set(p.x, p.y, p.z);
-    const distance = this.point.distanceTo(this.camera.position);
-    this.point.applyMatrix4(this.camera.matrixWorldInverse);
+    const distance = this.point.distanceTo(camera.position);
+    this.point.applyMatrix4(camera.matrixWorldInverse);
     if (this.point.z > -0.5) return null;
-    this.point.applyMatrix4(this.camera.projectionMatrix);
-    return { x: this.point.x / 2 + 0.5, y: 0.5 - this.point.y / 2, distance };
+    this.point.applyMatrix4(camera.projectionMatrix);
+    const [x, y] = [this.point.x / 2 + 0.5, 0.5 - this.point.y / 2];
+    return lens ? { x: LENS.x + x * LENS.w, y: LENS.y + y * LENS.h, distance } : { x, y, distance };
   }
 
   /** Compile shaders ahead of the first frame. */
@@ -303,6 +421,7 @@ export class World {
 
   dispose(): void {
     this.cockpit.dispose();
+    for (const p of this.parts) this.drop(p.mesh);
     for (const m of this.models.values()) this.scene.remove(m.root);
     dispose(this.scene);
     this.environment.dispose();

@@ -3,36 +3,68 @@ import type { MechState } from '../sim/mech';
 import { alive, sectionAlive } from '../sim/unit';
 import type { WeaponId } from '../sim/weapons';
 import { getLanguage, t } from '../i18n';
-import LINES from './lines.json';
+import COMPUTER1 from './computer1.json';
+import computer1 from './computer1.pack?url';
+import COMPUTER2 from './computer2.json';
+import computer2 from './computer2.pack?url';
+import COMPUTER3 from './computer3.json';
+import computer3 from './computer3.pack?url';
+import COMPUTER4 from './computer4.json';
+import computer4 from './computer4.pack?url';
+import FX from './fx.json';
+import fx from './fx.pack?url';
 import { Music, type Mood } from './Music';
+import { Pack } from './Pack';
+import RADIO from './radio.json';
+import radio from './radio.pack?url';
 
 interface Place {
   gain: number;
   pan: number;
 }
-const LOUD: ReadonlySet<WeaponId> = new Set(['plasma', 'cannonL', 'cannonH', 'gauss'] as const);
+type Effect = keyof typeof FX;
+/** Who speaks. Each has a channel of its own; the radio gets quieter while the computer talks. */
+type Speaker = 'computer' | 'command' | 'wing';
+interface Channel {
+  /** Rises whenever a new line takes over, so that lines still being decoded know they are late. */
+  turn: number;
+  source: AudioBufferSourceNode | null;
+  speaker: Speaker;
+  until: number;
+  waiting: { text: string; speaker: Speaker; at: number }[];
+}
+const channel = (): Channel => ({ turn: 0, source: null, speaker: 'computer', until: 0, waiting: [] });
+/** Recording and loudness of each weapon. */
+const SHOTS: Record<WeaponId, readonly [Effect, number]> = {
+  laserS: ['laserS', 0.42], laserM: ['laserM', 0.55], laserL: ['laserL', 0.78], pulse: ['pulse', 0.42], plasma: ['plasma', 0.95],
+  gun: ['gun', 0.42], gunH: ['gunH', 0.62], cannonL: ['cannonL', 0.85], cannonH: ['cannonH', 1.05], gauss: ['gauss', 0.95],
+  rockets6: ['rockets', 0.5], guided10: ['missiles', 0.36], guided20: ['missiles', 0.4],
+};
 const HERE: Place = { gain: 1, pan: 0 };
 
-/** Effects and music are synthesised here; the voice lines are recordings made by scripts/voice.py. */
+/** Effects, voices and music are recordings made by the scripts in `scripts/`; engines and menu clicks are synthesised here. */
 export class Sound {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
-  /** Distortion for cannons and explosions */
-  private crunch!: WaveShaperNode;
   private noise!: AudioBuffer;
-  /** Decoded voice lines and the time when the voice is free again */
-  private readonly lines = new Map<string, Promise<AudioBuffer>>();
-  private readonly speaking = new Set<AudioBufferSourceNode>();
-  private free = 0;
+  private readonly fx = new Pack(fx, FX);
+  private readonly radioLines = new Pack(radio, RADIO);
+  private readonly computers = [new Pack(computer1, COMPUTER1), new Pack(computer2, COMPUTER2), new Pack(computer3, COMPUTER3), new Pack(computer4, COMPUTER4)];
+  private readonly radio = channel();
+  private readonly computer = channel();
+  private radioGain!: GainNode;
+  private cabin!: GainNode;
   private engine!: { osc: OscillatorNode; servo: OscillatorNode; gain: GainNode; servoGain: GainNode };
   private jets!: { gain: GainNode; filter: BiquadFilterNode };
   private music: Music | null = null;
   private mood: Mood = 'off';
-  private readonly timers = { heat: 0, lock: 0, gun: 0 };
+  private readonly timers = { heat: 0, lock: 0, gun: 0, alert: 0, mark: 0 };
   private warned = new Set<string>();
   /** Settings */
   musicOn = true;
   voiceOn = true;
+  /** Which of the four computer voices speaks */
+  computerVoice = 0;
 
   get running(): boolean {
     return this.ctx?.state === 'running';
@@ -56,10 +88,11 @@ export class Sound {
     const limiter = ctx.createDynamicsCompressor();
     this.master.connect(limiter).connect(ctx.destination);
 
-    this.crunch = ctx.createWaveShaper();
-    this.crunch.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 3.5) * 0.8);
-    this.crunch.connect(this.master);
-
+    this.radioGain = ctx.createGain();
+    this.radioGain.connect(this.master);
+    this.cabin = ctx.createGain();
+    this.cabin.gain.value = 0;
+    this.cabin.connect(this.master);
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const data = this.noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -91,8 +124,28 @@ export class Sound {
     wind.connect(filter).connect(gain).connect(this.master);
     wind.start();
     this.jets = { gain, filter };
-    this.music = new Music(ctx, this.master, this.noise);
+    for (const name of Object.keys(FX)) void this.fx.get(name, ctx);
+    void this.fx.get('cabin', ctx).then((buffer) => buffer && this.humming(ctx, buffer));
+    this.music = new Music(ctx, this.master);
     this.music.play(this.mood);
+  }
+
+  /** Hum of the cabin, joined end to start so that the seam cannot be heard. */
+  private humming(ctx: AudioContext, recorded: AudioBuffer): void {
+    const data = recorded.getChannelData(0);
+    const [skip, blend] = [Math.floor(recorded.sampleRate * 0.1), Math.floor(recorded.sampleRate * 0.5)];
+    const length = data.length - skip * 2 - blend;
+    const loop = ctx.createBuffer(1, length, recorded.sampleRate);
+    const to = loop.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      const k = Math.min(1, i / blend);
+      to[i] = data[skip + i]! * Math.sqrt(k) + (k < 1 ? data[skip + length + i]! * Math.sqrt(1 - k) : 0);
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = loop;
+    source.loop = true;
+    source.connect(this.cabin);
+    source.start();
   }
 
   setMusic(mood: Mood): void {
@@ -110,13 +163,18 @@ export class Sound {
       const near = battle.hostiles().filter((u) => Math.hypot(u.mech.x - p.mech.x, u.mech.z - p.mech.z) < 450).length;
       danger = Math.min(1, near * 0.45 + (battle.record.damageTaken > 0 && near ? 0.25 : 0));
     }
-    this.music!.volume = this.musicOn ? 0.5 : 0;
+    const talking = t < Math.max(this.radio.until, this.computer.until);
+    this.music!.volume = this.musicOn ? 0.55 * (talking ? 0.55 : 1) : 0;
     this.music!.update(danger, dt);
+    this.radioGain.gain.setTargetAtTime(t < this.computer.until ? 0.4 : 1, t, 0.06);
+    this.next(this.radio);
+    this.next(this.computer);
 
     const on = active && p !== undefined && !p.shutdown && alive(p);
     const load = p ? Math.abs(p.mech.speed) / 25 : 0;
     this.engine.osc.frequency.setTargetAtTime(36 + load * 26, t, 0.2);
-    this.engine.gain.gain.setTargetAtTime(on ? 0.09 + load * 0.08 : 0, t, on ? 0.2 : 0.4);
+    this.engine.gain.gain.setTargetAtTime(on ? 0.05 + load * 0.08 : 0, t, on ? 0.2 : 0.4);
+    this.cabin.gain.setTargetAtTime(on ? (battle!.cameraMode === 'cockpit' ? 0.2 : 0.07) : 0, t, 0.3);
     const twist = on ? Math.min(1, this.twist(p.mech, dt)) : 0;
     this.engine.servo.frequency.setTargetAtTime(170 + twist * 190, t, 0.05);
     this.engine.servoGain.gain.setTargetAtTime(twist * 0.035, t, 0.05);
@@ -128,7 +186,16 @@ export class Sound {
     timers.heat -= dt;
     timers.lock -= dt;
     timers.gun -= dt;
+    timers.alert -= dt;
+    timers.mark -= dt;
     if (!on) return;
+    const { incoming } = battle!;
+    if (incoming !== null && timers.alert <= 0) {
+      // Three beeps, ever closer together
+      timers.alert = Math.min(1.5, 0.5 + incoming / 350);
+      this.effect('alert', 0.17);
+    }
+    this.warn('missiles', incoming !== null, incoming === null, 'Incoming missiles');
     if (p.heat > p.heatCap * 0.8 && timers.heat <= 0) {
       timers.heat = 0.42;
       this.tone('square', 880, 880, 0.12, 0.05);
@@ -154,18 +221,18 @@ export class Sound {
   private warn(id: string, active: boolean, reset: boolean, text: string): void {
     if (active && !this.warned.has(id)) {
       this.warned.add(id);
-      this.say(text);
+      this.say(text, 'computer', true);
     } else if (reset) this.warned.delete(id);
   }
 
   /** Say a line: recorded in English, by the voice of the device in Slovak if it has one. */
-  say(text: string, queue = false, radio = false): void {
+  say(text: string, speaker: Speaker = 'computer', important = speaker !== 'computer'): void {
     if (!this.voiceOn || !this.running) return;
     if (getLanguage() === 'sk' && 'speechSynthesis' in window) {
       const voices = speechSynthesis.getVoices();
       const voice = voices.find((v) => v.lang.startsWith('sk')) ?? voices.find((v) => v.lang.startsWith('cs'));
       if (voice) {
-        if (speechSynthesis.speaking && !queue) return;
+        if (speechSynthesis.speaking && speaker !== 'command') return;
         const u = new SpeechSynthesisUtterance(t(text));
         u.voice = voice;
         u.lang = voice.lang;
@@ -174,40 +241,68 @@ export class Sound {
         return;
       }
     }
-    void this.play(text, queue, radio);
+    const c = speaker === 'computer' ? this.computer : this.radio;
+    const busy = this.ctx!.currentTime < c.until;
+    // The wingman interrupts only himself, so orders given quickly never pile up. The commander lets nobody but himself finish.
+    if (speaker === 'wing') c.waiting = c.waiting.filter((w) => w.speaker !== 'wing');
+    if (busy && (c.speaker === 'command' || speaker === 'computer')) {
+      if (important && c.waiting.length < 3) c.waiting.push({ text, speaker, at: this.ctx!.currentTime });
+      return;
+    }
+    void this.play(c, text, speaker);
   }
 
-  private async play(text: string, queue: boolean, radio: boolean): Promise<void> {
+  /** Let the next one speak; what has waited too long is no longer true. */
+  private next(c: Channel): void {
+    const now = this.ctx!.currentTime;
+    if (now < c.until) return;
+    const w = c.waiting.shift();
+    if (w && (w.speaker === 'command' || now - w.at < 5)) void this.play(c, w.text, w.speaker);
+  }
+
+  private async play(c: Channel, text: string, speaker: Speaker): Promise<void> {
     const ctx = this.ctx!;
-    const data = (LINES as Record<string, string>)[text];
-    // Short remarks give way to a line that is being said.
-    if (!data || (!queue && this.free > ctx.currentTime + 0.1)) return;
-    let ready = this.lines.get(text);
-    if (!ready) {
-      ready = ctx.decodeAudioData(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)).buffer);
-      this.lines.set(text, ready);
+    c.source?.stop();
+    c.source = null;
+    c.speaker = speaker;
+    // Reserved until the recording is ready
+    c.until = ctx.currentTime + 1;
+    const turn = ++c.turn;
+    const pack = speaker === 'computer' ? this.computers[this.computerVoice]! : this.radioLines;
+    const buffer = await pack.get(text, ctx);
+    if (turn !== c.turn) return;
+    if (!buffer) {
+      c.until = 0;
+      return;
     }
-    const at0 = this.free;
-    this.free = Math.max(ctx.currentTime, at0) + 1;
-    const buffer = await ready.catch(() => null);
-    if (!buffer) return;
-    const at = Math.max(ctx.currentTime, at0);
-    this.free = at + buffer.duration + 0.15;
+    const at = ctx.currentTime + (speaker === 'computer' ? 0 : 0.3);
+    if (speaker !== 'computer') this.effect('chirp', 0.13);
+    c.until = at + buffer.duration + 0.12;
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     const gain = ctx.createGain();
-    gain.gain.value = radio ? 0.9 : 1.15;
-    source.connect(gain).connect(this.master);
+    gain.gain.value = speaker === 'computer' ? 1.15 : 1;
+    source.connect(gain).connect(speaker === 'computer' ? this.master : this.radioGain);
     source.start(at);
-    this.speaking.add(source);
-    source.onended = () => this.speaking.delete(source);
+    c.source = source;
   }
 
   silence(): void {
     this.warned.clear();
-    for (const s of this.speaking) s.stop();
-    this.free = 0;
+    for (const c of [this.radio, this.computer]) {
+      c.turn++;
+      c.source?.stop();
+      c.source = null;
+      c.waiting = [];
+      c.until = 0;
+    }
     if ('speechSynthesis' in window) speechSynthesis.cancel();
+  }
+
+  /** Let the chosen computer voice introduce itself. */
+  sample(): void {
+    if (!this.running) return;
+    void this.play(this.computer, 'Reactor online. Sensors online. Weapons online. All systems nominal.', 'computer');
   }
 
   click(kind: 'move' | 'ok' | 'no'): void {
@@ -222,9 +317,7 @@ export class Sound {
   }
 
   impact(): void {
-    if (!this.running) return;
-    this.tone('sine', 80, 20, 0.9, 1);
-    this.hiss(700, 0.8, 0.8, HERE);
+    if (this.running) this.effect('land', 1.1);
   }
 
   handle(events: readonly BattleEvent[], listener: MechState): void {
@@ -234,60 +327,56 @@ export class Sound {
       switch (e.type) {
         case 'step': {
           const p = this.place(e.unit.mech, listener);
-          if (p.gain < 0.06) break;
           const k = e.unit.chassis.tons / 60;
-          this.tone('sine', 95 - k * 18, 28, 0.24 + k * 0.08, 0.6 * p.gain * Math.min(1.3, 0.6 + k * 0.4), p.pan);
-          this.hiss(520, 0.12, 0.2 * p.gain, p);
-          this.tone('triangle', 330, 190, 0.17, 0.03 * p.gain, p.pan, 0.13);
+          if (p.gain > 0.06) this.effect('step', 0.5 * p.gain * Math.min(1.3, 0.6 + k * 0.4), p, 1.2 - k * 0.25);
           break;
         }
         case 'land': {
           const p = this.place(e.unit.mech, listener);
-          const k = Math.min(1, e.speed / 14);
-          this.tone('sine', 75, 22, 0.6, k * p.gain, p.pan);
-          this.hiss(800, 0.4, 0.6 * k * p.gain, p);
+          this.effect('land', 0.95 * Math.min(1, e.speed / 14) * p.gain, p);
           break;
         }
-        case 'fire':
-          this.shot(e.weapon, this.place(e.from, listener));
+        case 'fire': {
+          const p = this.place(e.from, listener);
+          const [name, gain] = SHOTS[e.weapon];
+          if (p.gain > 0.03) this.effect(name, gain * p.gain, p);
           break;
+        }
         case 'impact': {
-          if (hits++ > 5) break;
-          const p = this.place(e.at, listener);
-          const big = Math.min(1, 0.3 + e.spec.damage / 16);
-          if (e.spec.shot === 'bullet') {
-            if (e.target) this.tone('square', 900 + Math.random() * 900, 300, 0.05, 0.07 * p.gain, p.pan);
-            break;
+          if (e.owner.player && e.target && this.timers.mark <= 0) {
+            this.timers.mark = 0.07;
+            this.effect(e.breach ? 'breach' : 'mark', e.breach ? 0.4 : 0.2);
           }
-          this.hiss(e.spec.type === 'energy' ? 2200 : 900, 0.22 + big * 0.2, 0.45 * big * p.gain, p);
-          if (e.target) this.tone('triangle', 420, 90, 0.2, 0.4 * big * p.gain, p.pan);
-          if (e.target?.player) this.tone('sine', 110, 40, 0.3, 0.5 * big);
+          if (hits++ > 4) break;
+          const p = this.place(e.at, listener);
+          if (p.gain < 0.03) break;
+          const big = Math.min(1, 0.35 + e.spec.damage / 16);
+          if (e.target?.player) this.effect('struck', 0.35 + big * 0.5);
+          if (e.spec.type === 'energy') this.effect('hitBeam', 0.65 * big * p.gain, p);
+          else if (e.spec.shot !== 'bullet') this.effect('hitBlast', 0.9 * big * p.gain, p);
+          else if (e.target) this.effect('hitMetal', 0.35 * p.gain, p);
           break;
         }
         case 'intercept':
-          this.hiss(4000, 0.08, 0.2, this.place(e.at, listener));
+          this.effect('hitBlast', 0.25 * this.place(e.at, listener).gain, this.place(e.at, listener), 1.5);
           break;
         case 'section': {
           const p = this.place(e.unit.mech, listener);
-          this.hiss(1800, 0.5, 0.6 * p.gain, p);
-          this.tone('sawtooth', 500, 60, 0.4, 0.25 * p.gain, p.pan);
+          this.effect('tear', e.unit.player ? 0.9 : Math.max(0.2, 0.9 * p.gain), p);
           break;
         }
         case 'destroyed': {
           const p = this.place(e.unit.mech, listener);
-          const gain = Math.max(0.5, p.gain);
-          this.hiss(650, 1.9, gain, p, 'lowpass', 0, true);
-          this.hiss(2400, 0.4, gain * 0.5, p);
-          this.tone('sine', 95, 20, 1.4, gain, p.pan);
+          const gain = Math.max(0.4, p.gain);
+          this.effect('boom', gain * 1.15, p, e.unit.chassis.kind === 'mech' ? 0.9 : 1.15);
           // The hull hits the ground.
-          this.tone('sine', 70, 24, 0.7, gain * 0.8, p.pan, 1.6);
+          if (e.unit.chassis.kind === 'mech') this.effect('land', gain * 0.8, p, 0.85, 1.6);
           if (e.unit.team === 1) this.say('Target destroyed');
           break;
         }
         case 'collapse': {
           const p = this.place(e.building, listener);
-          this.hiss(420, 2.8, Math.max(0.4, p.gain), p, 'lowpass', 0, true);
-          this.tone('sine', 60, 18, 2, Math.max(0.35, p.gain), p.pan);
+          this.effect('collapse', Math.max(0.3, p.gain), p);
           break;
         }
         case 'flush':
@@ -299,7 +388,7 @@ export class Sound {
         case 'shutdown':
           if (!e.unit.player) break;
           this.tone('sawtooth', 320, 28, 1.1, 0.25);
-          this.say('Emergency shutdown');
+          this.say('Emergency shutdown', 'computer', true);
           break;
         case 'restart':
           if (!e.unit.player) break;
@@ -307,9 +396,13 @@ export class Sound {
           this.say('Reactor online');
           break;
         case 'radio':
-          this.hiss(3200, 0.09, 0.09, HERE, 'highpass');
-          this.tones([1500, 1900], 'sine', 0.05, 0.06);
-          this.say(e.text, true, true);
+          this.say(e.text, e.from);
+          break;
+        case 'order':
+          this.tones([950, 1250], 'square', 0.03, 0.045);
+          break;
+        case 'denied':
+          this.click('no');
           break;
         case 'objective':
           this.tones([660, 880, 1320], 'triangle', 0.1, 0.08);
@@ -318,70 +411,26 @@ export class Sound {
     }
   }
 
-  /** Every weapon has a voice of its own. */
-  private shot(id: WeaponId, p: Place): void {
-    if (p.gain < 0.03) return;
-    // Without this the light weapons drown in cannon fire.
-    const g = p.gain * (LOUD.has(id) ? 1 : 1.9);
-    const { pan } = p;
-    switch (id) {
-      case 'laserS': // short chirp
-        this.tone('sawtooth', 2600, 1500, 0.16, 0.09 * g, pan);
-        this.tone('sine', 3900, 2400, 0.13, 0.07 * g, pan);
-        break;
-      case 'laserM': // sizzling beam
-        this.tone('sawtooth', 1500, 820, 0.36, 0.11 * g, pan);
-        this.tone('sawtooth', 1512, 838, 0.36, 0.08 * g, pan);
-        this.hiss(6500, 0.3, 0.09 * g, p, 'highpass');
-        break;
-      case 'laserL': // deep hum with a crack at the start
-        this.hiss(7000, 0.05, 0.4 * g, p, 'highpass');
-        this.tone('sawtooth', 760, 310, 0.62, 0.17 * g, pan);
-        this.tone('square', 95, 62, 0.62, 0.12 * g, pan);
-        this.tone('sine', 1540, 640, 0.55, 0.1 * g, pan);
-        break;
-      case 'pulse': // one burst for each shot of the salvo
-        this.tone('square', 1850, 620, 0.075, 0.12 * g, pan);
-        this.tone('sine', 3100, 1400, 0.06, 0.09 * g, pan);
-        break;
-      case 'plasma': // charge, then thunder
-        this.tone('sawtooth', 140, 1700, 0.13, 0.17 * g, pan);
-        this.tone('sawtooth', 1500, 55, 0.8, 0.24 * g, pan, 0.1);
-        this.hiss(4200, 0.75, 0.6 * g, p, 'lowpass', 0.1, true);
-        this.tone('sine', 85, 26, 0.7, 0.5 * g, pan, 0.1);
-        break;
-      case 'gun': // rattle
-        this.hiss(3400, 0.045, 0.34 * g, p);
-        this.tone('square', 210 + Math.random() * 30, 80, 0.04, 0.15 * g, pan);
-        break;
-      case 'cannonL': // dry bark
-        this.hiss(2300, 0.14, 0.62 * g, p, 'lowpass', 0, true);
-        this.tone('sine', 190, 48, 0.2, 0.6 * g, pan);
-        break;
-      case 'cannonH': // heavy boom with an echo
-        this.hiss(1300, 0.5, 0.95 * g, p, 'lowpass', 0, true);
-        this.tone('sine', 115, 24, 0.75, g, pan);
-        this.hiss(500, 0.9, 0.3 * g, p, 'lowpass', 0.16);
-        this.tone('square', 640, 300, 0.05, 0.07 * g, pan, 0.42);
-        break;
-      case 'gauss': // whip crack, no powder
-        this.tone('sine', 300, 5200, 0.07, 0.14 * g, pan);
-        this.tone('sine', 5200, 140, 0.13, 0.32 * g, pan, 0.07);
-        this.hiss(9000, 0.16, 0.6 * g, p, 'highpass', 0.07);
-        this.tone('sine', 105, 24, 0.55, 0.8 * g, pan, 0.07);
-        break;
-      case 'rockets6': // fast roar
-        this.hiss(3000, 0.34, 0.3 * g, p);
-        this.tone('sawtooth', 420, 120, 0.16, 0.08 * g, pan);
-        break;
-      case 'guided10': // soft launch, then the motor
-        this.tone('sine', 240, 85, 0.13, 0.2 * g, pan);
-        this.hiss(1900, 0.62, 0.2 * g, p, 'lowpass', 0.05);
-        break;
-      case 'guided20':
-        this.tone('sine', 180, 62, 0.15, 0.24 * g, pan);
-        this.hiss(1350, 0.75, 0.19 * g, p, 'lowpass', 0.05);
-    }
+  /** Play a recording. What comes from afar is duller; the pitch varies a little so that repeated shots differ. */
+  private effect(name: Effect, gain: number, { gain: near, pan }: Place = HERE, rate = 1, delay = 0): void {
+    const buffer = this.fx.ready(name);
+    if (!buffer || gain < 0.01) return;
+    const ctx = this.ctx!;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = rate * (near === 1 && pan === 0 ? 1 : 0.94 + Math.random() * 0.12);
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    const p = ctx.createStereoPanner();
+    p.pan.value = pan;
+    if (near < 0.7) {
+      const far = ctx.createBiquadFilter();
+      far.type = 'lowpass';
+      far.frequency.value = 600 + 13000 * near;
+      source.connect(far).connect(g);
+    } else source.connect(g);
+    g.connect(p).connect(this.master);
+    source.start(ctx.currentTime + delay);
   }
 
   private place(at: { x: number; z: number }, m: MechState): Place {
@@ -393,7 +442,7 @@ export class Sound {
     return { gain: 1 / (1 + distance / 45), pan: distance < 6 ? 0 : (right / distance) * 0.8 };
   }
 
-  private output(gain: number, duration: number, pan: number, at: number, dirty = false): GainNode {
+  private output(gain: number, duration: number, pan: number, at: number): GainNode {
     const ctx = this.ctx!;
     const g = ctx.createGain();
     // Fall by 30 dB, then fade out quickly; a deeper fall would sound like a mere click.
@@ -403,7 +452,7 @@ export class Sound {
     g.gain.linearRampToValueAtTime(0, at + duration);
     const p = ctx.createStereoPanner();
     p.pan.value = pan;
-    g.connect(p).connect(dirty ? this.crunch : this.master);
+    g.connect(p).connect(this.master);
     return g;
   }
 
@@ -418,7 +467,7 @@ export class Sound {
     osc.stop(at + duration);
   }
 
-  private hiss(cutoff: number, duration: number, gain: number, { pan }: Place, type: BiquadFilterType = 'lowpass', delay = 0, dirty = false): void {
+  private hiss(cutoff: number, duration: number, gain: number, { pan }: Place, type: BiquadFilterType = 'lowpass', delay = 0): void {
     const at = this.ctx!.currentTime + delay;
     const source = this.ctx!.createBufferSource();
     source.buffer = this.noise;
@@ -427,7 +476,7 @@ export class Sound {
     filter.type = type;
     filter.frequency.setValueAtTime(cutoff, at);
     if (type === 'lowpass') filter.frequency.exponentialRampToValueAtTime(cutoff / 6, at + duration);
-    source.connect(filter).connect(this.output(gain, duration, pan, at, dirty));
+    source.connect(filter).connect(this.output(gain, duration, pan, at));
     source.start(at, Math.random());
     source.stop(at + duration);
   }

@@ -18,14 +18,14 @@ export interface Hardpoint {
 }
 
 export type ChassisId = 'rys' | 'sakal' | 'kondor' | 'kolos';
-export type VehicleId = 'tank' | 'truck' | 'scout' | 'turret' | 'flak';
+export type VehicleId = 'tank' | 'truck' | 'scout' | 'turret' | 'flak' | 'heli';
 
 export interface Chassis {
   id: ChassisId | VehicleId;
   name: string;
   role: string;
-  /** `tank` stands for everything on tracks or wheels, `turret` for everything fixed. */
-  kind: 'mech' | 'tank' | 'turret';
+  /** `tank` stands for everything on tracks or wheels, `turret` for everything fixed, `air` for everything that flies. */
+  kind: 'mech' | 'tank' | 'turret' | 'air';
   tons: number;
   price: number;
   /** Knees bend backwards on `reverse` legs. */
@@ -129,6 +129,12 @@ export const VEHICLES: Record<VehicleId, Chassis> = {
     hip: 1.7, eye: { y: 0.6, z: 0 }, radius: 1.9, height: 2.8, speed: kmh(105), spoolUp: 1.2, turnRate: deg(95), torsoRate: deg(120),
     pitchUp: deg(45), pitchDown: deg(12),
     hardpoints: [hp('t1', 'ct', 'ballistic', 1, 0, 0.45, -0.5)],
+  },
+  heli: {
+    ...vehicle, id: 'heli', name: 'Gunship', role: 'Aircraft', kind: 'air', tons: 12,
+    hip: 1.6, eye: { y: 0, z: 0 }, radius: 2.9, height: 3.6, speed: kmh(125), spoolUp: 1.6, turnRate: deg(80), torsoRate: deg(120), yawLimit: deg(35),
+    pitchUp: deg(15), pitchDown: deg(60),
+    hardpoints: [hp('t1', 'ct', 'ballistic', 1, 0, -0.75, -2.3), hp('t2', 'ct', 'missile', 1, 1.75, -0.2, -0.4)],
   },
   flak: {
     ...vehicle, id: 'flak', name: 'AA tower', role: 'Air defence', kind: 'turret', tons: 30,

@@ -30,6 +30,8 @@ export interface Loadout {
   groups: Record<string, Group>;
   modules: ModuleId[];
   paint: number;
+  /** Groups that fire their weapons one after another instead of all at once. */
+  chain?: Group[];
 }
 
 export const engineTons = (c: Chassis, level: number) => Math.round(c.tons * (0.1 + 0.04 * level) * 2) / 2;
@@ -60,7 +62,7 @@ export function defaultGroup(id: WeaponId): Group {
 type Preset = Omit<Loadout, 'groups' | 'paint'>;
 const PRESETS: Record<ChassisId, Preset> = {
   rys: { chassis: 'rys', engine: 2, armor: 5.5, sinks: 1, jets: 3, modules: [], weapons: { ra1: 'laserM', la1: 'laserM', ct1: null, rt1: 'rockets6' } },
-  sakal: { chassis: 'sakal', engine: 2, armor: 9, sinks: 2, jets: 3, modules: [], weapons: { ra1: null, ra2: 'laserM', la1: 'laserL', la2: null, lt1: 'guided10', rt1: null } },
+  sakal: { chassis: 'sakal', engine: 2, armor: 9, sinks: 2, jets: 3, modules: [], weapons: { ra1: 'gunH', ra2: 'laserM', la1: 'laserL', la2: null, lt1: null, rt1: 'rockets6' } },
   kondor: { chassis: 'kondor', engine: 2, armor: 12.5, sinks: 2, jets: 2, modules: [], weapons: { ra1: 'laserL', ra2: null, la1: 'laserL', la2: null, rt1: 'guided10', lt1: 'rockets6', ct1: 'laserM' } },
   kolos: { chassis: 'kolos', engine: 2, armor: 17.5, sinks: 4, jets: 0, modules: [], weapons: { ra1: 'cannonH', ra2: 'laserM', la1: 'plasma', la2: 'laserM', rt1: null, lt1: 'guided10', rt2: null, ct1: null } },
 };

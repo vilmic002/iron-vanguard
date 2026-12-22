@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import LINES from '../src/audio/lines.json';
+import LINES from '../src/audio/radio.json';
 import { SLOVAK, setLanguage, t } from '../src/i18n';
 import { CHASSIS, SECTION_NAMES, VEHICLES } from '../src/sim/chassis';
 import { MODULES } from '../src/sim/loadout';

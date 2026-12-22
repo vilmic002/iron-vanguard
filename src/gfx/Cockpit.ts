@@ -12,9 +12,9 @@ type V3 = readonly [number, number, number];
 
 /** Monitors as fractions of the screen; the HUD draws its instruments on them. */
 export const MONITORS = {
-  left: { x: 0.04, y: 0.735, w: 0.25, h: 0.24 },
-  centre: { x: 0.38, y: 0.835, w: 0.24, h: 0.145 },
-  right: { x: 0.71, y: 0.735, w: 0.25, h: 0.24 },
+  left: { x: 0.05, y: 0.72, w: 0.215, h: 0.255 },
+  centre: { x: 0.385, y: 0.72, w: 0.23, h: 0.255 },
+  right: { x: 0.735, y: 0.72, w: 0.215, h: 0.255 },
 } as const;
 
 /** Half of the visible width and height at one metre, before scaling to the real screen. */

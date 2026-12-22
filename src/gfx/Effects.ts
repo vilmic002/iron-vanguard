@@ -9,7 +9,7 @@ import { alive, condition, sectionAlive, torsoPoint, type Unit } from '../sim/un
 import { along, type Vec3 } from '../sim/vec';
 import type { WeaponSpec } from '../sim/weapons';
 
-const BEAM_LIFE = 0.26;
+const BEAM_LIFE = 0.42;
 const spread = (v: number) => (Math.random() * 2 - 1) * v;
 const between = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -138,7 +138,7 @@ export class Effects {
   private readonly shells: InstancedMesh;
   private readonly debris: InstancedMesh;
   private readonly chunks: { p: Vector3; v: Vector3; r: Vector3; size: number; age: number; life: number }[] = [];
-  private readonly beams: { core: Mesh<BoxGeometry, MeshBasicMaterial>; halo: Mesh<BoxGeometry, MeshBasicMaterial>; age: number; width: number }[] = [];
+  private readonly beams: { core: Mesh<BoxGeometry, MeshBasicMaterial>; halo: Mesh<BoxGeometry, MeshBasicMaterial>; age: number; width: number; life: number }[] = [];
   private readonly lights: { light: PointLight; age: number; life: number; power: number }[] = [];
   private readonly o = new Object3D();
   private readonly timers = new Map<number, number>();
@@ -165,7 +165,7 @@ export class Effects {
         this.group.add(mesh);
         return mesh;
       };
-      this.beams.push({ core: make(), halo: make(), age: BEAM_LIFE, width: 1 });
+      this.beams.push({ core: make(), halo: make(), age: BEAM_LIFE, width: 1, life: BEAM_LIFE });
     }
     for (let i = 0; i < 3; i++) {
       const light = new PointLight(0xffffff, 0, 70, 1.6);
@@ -206,7 +206,24 @@ export class Effects {
     this.emit(this.fire, at, 1, { color: 0xffe0a0, power: 2.2, size: 9 * scale, speed: 0, life: 0.16 });
     this.emit(this.fire, at, Math.ceil(7 * scale), { color: 0xff7a20, power: 1.5, size: 3.2 * scale, speed: 6 * scale, life: 0.45, growth: 5 });
     this.sparks(at, Math.ceil(9 * scale));
+    this.ring(at, scale);
     if (dark) this.emit(this.smoke, at, Math.ceil(5 * scale), { color: 0x2c2826, size: 2.6 * scale, speed: 3.5 * scale, life: 1.7, growth: 2.4, lift: 2.5, alpha: 0.8 });
+  }
+
+  /** Shock wave: a wheel of short streaks that races outwards. */
+  private ring(at: Vec3, scale: number): void {
+    if (scale < 0.6) return;
+    const n = Math.min(26, Math.ceil(11 * scale));
+    const turn = Math.random() * 6.28;
+    this.color.set(0xffd8a0);
+    for (let i = 0; i < n; i++) {
+      const a = turn + (i / n) * 6.283;
+      const v = 26 * Math.sqrt(scale);
+      this.fire.add({
+        x: at.x + Math.cos(a), y: at.y, z: at.z + Math.sin(a), vx: Math.cos(a) * v, vy: spread(1.5), vz: Math.sin(a) * v,
+        size: 0.9 * scale, growth: 3, rotation: a, spin: 0, r: this.color.r * 1.7, g: this.color.g * 1.7, b: this.color.b * 1.7, alpha: 0.7, gravity: 0, drag: 3.4, age: 0, life: 0.38 + scale * 0.06,
+      });
+    }
   }
 
   private scatter(at: Vec3, count: number, size: number, speed: number): void {
@@ -243,7 +260,7 @@ export class Effects {
           const at = { x, y: y + e.unit.chassis.height * 0.6, z };
           const k = e.unit.chassis.kind === 'mech' ? 1.5 + e.unit.chassis.tons / 70 : 1.4;
           this.explosion(at, k);
-          this.scatter(at, 22, 0.55, 17);
+          this.scatter(at, 30, 0.6, 19);
           this.emit(this.fire, at, 18, { color: 0xff6a18, power: 1.4, size: 4.5, speed: 9, life: 0.9, growth: 4, lift: 4 });
           this.emit(this.smoke, at, 16, { color: 0x1e1b1a, size: 5, speed: 6, life: 4, growth: 3, lift: 5, alpha: 0.85 });
           break;
@@ -288,14 +305,17 @@ export class Effects {
       case 'laser':
       case 'pulse': {
         const color = beamColor(w);
-        this.beam(from, to, color, w.shot === 'pulse' ? 0.75 : 0.45 + w.size * 0.4);
-        this.emit(this.fire, from, 1, { color, power: 1.6, size: 2.4, speed: 0, life: 0.18 });
-        this.flash(from, color, 90, 0.15);
+        this.beam(from, to, color, w.shot === 'pulse' ? 0.9 : 0.55 + w.size * 0.55, w.shot === 'pulse' ? 0.16 : BEAM_LIFE);
+        this.emit(this.fire, from, 2, { color, power: 1.8, size: 1.8 + w.size, speed: 0.3, life: 0.26 });
+        this.emit(this.fire, from, 3, { color, power: 0.5, size: 2.6, speed: 1.8, life: 0.8, growth: 3.5, alpha: 0.35 });
+        this.flash(from, color, 160 + w.size * 160, 0.32);
         break;
       }
       case 'bullet': {
-        this.emit(this.fire, from, 1, { color: 0xffd070, power: 1.7, size: 1.1, speed: 0, life: 0.05 });
-        if (Math.random() < 0.6) this.beam(from, to, 0xffc860, 0.14, 0.06);
+        const heavy = w.size > 1;
+        this.emit(this.fire, from, 1, { color: 0xffd070, power: 1.9, size: heavy ? 2 : 1.3, speed: 0, life: 0.06 });
+        if (heavy || Math.random() < 0.6) this.tracer(from, to, heavy);
+        if (heavy) this.flash(from, 0xffb050, 70, 0.07);
         break;
       }
       case 'plasma':
@@ -325,17 +345,30 @@ export class Effects {
     this.emit(this.smoke, at, count, { color: this.dust, size, speed: size * 4, life: 1.8, growth: 3, lift: 1, alpha: 0.4, scatter: size });
   }
 
+  /** A glowing round that flies most of the way within one or two frames. */
+  private tracer(from: Vec3, to: Vec3, heavy: boolean): void {
+    const [dx, dy, dz] = [to.x - from.x, to.y - from.y, to.z - from.z];
+    const a = Math.random() * 0.45;
+    const b = Math.min(1, a + 0.3 + Math.random() * 0.3);
+    const point = (k: number) => ({ x: from.x + dx * k, y: from.y + dy * k, z: from.z + dz * k });
+    this.beam(point(a), point(b), heavy ? 0xffa030 : 0xffc860, heavy ? 0.34 : 0.17, heavy ? 0.08 : 0.06);
+  }
+
   private hit(w: WeaponSpec, at: Vec3, metal: boolean, building: boolean): void {
     switch (w.shot) {
       case 'bullet':
-        if (metal || building) this.sparks(at, 1);
-        else if (Math.random() < 0.4) this.emit(this.smoke, at, 1, { color: this.dust, size: 0.7, speed: 1, life: 0.5, growth: 2, lift: 2, alpha: 0.5 });
+        if (metal) {
+          this.sparks(at, w.size > 1 ? 5 : 2);
+          this.emit(this.fire, at, 1, { color: 0xffd890, power: 2, size: w.size > 1 ? 2.1 : 1.1, speed: 0, life: 0.09 });
+        } else if (building) this.sparks(at, 2);
+        else if (w.size > 1 || Math.random() < 0.4) this.emit(this.smoke, at, 1, { color: this.dust, size: 0.7, speed: 1, life: 0.5, growth: 2, lift: 2, alpha: 0.5 });
         return;
       case 'laser':
       case 'pulse':
         this.emit(this.fire, at, 2, { color: 0xffa050, power: 1.8, size: 1.5 + w.size * 0.5, speed: 1, life: 0.28 });
-        this.sparks(at, metal ? 6 : 3);
-        this.emit(this.smoke, at, 1, { color: 0x605850, size: 1, speed: 1, life: 0.9, growth: 1.8, lift: 1.5, alpha: 0.5 });
+        this.sparks(at, metal ? 10 : 4);
+        this.flash(at, 0xffa060, 130 * w.size, 0.2);
+        this.emit(this.smoke, at, 2, { color: 0x4a4540, size: 1.2, speed: 1.2, life: 1.4, growth: 1.8, lift: 1.5, alpha: 0.5 });
         return;
       case 'plasma':
         this.flash(at, 0x60a8ff, 700, 0.3);
@@ -352,6 +385,7 @@ export class Effects {
     const b = this.beams.reduce((oldest, x) => (x.age > oldest.age ? x : oldest));
     b.age = BEAM_LIFE - life;
     b.width = width;
+    b.life = life;
     const length = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
     for (const mesh of [b.core, b.halo]) {
       mesh.position.set((from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2);
@@ -365,6 +399,10 @@ export class Effects {
   /** Smoke and fire from buildings that are badly damaged. */
   buildings(list: readonly Building[], dt: number): void {
     for (const b of list) {
+      // Smokestacks work until somebody shoots them down.
+      if (b.kind === 'stack' && !b.dead && Math.random() < dt * 2.2) {
+        this.emit(this.smoke, { x: b.x, y: b.y + b.h + 1.5, z: b.z }, 1, { color: 0x8d8a88, size: 4.5, speed: 0.6, life: 8, growth: 2.4, lift: 3.4, drag: 0.12, alpha: 0.34, scatter: 0.6 });
+      }
       const left = b.hp / b.maxHp;
       if (left > 0.65 || (b.dead && b.kind !== 'fuel')) continue;
       if (Math.random() > dt * (b.dead ? 5 : 12 * (1 - left))) continue;
@@ -372,6 +410,12 @@ export class Effects {
       this.emit(this.smoke, at, 1, { color: 0x24211f, size: 3.2, speed: 0.8, life: 4, growth: 2.2, lift: 4, alpha: 0.7, drag: 0.5 });
       if (left < 0.4) this.emit(this.fire, at, 2, { color: 0xff7020, power: 1.3, size: 2.6, speed: 0.9, life: 0.8, lift: 3 });
     }
+  }
+
+  /** Trail of a part that has been torn off. */
+  burning(at: Vec3): void {
+    this.emit(this.smoke, at, 1, { color: 0x24211f, size: 1.3, speed: 0.4, life: 1.8, growth: 1.6, lift: 1.4, alpha: 0.6 });
+    if (Math.random() < 0.6) this.emit(this.fire, at, 1, { color: 0xff7a20, power: 1.4, size: 1.2, speed: 0.4, life: 0.35 });
   }
 
   /** Continuous effects of units: jump jets, damage smoke, burning wrecks, tank dust. */
@@ -457,15 +501,16 @@ export class Effects {
 
     for (const b of this.beams) {
       b.age += dt;
-      const t = b.age / BEAM_LIFE;
+      // From 0 to 1 over the life of this beam
+      const t = 1 - (BEAM_LIFE - b.age) / b.life;
       const on = t < 1;
       b.core.visible = b.halo.visible = on;
       if (!on) continue;
-      const w = b.width * (1 - t * 0.6);
+      const w = b.width * (1 - t * 0.7);
       b.core.scale.x = b.core.scale.y = w * 0.2;
-      b.halo.scale.x = b.halo.scale.y = w * 0.62;
+      b.halo.scale.x = b.halo.scale.y = w * 0.8;
       b.core.material.opacity = 1 - t;
-      b.halo.material.opacity = (1 - t) * 0.55;
+      b.halo.material.opacity = (1 - t) * 0.6;
     }
     for (const l of this.lights) {
       l.age += dt;

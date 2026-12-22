@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { createAi, think } from '../src/sim/ai';
 import { Battle, NO_INPUT, type BattleEvent, type MissionScript, type PlayerInput } from '../src/sim/battle';
+import { DIFFICULTIES } from '../src/sim/campaign';
 import { defaultLoadout, type Loadout } from '../src/sim/loadout';
 import { MISSIONS, createArena, wingmanLoadout, type MissionId } from '../src/sim/missions';
 import { condition } from '../src/sim/unit';
@@ -9,7 +10,7 @@ import { distance2d } from '../src/sim/vec';
 export const DT = 1 / 60;
 export const idle: MissionScript = { start() {}, update() {} };
 
-export function missionBattle(id: MissionId, loadout: Loadout, seed: number, power = 0.45): Battle {
+export function missionBattle(id: MissionId, loadout: Loadout, seed: number, power: number = DIFFICULTIES[1].power): Battle {
   const m = MISSIONS[id];
   const b = new Battle({ arena: createArena(m), loadout, start: m.start, heading: m.heading, script: m.script(), enemyPower: power, seed });
   const w = wingmanLoadout(m);
@@ -51,7 +52,11 @@ export function autoplay(b: Battle, limit: number): void {
 export function testWinnable(id: MissionId, minimum = 2): void {
   it(`${id} can be won by an automatic pilot`, () => {
     const rows = [1, 2, 3, 4, 5, 6].map((seed) => {
-      const b = missionBattle(id, defaultLoadout(id === 'harbor' ? 'kondor' : 'sakal'), seed);
+      const loadout = defaultLoadout(id === 'harbor' ? 'kondor' : 'sakal');
+      // The automatic pilot needs weapons for longer distances than the default ones.
+      if (id !== 'harbor') Object.assign(loadout.weapons, { ra1: null, rt1: null, lt1: 'guided10' });
+      if (id !== 'harbor') loadout.groups.lt1 = 4;
+      const b = missionBattle(id, loadout, seed);
       autoplay(b, 1000);
       return {
         seed, phase: b.phase, time: Math.round(b.time), armor: +condition(b.player).toFixed(2), kills: b.record.kills,

@@ -275,6 +275,7 @@ export interface VehicleParts {
   hull: BufferGeometry;
   head: BufferGeometry;
   glow: BufferGeometry;
+  rotor?: BufferGeometry;
 }
 const vehicles = new Map<string, VehicleParts>();
 
@@ -285,6 +286,7 @@ export function vehicleParts(c: Chassis, p: Paint): VehicleParts {
   const hull = new ShapeBuilder();
   const head = new ShapeBuilder();
   const glow = new ShapeBuilder();
+  let rotor: BufferGeometry | undefined;
   if (c.id === 'truck') {
     hull.box(2.9, 0.6, 7.6, [0, 1.25, 0], { color: DARK }).box(2.9, 1.7, 2, [0, 2.1, -2.8], { color: p.main, front: [0.9, 0.7], top: [0.9, 0.8] }).box(2.7, 0.7, 4.8, [0, 1.75, 1.2], { color: p.second });
     for (const s of [-1, 1]) {
@@ -300,6 +302,14 @@ export function vehicleParts(c: Chassis, p: Paint): VehicleParts {
       glow.box(0.24, 0.14, 0.05, [s * 0.65, 1.0, -2.1], { color: 0xf4f8ff });
     }
     head.cylinder(0.55, 0.3, [0, 0.1, 0], { color: METAL }).box(0.9, 0.55, 0.9, [0, 0.4, 0.1], { color: p.main, front: [0.7, 0.8] });
+  } else if (c.id === 'heli') {
+    hull.box(1.9, 1.9, 5, [0, 1.9, -0.2], { color: p.main, front: [0.62, 0.55], top: [0.7, 0.86], bevel: 0.25 }).box(1.4, 1.2, 1.9, [0, 1.75, -3.1], { color: p.second, front: [0.45, 0.4], top: [0.6, 0.7], bevel: 0.15 })
+      .box(0.7, 0.8, 5.6, [0, 2.3, 4.6], { color: p.main, front: [1.5, 1.5], bevel: 0.12 }).box(0.22, 2.2, 1.3, [0, 3.3, 7.1], { color: p.second, top: [1, 0.55], lean: 0.5 }).box(2.6, 0.14, 0.9, [0, 2.4, 6.5], { color: p.second })
+      .box(4.6, 0.2, 1.1, [0, 1.7, 0.3], { color: p.second, bevel: 0.05 }).cylinder(0.42, 1.9, [0.75, 2.9, 0.6], { color: DARK, rot: [Math.PI / 2, 0, 0], sides: 10 }).cylinder(0.42, 1.9, [-0.75, 2.9, 0.6], { color: DARK, rot: [Math.PI / 2, 0, 0], sides: 10 })
+      .cylinder(0.22, 0.9, [0, 3.2, 0], { color: METAL, sides: 8 }).axle(0.95, 0.08, [0.28, 3.4, 7.4], { color: BLACK, sides: 14 });
+    glow.box(1.0, 0.45, 0.9, [0, 0.62, -2.9], { color: 0x5a4a28, front: [0.5, 0.4], top: [0.6, 0.6] }).box(0.2, 0.2, 0.2, [0, 0.9, 7.6], { color: RED });
+    head.cylinder(0.4, 0.4, [0, -0.5, -2.2], { color: METAL, sides: 10 });
+    rotor = new ShapeBuilder().box(12.6, 0.07, 0.42, [0, 0, 0], { color: BLACK }).box(0.42, 0.07, 12.6, [0, 0, 0], { color: BLACK }).cylinder(0.45, 0.25, [0, 0, 0], { color: METAL, sides: 8 }).build();
   } else if (c.id === 'flak') {
     hull.box(6.4, 1.4, 6.4, [0, 0.5, 0], { color: 0x6a675f, top: [0.86, 0.86], bevel: 0.2 }).cylinder(1.9, 3, [0, 2.6, 0], { color: p.second, sides: 8, cone: 0.85 }).cylinder(2.1, 0.4, [0, 4.1, 0], { color: METAL, sides: 18 });
     for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) hull.box(1, 1.7, 1, [x * 2.5, 1.2, z * 2.5], { color: p.main, top: [0.6, 0.6] });
@@ -322,7 +332,7 @@ export function vehicleParts(c: Chassis, p: Paint): VehicleParts {
   const weapons = VEHICLE_WEAPONS[c.id as VehicleId];
   c.hardpoints.forEach((h, i) => weaponShape(head, glow, WEAPONS[weapons[i]!], h.at, p));
   if (c.kind === 'turret') glow.box(0.5, 0.16, 0.05, [0, 1.6, -1.1], { color: RED });
-  const parts = { hull: hull.build(), head: head.build(), glow: glow.build() };
+  const parts: VehicleParts = { hull: hull.build(), head: head.build(), glow: glow.build(), ...(rotor && { rotor }) };
   vehicles.set(key, parts);
   return parts;
 }

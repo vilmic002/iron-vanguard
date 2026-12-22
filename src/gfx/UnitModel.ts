@@ -1,5 +1,5 @@
 import {
-  Color, Euler, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, type BufferGeometry, type Object3D,
+  Color, Euler, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Vector3, type BufferGeometry, type Object3D,
 } from 'three';
 import type { Chassis } from '../sim/chassis';
 import type { Loadout } from '../sim/loadout';
@@ -84,6 +84,7 @@ export class UnitModel {
   private readonly legs: Leg[] = [];
   private readonly arms: { mesh: Mesh; side: number; push: Spring }[] = [];
   private readonly glow: Mesh;
+  private rotor: Mesh | null = null;
   private burnt = false;
   private last: { speed: number; heading: number; airborne: boolean; vy: number } | null = null;
   private turning = 0;
@@ -134,7 +135,29 @@ export class UnitModel {
       this.root.add(mesh(parts.hull));
       this.glow = mesh(parts.glow, m.glow);
       this.top.add(mesh(parts.head), this.glow);
+      if (parts.rotor) {
+        this.rotor = mesh(parts.rotor);
+        this.rotor.position.y = 3.65;
+        this.root.add(this.rotor);
+      }
     }
+  }
+
+  /** A copy of an arm that has been shot off, placed where the arm was. */
+  severed(section: string): Mesh | null {
+    const arm = this.arms.find((a) => a.side === (section === 'la' ? -1 : section === 'ra' ? 1 : 0));
+    if (!arm) return null;
+    arm.mesh.updateWorldMatrix(true, false);
+    // Turn around its own middle instead of the hips.
+    const g = arm.mesh.geometry.clone();
+    g.computeBoundingBox();
+    const middle = g.boundingBox!.getCenter(new Vector3());
+    g.translate(-middle.x, -middle.y, -middle.z);
+    const part = new Mesh(g, shared().burnt);
+    part.castShadow = true;
+    arm.mesh.getWorldQuaternion(part.quaternion);
+    part.position.copy(arm.mesh.localToWorld(middle));
+    return part;
   }
 
   /** Kick of a weapon; the arm that holds it slides back. */
@@ -193,10 +216,18 @@ export class UnitModel {
         roll += Math.atan2(ground(m.x + c * 2, m.z - s * 2) - ground(m.x - c * 2, m.z + s * 2), 4);
       }
       root.rotation.set(pitch, m.heading, roll, 'YXZ');
+    } else if (chassis.kind === 'air') {
+      const falling = unit?.deadFor ?? 0;
+      root.rotation.set(
+        this.lean.step(clamp(-m.speed * 0.007 - acceleration * 0.008, -0.28, 0.22), dt) + nod * 0.3 - Math.min(0.6, falling * 0.4),
+        m.heading + falling * 3.2, this.roll.step(clamp(this.turning * 0.42, -0.5, 0.5), dt) + rock * 0.3 + Math.sin(this.time * 1.7) * 0.02, 'YXZ',
+      );
+      if (this.rotor) this.rotor.rotation.y += dt * (unit?.deadFor != null ? 9 : 31);
     } else top.rotation.x += nod;
     const dead = unit?.deadFor ?? null;
     if (dead === null) return;
     this.burn();
+    if (chassis.kind === 'air') return;
     const t = Math.min(1, dead * 2.2);
     // The turret is thrown up and lands crooked.
     top.position.y = Math.max(0, dead * 7 - dead * dead * 9);

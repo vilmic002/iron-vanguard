@@ -46,6 +46,11 @@ export function buildGround(terrain: Terrain, surfaces: ReturnType<typeof ground
           const hollow = (at(ci + i - 2, cj + j) + at(ci + i + 2, cj + j) + at(ci + i, cj + j - 2) + at(ci + i, cj + j + 2)) / 4 - h;
           const tone = (0.8 + fbm(x / 120, z / 120, 91, 3) * 0.42) * (1 - smoothstep(0.5, 9, hollow) * 0.4);
           color.set([tone, tone, tone], k);
+          if (biome === 'arctic') {
+            // The wind has blown the snow off some places, down to the frozen soil.
+            const bare = smoothstep(0.54, 0.66, fbm(x / 62, z / 62, 17, 4) * 0.72 + fbm(x / 13, z / 13, 5, 2) * 0.28) * 0.86;
+            color.set([tone * (1 - bare * 0.74), tone * (1 - bare * 0.8), tone * (1 - bare * 0.83)], k);
+          }
         }
       }
       const g = new BufferGeometry();

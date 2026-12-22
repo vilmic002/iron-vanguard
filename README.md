@@ -17,7 +17,7 @@ npm run build    # kontrola typov a produkčný build do dist/
 
 Push do `main` spustí testy a zverejní hru na GitHub Pages.
 
-Anglické hlasy sú nahrávky v `src/audio/lines.json`. Po zmene hlášky ich znova vytvorí `python3 scripts/voice.py` (treba `flite` a `ffmpeg`). Texty sú v kóde po anglicky, slovenský preklad je v `src/i18n.ts`.
+Zvuky, hlasy a hudba sú nahrávky v `src/audio`, vytvárajú ich `scripts/sounds.py`, `scripts/voice.py` a `scripts/music.py` (čo potrebujú, je napísané na začiatku každého). Po zmene hlášky treba znova spustiť `voice.py`. Texty sú v kóde po anglicky, slovenský preklad je v `src/i18n.ts`.
 
 ## Ovládanie
 
@@ -29,7 +29,7 @@ Anglické hlasy sú nahrávky v `src/audio/lines.json`. Po zmene hlášky ich zn
 | Zbraňové skupiny 1 až 4 | RT LT RB LB | J K L U |
 | Skokové motory | A (držať) | medzerník |
 | Vypustiť chladivo | B (držať) | F |
-| Vybrať cieľ / postupná paľba | X / podržať X | T / G |
+| Vybrať cieľ / najbližší nepriateľ | X / podržať X | T / G |
 | Kokpit alebo pohľad zvonka | Y | C |
 | Priblíženie / tempomat | L3 / podržať L3 | Z / V |
 | Nočné videnie, termovízia / výkon | View / podržať View | N / P |

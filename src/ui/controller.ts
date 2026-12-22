@@ -6,12 +6,12 @@ type Label = readonly [y: number, key: string, tap: string, hold: string, wireX:
 
 const LEFT: Label[] = [
   [16, 'LT', 'weapon group 2', '', 306, 42], [44, 'LB', 'weapon group 4', '', 306, 66], [76, 'Left stick', 'walk and turn the legs', '', 312, 118],
-  [108, 'L3', '3× zoom', 'hold: cruise control', 312, 128], [146, 'D-pad ↑ ↓', 'wingman: attack / follow', '', 352, 162], [174, 'D-pad ← →', 'wingman: hold / free', '', 338, 172],
+  [108, 'L3', 'zoom window', 'hold: cruise control', 312, 128], [146, 'D-pad ↑ ↓', 'wingman: attack / follow', '', 352, 162], [174, 'D-pad ← →', 'wingman: hold / free', '', 338, 172],
   [206, 'View', 'night vision / thermal', 'hold: performance', 368, 104],
 ];
 const RIGHT: Label[] = [
   [16, 'RT', 'weapon group 1', '', 494, 42], [44, 'RB', 'weapon group 3', '', 494, 66], [72, 'Y', 'cockpit / outside view', '', 488, 96],
-  [96, 'B', 'hold: flush coolant', '', 510, 117], [120, 'X', 'select target', 'hold: chain fire', 466, 118], [152, 'A', 'hold: jump jets', '', 488, 140],
+  [96, 'B', 'hold: flush coolant', '', 510, 117], [120, 'X', 'select target', 'hold: nearest enemy', 466, 118], [152, 'A', 'hold: jump jets', '', 488, 140],
   [178, 'Right stick', 'aim the torso', 'R3: centre torso', 448, 172], [210, 'Menu', 'pause', '', 432, 104],
 ];
 
