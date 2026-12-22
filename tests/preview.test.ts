@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { expect, test } from 'vitest';
+import { CHASSIS_IDS } from '../src/sim/chassis';
+import { newSave, ownAll, parseSave } from '../src/sim/campaign';
 
 const script = readFileSync('scripts/preview-isolate.js', 'utf8');
 
@@ -31,4 +33,12 @@ test('a test version cannot see or change the saves of the published game or of 
 
 test('the published game keeps using its saves directly', () => {
   expect(storageAt('/iron-vanguard/', { save: 'published' }).getItem('save')).toBe('published');
+});
+
+test('test versions have every mech; a new published game still starts with two', () => {
+  const save = newSave();
+  expect(save.owned).toHaveLength(2);
+  ownAll(save);
+  expect(parseSave(JSON.stringify(save)).owned).toEqual(CHASSIS_IDS);
+  expect(newSave().owned).toHaveLength(2);
 });
