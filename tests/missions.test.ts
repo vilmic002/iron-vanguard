@@ -34,6 +34,7 @@ describe('missions', () => {
       else if (l.startsWith('Y:')) (b.cameraMode = b.cameraMode === 'chase' ? 'cockpit' : 'chase'), say({}, 0.3);
       else if (l.startsWith('D-pad ↑')) b.contacts.mark(b.hostiles()[0]!), say({}, 0.3);
       else if (l.startsWith('D-pad ↓')) b.toggleSilent(), say({}, 0.3);
+      else if (l.startsWith('Hold RB')) (b.tool = 'strike'), say({}, 0.3);
       else if (l.startsWith('D-pad →')) b.flare(), say({}, 0.3);
       else if (l.startsWith('D-pad ←')) b.orderNext(), say({}, 0.3);
       else {
@@ -42,7 +43,7 @@ describe('missions', () => {
       }
     }
     expect(b.phase, reached.join(' | ')).toBe('won');
-    expect(reached.length).toBe(14);
+    expect(reached.length).toBe(15);
   });
 
   it.each([...MISSION_IDS, 'training'] as const)('%s: every important place can be reached', (id) => {

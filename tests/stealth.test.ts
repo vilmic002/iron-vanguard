@@ -146,15 +146,16 @@ describe('Silent Valley', () => {
         const copying = i === 4 && b.objective('data').state === 'active' && distance2d(m, to) < 14;
         if (distance2d(m, to) < 14 && !copying) i++;
         // Cloak only while somebody could see the mech without it.
-        const { active } = player;
-        player.active = 0;
+        const cloak = player.devices.cloak!;
+        const { active } = cloak;
+        cloak.active = 0;
         const danger = b.hostiles().some((u) => u.ai && visibility(u, player, u.ai.sight * 1.15, b.arena) > 0) || b.radars.some((r) => radarContact(r, player, b.arena));
-        player.active = active;
+        cloak.active = active;
         if (danger !== active > 0) b.activate();
         const near = b.hostiles().some((u) => distance2d(u.mech, m) < 260);
         if (near !== player.silent) b.toggleSilent();
         // Wait under cover for the battery before the last stretch.
-        const wait = !danger && player.charge < 0.98 && i === 4;
+        const wait = !danger && cloak.charge < 0.98 && i === 4;
         const course = b.arena.pathHeading('sneak', m, to, b.time) ?? bearing(m, to);
         const off = wrapAngle(course - m.heading);
         b.step({ ...NO_INPUT, controls: { ...NO_INPUT.controls, turn: clamp(-off * 3, -1, 1), throttle: copying || wait ? 0 : Math.abs(off) > 0.8 ? 0.2 : 1 } }, DT);

@@ -441,11 +441,12 @@ export class Sound {
           break;
         case 'device':
           if (!e.unit.player) break;
-          if (e.unit.device === 'smoke') this.hiss(900, 1.6, 0.4, HERE);
-          else if (e.unit.device === 'repair') this.tones([520, 660, 520, 660], 'triangle', 0.07, 0.12);
-          else if (e.unit.device === 'emp') break;
-          else if (e.unit.device === 'shield') this.tone('sine', 90, 420, 0.7, 0.2);
-          else if (e.unit.device === 'cloak') this.shimmer(true);
+          if (e.device === 'smoke') this.hiss(900, 1.6, 0.4, HERE);
+          else if (e.device === 'repair') this.tones([520, 660, 520, 660], 'triangle', 0.07, 0.12);
+          else if (e.device === 'emp') break;
+          else if (e.device === 'decoy') this.hiss(1400, 0.25, 0.4, HERE, 'bandpass');
+          else if (e.device === 'shield') this.tone('sine', 90, 420, 0.7, 0.2);
+          else if (e.device === 'cloak') this.shimmer(true);
           break;
         case 'flares':
           this.hiss(1800, 0.8, 0.3, HERE, 'highpass');
@@ -461,6 +462,12 @@ export class Sound {
           this.hiss(1600, 2.2, 0.35, HERE, 'bandpass', 1.1);
           this.effect('rockets', 0.8, HERE, 0.45, 1.5);
           break;
+        case 'decoy': {
+          const p = this.place(e.at, listener);
+          this.tone('square', 740, 700, 0.22, 0.16 * p.gain, p.pan);
+          this.tone('square', 555, 525, 0.3, 0.16 * p.gain, p.pan, 0.24);
+          break;
+        }
         case 'mine':
           this.tones([1900, 1900], 'square', 0.05, 0.05);
           break;
@@ -487,14 +494,17 @@ export class Sound {
         }
         case 'deviceOver':
           if (!e.unit.player) break;
-          if (e.unit.device === 'cloak') this.shimmer(false);
-          else if (e.unit.device === 'shield') this.tone('sine', 420, 80, 0.5, 0.14);
+          if (e.device === 'cloak') this.shimmer(false);
+          else if (e.device === 'shield') this.tone('sine', 420, 80, 0.5, 0.14);
           break;
         case 'absorbed':
           if (e.unit.player && this.timers.mark <= 0) {
             this.timers.mark = 0.07;
             this.tone('sine', 520, 260, 0.16, 0.12);
           }
+          break;
+        case 'lamp':
+          this.tone('square', e.on ? 180 : 120, 60, 0.05, 0.1);
           break;
         case 'silent':
           this.tone('sine', e.on ? 380 : 90, e.on ? 90 : 380, 0.6, 0.14);

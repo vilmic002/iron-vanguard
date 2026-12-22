@@ -530,7 +530,7 @@ function lessons(): Lesson[] {
     { text: 'RT, LT, LB, B: destroy two targets', say: 'Each button fires one weapon. Red ones do not reach the target.', done: (b) => b.record.kills >= 2 },
     ...[true, false].map((bumper): Lesson => ({
       text: bumper ? 'RB: switch to the other weapon set' : 'Y: switch to the other weapon set',
-      say: 'You carry two sets of weapons, for close combat and for long range. Hold the button to change what they fire.',
+      say: 'You carry two sets of weapons, for close combat and for long range. Each has its own weapons on the buttons.',
       needs: (b) => b.bumper === bumper, begin: (b) => { set = b.set; }, done: (b) => b.set !== set,
     })),
     {
@@ -544,7 +544,12 @@ function lessons(): Lesson[] {
     { text: 'A: hold to jump', say: 'Jump jets carry the mech while they have fuel. The left stick steers the flight.', needs: (b) => b.player.mobility.jetTime > 0, done: (b) => b.player.mech.airborne && b.player.mech.y - b.arena.terrain.height(b.player.mech.x, b.player.mech.z) > 8 },
     { text: 'Y: switch the view', needs: (b) => b.bumper, say: 'The Y button switches between cockpit and outside view.', begin: (b) => { memory = b.cameraMode === 'cockpit' ? 0 : 1; }, done: (b) => (b.cameraMode === 'cockpit' ? 0 : 1) !== memory },
     { text: 'D-pad ↑: mark an enemy in your sights', say: 'Aim at an enemy and press D-pad up to mark it. Marked enemies never leave your radar.', begin: (b) => { dummy(b, { x: 60, z: 20 }, 'truck'); dummy(b, { x: 90, z: 30 }); }, done: (b) => b.contacts.list.some((c) => c.marked) },
-    { text: 'D-pad ↓: sneak', say: 'D-pad down makes the mech crouch and walk quietly. Press it again to stand up.', done: (b) => b.player.silent },
+    { text: 'D-pad ↓: sneak', say: 'D-pad down makes the mech crouch and walk quietly. Press it again to stand up.', begin: (b) => { b.tool = 'sneak'; }, done: (b) => b.player.silent },
+    ...[true, false].map((bumper): Lesson => ({
+      text: bumper ? 'Hold RB: choose another tool with the right stick' : 'Hold Y: choose another tool with the right stick',
+      say: 'Sneaking is only one of your tools. Hold the button, point at another one and let go. D-pad down uses it.',
+      needs: (b) => b.bumper === bumper, begin: (b) => { b.tool = 'sneak'; }, done: (b) => b.tool !== 'sneak',
+    })),
     { text: 'D-pad →: drop flares', say: 'D-pad right drops flares against missiles. Hold it for the special ability of your mech.', done: (b) => b.kit.flaring > 0 },
     { text: 'D-pad ←: give your wingman an order', say: 'D-pad left commands your wingman. Each press gives the order that the display shows.', needs: (b) => b.wingmen.length > 0, begin: (b) => { ordered = b.wingmen[0]?.ai!.order; }, done: (b) => b.wingmen[0]?.ai!.order !== ordered },
     { text: 'Destroy the remaining targets', say: 'Hold X to target the enemy you aim at, hold L3 for cruise control. Now finish the exercise.', done: (b) => b.hostiles().length === 0 },
@@ -738,7 +743,7 @@ function range(): MissionScript {
         s.core = s.maxCore;
       }
       p.coolant = Math.min(p.modules.includes('coolant') ? 2 : 1, p.coolant + dt * 0.1);
-      if (p.active <= 0) p.charge = Math.min(1, p.charge + dt * 0.15);
+      for (const d of Object.values(p.devices)) if (d.active <= 0) d.charge = Math.min(1, d.charge + dt * 0.15);
     },
   };
 }

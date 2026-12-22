@@ -3,13 +3,14 @@ import { createAi, think, velocity } from './ai';
 import { MAX_SLOPE, type Arena, type Building } from './arena';
 import { CHASE, cameraPose, type CameraMode } from './camera';
 import { SECTION_NAMES, VEHICLES, type ChassisId, type SectionId, type VehicleId } from './chassis';
-import { BARRAGE, BOMBS, BULWARK, EMP_RANGE, FLARES, MINES, REPAIR, SMOKE, SPECIALS, SPRINT, SUPPORT, SUPPORT_CHARGES, type SupportId } from './abilities';
+import { BARRAGE, BOMBS, BULWARK, DECOY, EMP_RANGE, FLARES, MINES, REPAIR, SMOKE, SPECIALS, SPRINT, SUPPORT, SUPPORT_CHARGES, type SupportId } from './abilities';
+import type { ToolId } from './tools';
 import { Contacts, SCAN } from './contacts';
 import { Infantry, type Squad } from './infantry';
-import { CLOAK_START, DEVICES, SHIELD, type Loadout } from './loadout';
+import { CLOAK_START, DEVICES, SHIELD, type DeviceId, type Loadout } from './loadout';
 import { NO_CONTROLS, stepAircraft, stepMech, type MechControls } from './mech';
 import {
-  alive, centre, cloakReach, cloaked, createMechUnit, createVehicle, hitSection, mountAlive, muzzle, rayUnit, sectionAlive, solid,
+  alive, centre, cloakReach, cloaked, createMechUnit, createVehicle, hitSection, mountAlive, muzzle, rayUnit, sectionAlive, solid, working,
   type Mount, type Order, type Team, type Unit,
 } from './unit';
 import { LEVELS, levelFor, type Tactics } from './tactics';
@@ -41,7 +42,8 @@ export type BattleEvent =
   | { type: 'shutdown' | 'restart' | 'destroyed' | 'flush'; unit: Unit }
   | { type: 'disabled'; unit: Unit; cause: 'pilot' | 'guns' | 'surrender' }
   | { type: 'toppled'; unit: Unit }
-  | { type: 'device' | 'deviceOver' | 'absorbed'; unit: Unit }
+  | { type: 'device' | 'deviceOver'; unit: Unit; device: DeviceId }
+  | { type: 'absorbed'; unit: Unit }
   | { type: 'collapse'; building: Building }
   | { type: 'radio'; text: string; from: 'command' | 'wing' }
   | { type: 'order'; order: Order }
@@ -51,13 +53,13 @@ export type BattleEvent =
   | { type: 'special' | 'specialOver' | 'flares' | 'scan' | 'staggered' | 'hologramOver'; unit: Unit }
   | { type: 'marked'; unit: Unit; on: boolean }
   | { type: 'support'; kind: SupportId; at: Vec3; yaw: number }
-  | { type: 'mine'; at: Vec3 }
+  | { type: 'mine' | 'decoy'; at: Vec3 }
   | { type: 'pulse'; at: Vec3; radius: number }
   | { type: 'objective' }
   | { type: 'stage'; step: number; steps: number; text: string }
   | { type: 'rifle'; from: Vec3; to: Vec3 }
   | { type: 'fallen'; at: Vec3; count: number; squad: Squad; wiped: boolean; by: Unit }
-  | { type: 'silent'; on: boolean }
+  | { type: 'silent' | 'lamp'; on: boolean }
   | { type: 'spotted' | 'alarm' }
   | { type: 'won' | 'lost' };
 
@@ -157,6 +159,8 @@ export class Battle {
   /** RB switches the sets; without it Y does, and the training teaches that. */
   bumper = true;
   assist: number;
+  /** What the player has chosen on the tool wheel */
+  tool: ToolId = 'sneak';
   /** Sniper mode: no aim assist, shots go exactly where the player points. */
   precise = false;
   /** Part of the mech under the reticle in sniper mode. */
@@ -179,6 +183,8 @@ export class Battle {
   readonly kit = { flares: FLARES.count as number, flareTimer: 0, flaring: 0, scan: 1, special: 1, working: 0, support: SUPPORT_CHARGES.count as number, supportTimer: 0 };
   /** Mines on the ground; they wait until an enemy comes near. */
   mines: { x: number; y: number; z: number; age: number }[] = [];
+  /** Boxes that make a noise: where each is, and where it was thrown from and to */
+  decoys: { x: number; y: number; z: number; age: number; from: Vec3; to: Vec3 }[] = [];
   /** Bombs and mines on their way: when and where each of them falls */
   private drops: { kind: SupportId; at: Vec2; time: number }[] = [];
   private barrage: { target: Unit | null; at: Vec3; shells: number; timer: number } | null = null;
@@ -327,6 +333,15 @@ export class Battle {
     if (this.phase !== 'fighting' || player.shutdown || !alive(player)) return;
     player.silent = !player.silent;
     this.events.push({ type: 'silent', on: player.silent });
+  }
+
+  /** Headlight on or off. It would give a cloaked mech away, so it ends the cloak. */
+  toggleLamp(on = !this.player.lamp): void {
+    const { player } = this;
+    if (!this.ready() || on === player.lamp) return;
+    player.lamp = on;
+    if (on && cloaked(player)) this.stopDevice(player, 'cloak');
+    this.events.push({ type: 'lamp', on });
   }
 
   /** Whether there is anybody to hide from. */
@@ -665,7 +680,7 @@ export class Battle {
     const u = createMechUnit(this.nextId++, 0, loadout!, this.arena, mech, mech.heading + mech.torsoYaw, this.coolingFactor);
     u.hologram = SPECIALS.lelek.time;
     u.mounts = [];
-    u.device = null;
+    u.devices = {};
     u.name = 'Hologram';
     for (const s of Object.values(u.sections)) Object.assign(s, { armor: 0, core: s.maxCore * 0.8 });
     this.units.push(u);
@@ -689,6 +704,7 @@ export class Battle {
     } else kit.special = Math.min(1, kit.special + dt / SPECIALS[player.chassis.id as ChassisId].reload);
     this.stepBarrage(dt);
     this.stepSupport(dt);
+    this.stepDecoys(dt);
     for (const c of this.arena.clouds) c.left -= dt;
     this.arena.clouds = this.arena.clouds.filter((c) => c.left > 0);
   }
@@ -722,30 +738,59 @@ export class Battle {
     for (const other of this.units) if (other.target === u) other.lock = 0;
   }
 
-  /** Use the equipment: most of it works for a while and recharges, the cloak is switched on and off. */
-  activate(u: Unit = this.player): void {
-    if (!u.device || u.shutdown || !alive(u) || this.phase !== 'fighting') return;
-    if (u.device === 'cloak') {
-      // Works from a battery that drains and charges slowly, and can be switched at any time.
-      if (u.active > 0) this.uncloak(u);
-      else if (u.charge >= CLOAK_START) {
-        u.active = u.charge * DEVICES.cloak.time;
-        this.events.push({ type: 'device', unit: u });
-      } else if (u.player) this.events.push({ type: 'denied', text: 'Equipment is recharging.' });
-      return;
-    }
-    if (u.charge < 1 || u.active > 0) {
+  /** Use a piece of equipment: most of it works for a while and recharges, the cloak is switched on and off. */
+  activate(id: DeviceId | null = this.quick, u: Unit = this.player): void {
+    const d = id && u.devices[id];
+    if (!d || u.shutdown || !alive(u) || this.phase !== 'fighting') return;
+    if (id === 'cloak' && d.active > 0) return this.stopDevice(u, id);
+    // The cloak works from a battery that drains and charges slowly, and can be switched at any time.
+    if (d.active > 0 || d.charge < (id === 'cloak' ? CLOAK_START : 1)) {
       if (u.player) this.events.push({ type: 'denied', text: 'Equipment is recharging.' });
       return;
     }
-    u.charge = 0;
-    u.active = DEVICES[u.device].time;
-    if (u.device === 'shield') {
+    if (id === 'cloak') {
+      d.active = d.charge * DEVICES.cloak.time;
+      if (u.player) this.toggleLamp(false);
+    } else {
+      d.charge = 0;
+      d.active = DEVICES[id].time;
+    }
+    if (id === 'shield') {
       u.shield = SHIELD;
       u.heat = Math.min(u.heatCap * 0.98, u.heat + 8);
-    } else if (u.device === 'smoke') this.arena.clouds.push({ x: u.mech.x, z: u.mech.z, radius: SMOKE.radius, left: SMOKE.time });
-    else if (u.device === 'emp') this.shock(u);
-    this.events.push({ type: 'device', unit: u });
+    } else if (id === 'smoke') this.arena.clouds.push({ x: u.mech.x, z: u.mech.z, radius: SMOKE.radius, left: SMOKE.time });
+    else if (id === 'emp') this.shock(u);
+    else if (id === 'decoy') this.lure(u);
+    this.events.push({ type: 'device', unit: u, device: id });
+  }
+
+  /** What holding Y uses: the chosen tool, or else the first equipment on the wheel. */
+  get quick(): DeviceId | null {
+    const list = Object.keys(this.player.devices) as DeviceId[];
+    return list.find((d) => d === this.tool) ?? list[0] ?? null;
+  }
+
+  /** Throw a decoy to the place that is aimed at, or as far as it flies. */
+  private lure(u: Unit): void {
+    const from = centre(u);
+    const far = Math.max(1, distance2d(from, u.aim) / DECOY.range);
+    const at = { x: from.x + (u.aim.x - from.x) / far, z: from.z + (u.aim.z - from.z) / far };
+    this.decoys.push({ ...from, age: 0, from, to: { ...at, y: this.arena.ground(at.x, at.z, 999) } });
+  }
+
+  private stepDecoys(dt: number): void {
+    for (const d of this.decoys) {
+      const before = d.age - DECOY.flight;
+      d.age += dt;
+      const k = Math.min(1, d.age / DECOY.flight);
+      const mix = (a: number, b: number) => a + (b - a) * k;
+      Object.assign(d, { x: mix(d.from.x, d.to.x), y: mix(d.from.y, d.to.y) + 4 * k * (1 - k) * 14, z: mix(d.from.z, d.to.z) });
+      const now = d.age - DECOY.flight;
+      if (now < 0 || Math.floor(now / DECOY.gap) === Math.floor(before / DECOY.gap)) continue;
+      this.disturb(d, DECOY.reach, DECOY.noise);
+      this.events.push({ type: 'decoy', at: { x: d.x, y: d.y, z: d.z } });
+    }
+    this.decoys = this.decoys.filter((d) => d.age < DEVICES.decoy.time);
   }
 
   /** Every enemy around shuts down, and missiles fall apart. */
@@ -768,23 +813,25 @@ export class Battle {
     if (worst) worst.armor = Math.min(worst.maxArmor * REPAIR.most, worst.armor + amount);
   }
 
-  private uncloak(u: Unit): void {
-    u.active = 0;
-    this.events.push({ type: 'deviceOver', unit: u });
+  private stopDevice(u: Unit, id: DeviceId): void {
+    u.devices[id]!.active = 0;
+    this.events.push({ type: 'deviceOver', unit: u, device: id });
   }
 
-  private stepDevice(u: Unit, dt: number): void {
-    if (!u.device) return;
-    if (u.active <= 0) {
-      u.charge = Math.min(1, u.charge + dt / DEVICES[u.device].reload);
-      return;
+  private stepDevices(u: Unit, dt: number): void {
+    for (const id of Object.keys(u.devices) as DeviceId[]) {
+      const d = u.devices[id]!;
+      if (d.active <= 0) {
+        d.charge = Math.min(1, d.charge + dt / DEVICES[id].reload);
+        continue;
+      }
+      // Standing still, the cloak uses less than half of the energy.
+      const drain = id === 'cloak' ? 0.4 + 0.6 * Math.min(1, Math.abs(u.mech.speed) / 22) : 1;
+      d.active = u.shutdown ? 0 : Math.max(0, d.active - dt * drain);
+      if (id === 'cloak' && !u.shutdown) d.charge = d.active / DEVICES.cloak.time;
+      if (d.active === 0) this.stopDevice(u, id);
+      else if (id === 'repair') this.repair(u, REPAIR.perSecond * dt);
     }
-    // Standing still, the cloak uses less than half of the energy.
-    const drain = u.device === 'cloak' ? 0.4 + 0.6 * Math.min(1, Math.abs(u.mech.speed) / 22) : 1;
-    u.active = u.shutdown ? 0 : Math.max(0, u.active - dt * drain);
-    if (u.device === 'cloak' && !u.shutdown) u.charge = u.active / DEVICES.cloak.time;
-    if (u.active === 0) this.events.push({ type: 'deviceOver', unit: u });
-    if (u.device === 'repair' && u.active > 0) this.repair(u, REPAIR.perSecond * dt);
   }
 
   /** Distance of the nearest guided missile that is flying at the player, or null. */
@@ -840,7 +887,7 @@ export class Battle {
       if (u.ai?.order === 'attack' && u.ai.leader && !(u.target && alive(u.target))) u.ai.order = 'follow';
       if (u.player) this.stepPlayer(u, input, dt);
       else this.stepAi(u, dt);
-      this.stepDevice(u, dt);
+      this.stepDevices(u, dt);
       this.updateLock(u, dt);
       this.stepMounts(u, dt);
       if (u.fallen !== null) this.giveUp(u, dt);
@@ -1112,7 +1159,7 @@ export class Battle {
     m.pending = spec.salvo;
     m.warm = Math.min(1, m.warm + 0.045);
     // Firing gives a cloaked mech away.
-    if (cloaked(u)) this.uncloak(u);
+    if (cloaked(u)) this.stopDevice(u, 'cloak');
     if (u.team === 0) {
       u.flare = Math.min(1, u.flare + (m.spec.quiet ? 0.25 : 0.7));
       this.disturb(u.mech, loudness(m.spec), 0.5);
@@ -1393,7 +1440,7 @@ export class Battle {
     if (!target) return;
     if (target.player) this.record.damageTaken += damage;
     if (alive(target)) this.provoke(target, owner, spec);
-    if (spec.burn && alive(target) && !(target.device === 'shield' && target.active > 0)) {
+    if (spec.burn && alive(target) && !working(target, 'shield')) {
       target.heat += spec.burn;
       this.overheat(target);
     }
@@ -1444,15 +1491,12 @@ export class Battle {
     const s = u.sections[id]!;
     if (s.core <= 0) return;
     if (u.player && u.chassis.id === 'kolos' && this.kit.working > 0) damage *= BULWARK.damage;
-    if (u.device === 'shield' && u.active > 0 && u.shield > 0) {
+    if (working(u, 'shield') && u.shield > 0) {
       const taken = Math.min(u.shield, damage);
       u.shield -= taken;
       damage -= taken;
       this.events.push({ type: 'absorbed', unit: u });
-      if (u.shield <= 0) {
-        u.active = 0;
-        this.events.push({ type: 'deviceOver', unit: u });
-      }
+      if (u.shield <= 0) this.stopDevice(u, 'shield');
       if (damage <= 0) return;
     }
     const absorbed = Math.min(s.armor, damage);
@@ -1509,7 +1553,7 @@ export class Battle {
   /** The machine is out of the fight, but it stays there in one piece. */
   private disable(u: Unit, by: Unit, cause: 'pilot' | 'guns' | 'surrender'): void {
     u.disabled = true;
-    u.active = 0;
+    for (const d of Object.values(u.devices)) d.active = 0;
     u.mech.thrusting = false;
     this.events.push({ type: 'disabled', unit: u, cause });
     this.lose(u, by);

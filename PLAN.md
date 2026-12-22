@@ -28,7 +28,7 @@ Hotové a hrané na iPhone s ovládačom:
 
 - 5 misií (Silent Valley je o plížení), aréna, výcvik a strelnica v hangári
 - 5 mechov s vlastným kokpitom, dielňa so zbraňami, modulmi a systémami, nákup mechov a opravy
-- dve sady zbraní a kruh zbraní, zariadenia, svetlice, podpora zhora, špeciálna funkcia každého mecha
+- dve sady zbraní a kruh nástrojov (výber v dielni: podpora zhora, míny, zariadenia, návnada; reflektor má každý mech), svetlice, špeciálna funkcia každého mecha
 - vyradený mech: bez hlavy ostane stáť bez pilota, bez oboch nôh leží a strieľa, kým sa nevzdá; stroj ostáva na mape a dá sa dostreliť (`disable` a `topple` v `src/sim/battle.ts`); hráč v oboch prípadoch prehráva
 - veže (Turret, AA tower) majú hlavu so zbraňami a podstavec (`TOWER_HEAD` v `src/sim/unit.ts`): bez hlavy ostanú stáť odzbrojené, bez podstavca padnú celé
 - pechota, vozidlá, spojenecké jednotky a wingman s rozkazmi, režim odstreľovača, označovanie cieľov

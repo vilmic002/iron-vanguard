@@ -11,11 +11,13 @@ export const CURIOUS = 0.35;
 /** Half of the angle in which a guard sees well. */
 const FIELD = 1.15;
 const BEHIND = 0.4;
+/** How much farther a mech with its headlight on is seen */
+const LAMP = 1.6;
 
 /** How far others see a unit, as a share of their sight. Small, slow, cool and quiet is hard to see. */
 export function signature(u: Unit): number {
   const pace = Math.min(1, Math.abs(u.mech.speed) / 22);
-  return u.chassis.signature * (0.6 + 0.4 * pace) * (0.85 + 0.4 * (u.heat / u.heatCap)) * (u.silent ? 0.6 : 1) * (u.mech.thrusting ? 1.5 : 1) * (1 + u.flare * 0.8);
+  return u.chassis.signature * (0.6 + 0.4 * pace) * (0.85 + 0.4 * (u.heat / u.heatCap)) * (u.silent ? 0.6 : 1) * (u.lamp ? LAMP : 1) * (u.mech.thrusting ? 1.5 : 1) * (1 + u.flare * 0.8);
 }
 
 /** How far the steps can be heard, in metres. */

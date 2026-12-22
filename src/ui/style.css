@@ -156,6 +156,7 @@ h5 { margin: 0; font-size: 9.5px; font-weight: 400; color: #8fa797; text-align: 
 .bay.none { min-height: 26px; border-style: dashed; opacity: .4; }
 .bay.on, .frame.on { outline: 2px solid #ffc04a; outline-offset: 0; background: #2a2712; }
 .sockets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 2px; } .bay.module { padding-left: 9px; min-height: 42px; }
+.sockets.tools { grid-template-columns: repeat(4, 1fr); }
 .picker { width: 100%; font-size: 11.5px; } .picker th, .picker td { text-align: right; padding: 0 7px; } .picker td { height: 27px; border-bottom: 1px solid rgba(47,74,59,.7); }
 .picker td:first-child { text-align: left; color: #fff; border-left: 3px solid #46584e; }
 .picker .energy td:first-child { border-left-color: #e0705c; } .picker .ballistic td:first-child { border-left-color: #d8b04c; } .picker .missile td:first-child { border-left-color: #66b87e; } .picker .device td:first-child { border-left-color: #6ab0ea; }

@@ -64,13 +64,14 @@ export interface Unit {
   /** Seconds that a fallen one has had nobody to shoot at, and who brought it down */
   idle: number;
   felledBy: Unit | null;
-  /** Equipment used by hand: how far it is charged, seconds it still works, damage the shield still takes. */
-  device: DeviceId | null;
-  charge: number;
-  active: number;
+  /** Equipment used by hand: how far each piece is charged and seconds it still works. */
+  devices: Partial<Record<DeviceId, { charge: number; active: number }>>;
+  /** Damage the shield still takes */
   shield: number;
   /** The reactor runs at low power: slow, badly cooled, hard to notice. */
   silent: boolean;
+  /** The headlight is on. */
+  lamp: boolean;
   /** Light and heat of the last shots, 0..1. */
   flare: number;
   /** Time until the interceptor can shoot again. */
@@ -97,7 +98,7 @@ const mount = (slot: Hardpoint, id: WeaponId): Mount =>
 function base(id: number, team: Team, chassis: Chassis, mech: MechState) {
   return {
     id, team, player: false, chassis, mech, heat: 0, shutdown: false, target: null, lock: 0, power: 1, tag: '',
-    deadFor: null, disabled: false, fallen: null, idle: 0, felledBy: null, intercept: 0, device: null, charge: 1, active: 0, shield: 0, silent: false, flare: 0, ai: null, hologram: null, stagger: 0, lunge: 0, cargo: false, aim: { x: mech.x, y: mech.y + 6, z: mech.z - 100 },
+    deadFor: null, disabled: false, fallen: null, idle: 0, felledBy: null, intercept: 0, devices: {}, shield: 0, silent: false, lamp: false, flare: 0, ai: null, hologram: null, stagger: 0, lunge: 0, cargo: false, aim: { x: mech.x, y: mech.y + 6, z: mech.z - 100 },
   };
 }
 
@@ -115,7 +116,7 @@ export function createMechUnit(
   }
   return {
     ...base(id, team, chassis, createMech(arena, at.x, at.z, heading)),
-    name: chassis.name, loadout, mounts, sections, modules: loadout.modules, device: loadout.modules.find(isDevice) ?? null,
+    name: chassis.name, loadout, mounts, sections, modules: loadout.modules, devices: Object.fromEntries(loadout.tools.filter(isDevice).map((d) => [d, { charge: 1, active: 0 }])),
     mobility: { chassis, maxSpeed: stats.speed, jetTime: stats.jetTime, jetThrust: stats.jetThrust * (arena.gravity / 14) ** 0.5 },
     heatCap: stats.heatCap, cooling: stats.cooling * coolingFactor,
     coolant: loadout.modules.includes('coolant') ? 2 : 1,
@@ -144,8 +145,9 @@ export function createVehicle(id: number, team: Team, kind: VehicleId, arena: Ar
 export const alive = (u: Unit) => u.deadFor === null;
 /** Whether shots and machines run into it. */
 export const solid = (u: Unit) => alive(u) || u.disabled;
+export const working = (u: Unit, id: DeviceId) => (u.devices[id]?.active ?? 0) > 0;
 /** Hidden from everyone who is not close. */
-export const cloaked = (u: Unit) => u.device === 'cloak' && u.active > 0;
+export const cloaked = (u: Unit) => working(u, 'cloak');
 /** From how near a cloaked unit is noticed: whoever stands still can be much nearer than whoever runs. */
 export const cloakReach = (u: Unit) => 14 + 31 * Math.min(1, Math.abs(u.mech.speed) / 22) * (u.silent ? 0.6 : 1);
 export const sectionAlive = (u: Unit, s: SectionId) => (u.sections[s]?.core ?? 0) > 0;

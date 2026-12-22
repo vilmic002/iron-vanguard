@@ -29,11 +29,12 @@ Zvuky, hlasy a hudba sú nahrávky v `src/audio`, vytvárajú ich `scripts/sound
 | Mierenie trupom | pravá páčka | šípky |
 | Vycentrovať trup | R3 | X |
 | Zbrane (jedna na každom tlačidle) | RT LT LB B | J K L U |
-| Druhá sada zbraní / kruh zbraní | RB / podržať RB | E / podržať I |
+| Druhá sada zbraní / kruh nástrojov | RB / podržať RB | E / podržať I |
 | Skokové motory | A (držať) | medzerník |
 | Vypustiť chladivo | D-pad ← (držať) | F |
 | Vybrať cieľ / cieľ, na ktorý mierim | X / podržať X | T / G |
 | Kokpit alebo pohľad zvonka | Y | C |
+| Použiť vybraný nástroj / podpora zhora | D-pad ↓ / podržať D-pad ↓ | 2 / – |
 | Priblíženie / tempomat | L3 / podržať L3 | Z / V |
 | Nočné videnie, termovízia / výkon | View / podržať View | N / P |
 | Wingman: útoč, za mnou, stoj, voľne | D-pad ↑ ↓ ← → | 1 2 3 4 |

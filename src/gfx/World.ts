@@ -8,6 +8,7 @@ import type { Battle, BattleEvent, Projectile } from '../sim/battle';
 import { CHASE, cameraPose, type CameraMode } from '../sim/camera';
 import { CHASSIS, CHASSIS_IDS, VEHICLES, type ChassisId } from '../sim/chassis';
 import { defaultLoadout } from '../sim/loadout';
+import { Headlight } from './Headlight';
 import type { MechState } from '../sim/mech';
 import type { MissionDef } from '../sim/missions';
 import { alive, type Unit } from '../sim/unit';
@@ -71,9 +72,11 @@ export function dispose(root: Object3D): void {
   materials.forEach((m) => m.dispose());
 }
 
-// Lights of explosions that are out, or too far away, cost nothing.
-ShaderChunk.lights_fragment_begin = ShaderChunk.lights_fragment_begin.replace(
-  /(getPointLightInfo\([^;]*;[\s\S]*?)(RE_Direct\([^;]*;)/, '$1if ( directLight.visible ) { $2 }');
+// Lights of explosions and the headlight cost nothing where they do not shine.
+for (const info of ['getPointLightInfo', 'getSpotLightInfo']) {
+  ShaderChunk.lights_fragment_begin = ShaderChunk.lights_fragment_begin.replace(
+    new RegExp(`(${info}\\([^;]*;[\\s\\S]*?)(RE_Direct\\([^;]*;)`), '$1if ( directLight.visible ) { $2 }');
+}
 
 /** An attack aircraft; its shape is shared by all of them. */
 let planeShape: BufferGeometry | null = null;
@@ -107,6 +110,7 @@ export class World {
   private readonly look: BiomeLook;
   private readonly sky: Sky;
   private readonly sun: DirectionalLight;
+  private readonly headlight = new Headlight();
   private readonly buildings: Buildings;
   private readonly effects: Effects;
   private readonly scenery: Scenery;
@@ -172,7 +176,7 @@ export class World {
       water.receiveShadow = true;
       this.scene.add(water);
     }
-    this.scene.add(this.troops.group, this.beacon, this.sky.mesh, buildGround(arena.terrain, surfaces), this.buildings.group, this.scenery.group, this.effects.group, this.camera);
+    this.scene.add(this.troops.group, this.beacon, this.sky.mesh, buildGround(arena.terrain, surfaces), this.buildings.group, this.scenery.group, this.effects.group, this.headlight.group, this.camera);
   }
 
   /** Change what there is to draw, to measure what the device can do. */
@@ -308,7 +312,7 @@ export class World {
     this.effects.units(battle.units, dt);
     this.effects.buildings(this.arena.buildings, dt);
     this.moveParts(dt);
-    this.effects.mines(battle.mines);
+    this.effects.mines(battle.mines, battle.decoys);
     this.troops.update(battle.infantry, this.camera.position);
     this.guide(battle, shot !== null);
     for (const p of this.planes) {
@@ -328,6 +332,9 @@ export class World {
     else this.placeCamera(player, mode, state, dt);
     this.open = shot ? 0 : clamp(this.open + (this.zoom ? dt : -dt) * 9, 0, 1);
     this.moveSun(player.mech);
+    // Light is not heat: the thermal view does not show it.
+    const { unit } = player;
+    this.headlight.update(cameraPose(player.mech, unit.chassis, 'cockpit', this.arena), unit.lamp && !unit.shutdown && alive(unit) && this.vision !== 2, shot !== null || mode === 'chase');
     this.sky.time = this.time;
     const walkers = views.filter(({ unit }) => alive(unit) && !unit.mech.airborne && unit.chassis.speed > 0).map(({ mech, unit }) => ({ x: mech.x, z: mech.z, radius: unit.chassis.radius }));
     for (const { x, z } of this.scenery.trample(walkers, dt)) this.effects.dustCloud({ x, y: this.arena.terrain.height(x, z) + 3, z }, 7, 1.6);
