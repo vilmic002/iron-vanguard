@@ -1,6 +1,6 @@
 import type { Battle } from './battle';
 import { CHASSIS, CHASSIS_IDS, SECTIONS, type ChassisId } from './chassis';
-import { defaultLoadout, problems, type Loadout } from './loadout';
+import { defaultLoadout, modernize, problems, type Loadout } from './loadout';
 import { defaultSets, tidy } from './sets';
 import { MISSIONS, type MissionDef, type MissionId } from './missions';
 
@@ -37,6 +37,7 @@ export function parseSave(text: string | null): Save {
   try {
     const s = JSON.parse(text) as Save;
     if (s.version !== 2 || !Number.isFinite(s.credits) || !s.owned.includes(s.current)) return newSave();
+    for (const l of Object.values(s.loadouts)) modernize(l);
     for (const id of CHASSIS_IDS) if (s.loadouts[id]?.chassis !== id || problems(s.loadouts[id]).includes('Invalid loadout')) s.loadouts[id] = defaultLoadout(id);
     for (const l of Object.values(s.loadouts)) {
       // Saves from before the weapon sets had groups of weapons instead.

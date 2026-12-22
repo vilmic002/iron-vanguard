@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NO_INPUT, type Battle } from '../src/sim/battle';
-import { SHIELD, defaultLoadout, problems, type ModuleId } from '../src/sim/loadout';
+import { SHIELD, defaultLoadout, problems, type DeviceId, type GearId } from '../src/sim/loadout';
 import { cameraPose } from '../src/sim/camera';
 import type { SectionId } from '../src/sim/chassis';
 import { condition } from '../src/sim/unit';
@@ -9,9 +9,9 @@ import { WEAPONS, type WeaponId } from '../src/sim/weapons';
 import { missionBattle, run } from './helpers';
 
 const hurt = (b: Battle, damage: number) => (b as unknown as { damageUnit(...a: unknown[]): void }).damageUnit(b.player, 'ct', damage, b.player);
-const battle = (module: ModuleId | null, weapons: Record<string, WeaponId> = {}) => {
+const battle = (device: DeviceId | null, weapons: Record<string, WeaponId> = {}) => {
   const l = defaultLoadout('kondor');
-  if (module) l.modules = [module];
+  if (device) l.tools = [device];
   Object.assign(l.weapons, weapons);
   const b = missionBattle('canyon', l, 1);
   b.units = b.units.filter((u) => u.tag !== 'company');
@@ -20,9 +20,25 @@ const battle = (module: ModuleId | null, weapons: Record<string, WeaponId> = {})
 };
 
 describe('equipment used by hand', () => {
-  it('a mech carries at most one device', () => {
-    const l = { ...defaultLoadout('kolos'), modules: ['shield', 'cloak'] as ModuleId[], armor: 5 };
-    expect(problems(l)).not.toEqual([]);
+  it('a mech carries each tool once and as many as it has places for', () => {
+    const l = (tools: GearId[]) => ({ ...defaultLoadout('kolos'), tools, armor: 5 });
+    expect(problems(l(['shield', 'cloak', 'emp']))).toEqual([]);
+    expect(problems(l(['shield', 'shield']))).not.toEqual([]);
+    expect(problems(l(['shield', 'cloak', 'emp', 'smoke']))).not.toEqual([]);
+  });
+
+  it('two devices work and recharge side by side', () => {
+    const l = defaultLoadout('kolos');
+    l.tools = ['shield', 'emp'];
+    const b = missionBattle('range', l, 1);
+    const { devices } = b.player;
+    b.activate('emp');
+    b.activate('shield');
+    expect(devices.shield!.active).toBeGreaterThan(0);
+    run(b, NO_INPUT, 1);
+    expect(devices.emp!.active).toBe(0);
+    expect(devices.emp!.charge).toBeGreaterThan(0);
+    expect(devices.shield!.active).toBeGreaterThan(5);
   });
 
   it('flares lead missiles astray and break the lock', () => {
@@ -46,11 +62,11 @@ describe('equipment used by hand', () => {
     expect(condition(b.player)).toBe(before);
     hurt(b, 15);
     expect(condition(b.player)).toBeLessThan(before);
-    expect(b.player.active).toBe(0);
+    expect(b.player.devices.shield!.active).toBe(0);
     b.activate();
-    expect(b.player.active).toBe(0);
+    expect(b.player.devices.shield!.active).toBe(0);
     run(b, NO_INPUT, 33);
-    expect(b.player.charge).toBe(1);
+    expect(b.player.devices.shield!.charge).toBe(1);
   });
 
   it('nobody sees a cloaked mech from afar until it fires', () => {
@@ -64,7 +80,7 @@ describe('equipment used by hand', () => {
     run(b, NO_INPUT, 6);
     expect(tank.target).not.toBe(player);
     run(b, { ...NO_INPUT, fire: [true, true, true, true] } as never, 0.5);
-    expect(player.active).toBe(0);
+    expect(player.devices.cloak!.active).toBe(0);
   });
 });
 
@@ -73,21 +89,21 @@ describe('cloak battery', () => {
     const b = battle('cloak');
     const { player } = b;
     b.activate();
-    expect(player.active).toBeGreaterThan(0);
+    expect(player.devices.cloak!.active).toBeGreaterThan(0);
     run(b, NO_INPUT, 5);
-    const left = player.charge;
+    const left = player.devices.cloak!.charge;
     expect(left).toBeLessThan(0.95);
     expect(left).toBeGreaterThan(0.7);
     b.activate();
-    expect(player.active).toBe(0);
+    expect(player.devices.cloak!.active).toBe(0);
     b.activate();
-    expect(player.active).toBeGreaterThan(0);
+    expect(player.devices.cloak!.active).toBeGreaterThan(0);
     b.activate();
     run(b, NO_INPUT, 12);
-    expect(player.charge).toBe(1);
+    expect(player.devices.cloak!.charge).toBe(1);
     b.activate();
     run(b, NO_INPUT, 60);
-    expect(player.active).toBe(0);
+    expect(player.devices.cloak!.active).toBe(0);
   });
 });
 

@@ -1,27 +1,27 @@
 import { SPECIALS, SUPPORT, SUPPORT_CHARGES, type SupportId } from './abilities';
 import type { Battle } from './battle';
-import { CLOAK_START, DEVICES, MODULES, isDevice, type DeviceId } from './loadout';
+import { CLOAK_START, DEVICES, type DeviceId } from './loadout';
 import type { Unit } from './unit';
 
 /** What the player chooses on the tool wheel and uses with one button. */
 export type ToolId = 'sneak' | SupportId | DeviceId;
 
+const short = (name: string, text: string) => ({ name, text });
+/** Name and a few words for the wheel */
 export const TOOLS: Record<ToolId, { name: string; text: string }> = {
-  sneak: { name: 'SNEAK', text: 'Crouch and walk quietly, again to stand up' },
+  sneak: short('SNEAK', 'Crouch and walk quietly, again to stand up'),
   strike: SUPPORT.strike, mines: SUPPORT.mines, shells: SUPPORT.shells,
-  shield: { name: MODULES.shield.name, text: 'Absorbs 45 damage for up to 7 s' },
-  cloak: { name: MODULES.cloak.name, text: 'Almost invisible, again to switch it off' },
-  repair: { name: MODULES.repair.name, text: 'Restore up to 60 armor in 12 s' },
-  emp: { name: MODULES.emp.name, text: 'Shuts down every enemy within 95 m' },
-  smoke: { name: MODULES.smoke.name, text: 'A cloud that nobody sees through' },
+  shield: short('ENERGY SHIELD', 'Absorbs 45 damage for up to 7 s'),
+  cloak: short('CLOAK', 'Almost invisible, again to switch it off'),
+  repair: short('REPAIR DRONES', 'Restore up to 60 armor in 12 s'),
+  emp: short('SHOCK PULSE', 'Shuts down every enemy within 95 m'),
+  smoke: short('SMOKE LAUNCHER', 'A cloud that nobody sees through'),
 };
 
 export const isSupport = (id: ToolId): id is SupportId => id in SUPPORT;
 
 /** Everything on the wheel of a mech, in the order in which it lies there. */
-export function toolsOf(u: Unit): ToolId[] {
-  return ['sneak', 'strike', 'mines', ...(u.chassis.id === 'kondor' ? ['shells' as const] : []), ...u.modules.filter(isDevice)];
-}
+export const toolsOf = ({ chassis, loadout }: Unit): ToolId[] => ['sneak', ...(loadout?.tools ?? []), ...(chassis.id === 'kondor' ? ['shells' as const] : [])];
 export const supportsOf = (u: Unit): SupportId[] => toolsOf(u).filter(isSupport);
 
 export interface ToolState {
@@ -44,9 +44,10 @@ export function toolState(b: Battle, id: ToolId): ToolState {
     return kit.support ? { state: 'ready', level: 1, text: `${kit.support}×` } : { state: 'waiting', level: kit.supportTimer / reload, text: `${Math.ceil(reload - kit.supportTimer)} s` };
   }
   const { time, reload } = DEVICES[id];
-  const on = u.active > 0;
-  const level = on ? u.active / time : u.charge;
-  const state = on ? 'on' : u.charge < (id === 'cloak' ? CLOAK_START : 1) ? 'waiting' : 'ready';
+  const { active, charge } = u.devices[id] ?? { active: 0, charge: 0 };
+  const on = active > 0;
+  const level = on ? active / time : charge;
+  const state = on ? 'on' : charge < (id === 'cloak' ? CLOAK_START : 1) ? 'waiting' : 'ready';
   if (level === 1 && !on) return { state, level, text: 'READY' };
-  return { state, level, text: id === 'cloak' ? `${Math.round(level * 100)} %` : `${Math.ceil(on ? u.active : (1 - u.charge) * reload)} s` };
+  return { state, level, text: id === 'cloak' ? `${Math.round(level * 100)} %` : `${Math.ceil(on ? active : (1 - charge) * reload)} s` };
 }

@@ -742,7 +742,7 @@ function range(): MissionScript {
         s.core = s.maxCore;
       }
       p.coolant = Math.min(p.modules.includes('coolant') ? 2 : 1, p.coolant + dt * 0.1);
-      if (p.active <= 0) p.charge = Math.min(1, p.charge + dt * 0.15);
+      for (const d of Object.values(p.devices)) if (d.active <= 0) d.charge = Math.min(1, d.charge + dt * 0.15);
     },
   };
 }

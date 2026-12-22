@@ -206,20 +206,20 @@ describe('built-in abilities', () => {
   });
 
   it('smoke hides, repair drones restore armor, the pulse shuts down', () => {
-    const b = field('sakal', {}, (l) => { l.modules = ['smoke']; });
+    const b = field('sakal', {}, (l) => { l.tools = ['smoke']; });
     const from = { x: 0, y: 12, z: -60 };
     expect(b.arena.clear(from, centre(b.player))).toBe(true);
     b.activate();
     expect(b.arena.clear(from, centre(b.player))).toBe(false);
     run(b, NO_INPUT, 14);
     expect(b.arena.clear(from, centre(b.player))).toBe(true);
-    const c = field('sakal', {}, (l) => { l.modules = ['repair']; });
+    const c = field('sakal', {}, (l) => { l.tools = ['repair']; });
     c.player.sections.ct!.armor = 1;
     const low = condition(c.player);
     c.activate();
     run(c, NO_INPUT, 12);
     expect(condition(c.player)).toBeGreaterThan(low);
-    const d = field('sakal', {}, (l) => { l.modules = ['emp']; });
+    const d = field('sakal', {}, (l) => { l.tools = ['emp']; });
     const [near, far] = [foe(d, 0, -60), foe(d, 0, -200)];
     d.activate();
     expect([near.shutdown, far.shutdown]).toEqual([true, false]);

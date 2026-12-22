@@ -417,11 +417,11 @@ export class Sound {
           break;
         case 'device':
           if (!e.unit.player) break;
-          if (e.unit.device === 'smoke') this.hiss(900, 1.6, 0.4, HERE);
-          else if (e.unit.device === 'repair') this.tones([520, 660, 520, 660], 'triangle', 0.07, 0.12);
-          else if (e.unit.device === 'emp') break;
-          else if (e.unit.device === 'shield') this.tone('sine', 90, 420, 0.7, 0.2);
-          else if (e.unit.device === 'cloak') this.shimmer(true);
+          if (e.device === 'smoke') this.hiss(900, 1.6, 0.4, HERE);
+          else if (e.device === 'repair') this.tones([520, 660, 520, 660], 'triangle', 0.07, 0.12);
+          else if (e.device === 'emp') break;
+          else if (e.device === 'shield') this.tone('sine', 90, 420, 0.7, 0.2);
+          else if (e.device === 'cloak') this.shimmer(true);
           break;
         case 'flares':
           this.hiss(1800, 0.8, 0.3, HERE, 'highpass');
@@ -463,8 +463,8 @@ export class Sound {
         }
         case 'deviceOver':
           if (!e.unit.player) break;
-          if (e.unit.device === 'cloak') this.shimmer(false);
-          else if (e.unit.device === 'shield') this.tone('sine', 420, 80, 0.5, 0.14);
+          if (e.device === 'cloak') this.shimmer(false);
+          else if (e.device === 'shield') this.tone('sine', 420, 80, 0.5, 0.14);
           break;
         case 'absorbed':
           if (e.unit.player && this.timers.mark <= 0) {

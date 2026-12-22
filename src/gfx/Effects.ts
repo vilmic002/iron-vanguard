@@ -317,8 +317,8 @@ export class Effects {
           break;
         }
         case 'device':
-          if (e.unit.device === 'smoke') this.screen(e.unit.mech);
-          else if (e.unit.device === 'repair') this.sparks(torsoPoint(e.unit, { x: 0, y: 2, z: 0 }), 14, 0x90d0ff);
+          if (e.device === 'smoke') this.screen(e.unit.mech);
+          else if (e.device === 'repair') this.sparks(torsoPoint(e.unit, { x: 0, y: 2, z: 0 }), 14, 0x90d0ff);
           break;
         case 'pulse':
           this.flash(e.at, 0x80b8ff, 1600, 0.5);

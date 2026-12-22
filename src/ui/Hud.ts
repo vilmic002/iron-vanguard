@@ -7,10 +7,10 @@ import { dyed, type Shape } from '../gfx/silhouette';
 import { BARRAGE, BOMBS, MINES, SPECIALS, SUPPORT, SUPPORT_CHARGES, type SupportId } from '../sim/abilities';
 import { FADE, SCAN, type Contact } from '../sim/contacts';
 import { chart } from './chart';
-import { MODULES, SHIELD } from '../sim/loadout';
+import { GEAR, SHIELD } from '../sim/loadout';
 import { groupLabel, setLabel, usesRightBumper } from '../input/layout';
 import { GROUPS, SET_NAMES, buttonOf } from '../sim/sets';
-import { TOOLS, toolState, toolsOf, type ToolId } from '../sim/tools';
+import { TOOLS, supportsOf, toolState, toolsOf, type ToolId } from '../sim/tools';
 import { spoke } from './wheel';
 import type { Battle, BattleEvent, Objective } from '../sim/battle';
 import { standing } from '../sim/infantry';
@@ -18,7 +18,7 @@ import { SECTION_NAMES, type ChassisId, type SectionId } from '../sim/chassis';
 import { awake } from '../sim/sparring';
 import { CURIOUS, HUNTER, signature } from '../sim/stealth';
 import type { MissionDef } from '../sim/missions';
-import { cloakReach, cloaked, alive, centre, condition, mountAlive, type Mount, type Order, type Unit } from '../sim/unit';
+import { cloakReach, cloaked, alive, centre, condition, mountAlive, working, type Mount, type Order, type Unit } from '../sim/unit';
 import { bearing, clamp, distance2d, wrapAngle, type Vec2, type Vec3 } from '../sim/vec';
 
 /** Colour of the instruments, which differs from mech to mech: full, half and faint; then title bar, letters on it, glass */
@@ -274,11 +274,12 @@ export class Hud {
     const { player } = battle;
     this.inside = s.inside;
     this.shape = s.shape;
-    if (player.active > 0 && (player.device === 'shield' || player.device === 'cloak')) {
+    const shielded = working(player, 'shield');
+    if (shielded || cloaked(player)) {
       // A coloured rim shows from inside that the shield or the cloak works.
       const g = c.createRadialGradient(w / 2, h / 2, h * 0.5, w / 2, h / 2, w * 0.56);
       g.addColorStop(0, 'rgba(0,0,0,0)');
-      g.addColorStop(1, player.device === 'shield' ? `rgba(60,140,255,${0.14 + 0.3 * (player.shield / SHIELD)})` : 'rgba(120,190,200,.3)');
+      g.addColorStop(1, shielded ? `rgba(60,140,255,${0.14 + 0.3 * (player.shield / SHIELD)})` : 'rgba(120,190,200,.3)');
       c.fillStyle = g;
       c.fillRect(0, 0, w, h);
     }
@@ -298,7 +299,7 @@ export class Hud {
     this.paint('right', s.inside, 4, 3, (r) => this.status(r, battle, s.hints));
     this.paint('weapons', s.inside, 4, 1, (r) => this.weapons(r, battle));
     this.paint('tasks', s.inside, 4, 3, (r) => this.tasks(r, battle));
-    const modes = [s.cruise && 'CRUISE', s.vision === 1 && 'NIGHT VISION', s.vision === 2 && 'THERMAL', player.silent && 'SNEAKING', player.active > 0 && ({ shield: 'SHIELD', cloak: 'CLOAKED', repair: 'REPAIRING', emp: '', smoke: 'SMOKE' } as const)[player.device!],
+    const modes = [s.cruise && 'CRUISE', s.vision === 1 && 'NIGHT VISION', s.vision === 2 && 'THERMAL', player.silent && 'SNEAKING', ...(['shield', 'cloak', 'repair', 'smoke'] as const).map((d) => working(player, d) && ({ shield: 'SHIELD', cloak: 'CLOAKED', repair: 'REPAIRING', smoke: 'SMOKE' } as const)[d]),
       battle.kit.working > 0 && SPECIALS[player.chassis.id as ChassisId].short, battle.contacts.scanning > 0 && 'SCANNING'].filter((m): m is Exclude<typeof m, false> => !!m);
     // From how near the cloak is of no use
     const near = cloaked(player) ? ` < ${Math.round(cloakReach(player))} m` : '';
@@ -622,7 +623,8 @@ export class Hud {
     const { c } = this;
     const { player: u } = b;
     const { w } = r;
-    const step = Math.min(14, (r.h - 15) / (u.mounts.length + (u.device ? 1 : 0)));
+    const device = b.quick;
+    const step = Math.min(14, (r.h - 15) / (u.mounts.length + (device ? 1 : 0)));
     const size = Math.min(10, step - 1);
     this.panel(r);
     this.text(SET_NAMES[b.set]!, r.x + 42, r.y + 6.5, 8.5, AMBER, 'left', true);
@@ -649,16 +651,16 @@ export class Hud {
       this.text(ok ? `${m.spec.range}` : 'LOST', r.x + w - 5, y, size - 0.5, ok && active && !near ? RED : color, 'right');
       if (!ok) this.line(color, 1, r.x + 41, y, r.x + w - 34, y);
     });
-    if (!u.device) return;
+    if (!device) return;
     const y = r.y + 13 + step * (u.mounts.length + 0.5);
-    const { state, level, text } = toolState(b, u.device);
+    const { state, level, text } = toolState(b, device);
     const color = state === 'on' ? BLUE : state === 'waiting' ? AMBER : GREEN;
     this.text(usesRightBumper() ? 'Y' : 'X', r.x + 13, y, size - 0.5, color, 'center', true);
     c.fillStyle = FAINT;
     c.fillRect(r.x + 26, y - 4, 10, 8);
     c.fillStyle = color;
     c.fillRect(r.x + 26, y + 4 - 8 * level, 10, 8 * level);
-    this.text(MODULES[u.device].name, r.x + 42, y, size, color);
+    this.text(GEAR[device].name, r.x + 42, y, size, color);
     this.text(text, r.x + w - 5, y, size - 0.5, color, 'right');
   }
 
@@ -680,14 +682,14 @@ export class Hud {
       c.strokeStyle = on ? AMBER : color;
       c.lineWidth = on ? 2.5 : 1;
       c.strokeRect(bx - 66, by - 19, 132, 38);
-      this.text(t(TOOLS[id].name).toUpperCase(), bx - 59, by - 8, 10.5, on ? AMBER : '#fff', 'left', true);
+      this.text(TOOLS[id].name, bx - 59, by - 8, 10.5, on ? AMBER : '#fff', 'left', true);
       this.text(text, bx - 59, by + 7, 9.5, color);
       if (level < 1) this.bar(bx - 6, by + 5, 64, 4, level, color);
     });
     const { name, text } = TOOLS[chosen];
     c.fillStyle = 'rgba(2,14,9,.8)';
     c.fillRect(x - 125, y - 27, 250, 58);
-    this.text(t(name).toUpperCase(), x, y - 14, 13, AMBER, 'center', true);
+    this.text(name, x, y - 14, 13, AMBER, 'center', true);
     this.text(text, x, y + 3, 9, PALE, 'center');
     this.text('USE IT WITH D-PAD ↓', x, y + 20, 9, GREEN, 'center', true);
     if (!usesRightBumper()) this.text(`VIEW ${t('CAMERA')}`, x, h - this.inset.bottom - 8, 9, PALE, 'center');
@@ -773,7 +775,7 @@ export class Hud {
     const rows: [number, number, string, string, string, string][] = [
       [0, -1, 'MARK', GREEN, `${t('SCAN')}${wait(kit.scan, SCAN.reload)}`, tone(kit.scan === 1, b.contacts.scanning > 0)],
       [1, 0, `${t('FLARES')} ${kit.flares}`, tone(kit.flares > 0, kit.flaring > 0), `${t(special.short)}${kit.working > 0 ? '' : wait(kit.special, special.reload)}`, tone(kit.special === 1, kit.working > 0)],
-      [0, 1, tool.state === 'ready' ? TOOLS[b.tool].name.toUpperCase() : `${t(TOOLS[b.tool].name).toUpperCase()} ${t(tool.text)}`, tone(tool.state === 'ready', tool.state === 'on'), `${t('SUPPORT')} ${kit.support}`, tone(kit.support > 0)],
+      [0, 1, tool.state === 'ready' ? TOOLS[b.tool].name : `${t(TOOLS[b.tool].name)} ${t(tool.text)}`, tone(tool.state === 'ready', tool.state === 'on'), supportsOf(player).length ? `${t('SUPPORT')} ${kit.support}` : '—', tone(kit.support > 0)],
       !b.sparring ? [-1, 0, next ? orders[next] : '—', next ? GREEN : DIM, 'COOLANT', '#7fe4ff']
         : [-1, 0, player.target ? (awake(player.target) ? 'CEASE FIRE' : 'FIGHT ME') : '—', player.target ? GREEN : DIM, 'COOLANT', '#7fe4ff'],
     ];

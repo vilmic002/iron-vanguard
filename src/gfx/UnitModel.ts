@@ -2,9 +2,9 @@ import {
   AdditiveBlending, Color, DoubleSide, Euler, IcosahedronGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Vector3, type BufferGeometry, type Object3D,
 } from 'three';
 import type { Chassis } from '../sim/chassis';
-import type { Loadout } from '../sim/loadout';
+import { isDevice, type Loadout } from '../sim/loadout';
 import { DUCK, strideAt, type MechState } from '../sim/mech';
-import { cloaked, sectionAlive, type Unit } from '../sim/unit';
+import { cloaked, sectionAlive, working, type Unit } from '../sim/unit';
 import { clamp, wrapAngle, type Vec3 } from '../sim/vec';
 import type { WeaponSpec } from '../sim/weapons';
 import { LEGS, mechParts, vehicleParts, type Paint } from './mechShapes';
@@ -249,7 +249,7 @@ export class UnitModel {
     this.last = { speed: m.speed, heading: m.heading, airborne: m.airborne, vy: m.airborne ? m.vy : 0 };
     this.time += dt;
 
-    if (unit && (unit.device || unit.hologram !== null)) this.equipment(unit);
+    if (unit && (unit.loadout?.tools.some(isDevice) || unit.hologram !== null)) this.equipment(unit);
     this.root.position.set(m.x, m.y, m.z);
     this.root.rotation.set(0, m.heading, 0, 'YXZ');
     const nod = this.nod.step(0, dt);
@@ -456,7 +456,7 @@ export class UnitModel {
         o.castShadow = !hide && o !== this.glow;
       });
     }
-    const shielded = unit.device === 'shield' && unit.active > 0;
+    const shielded = working(unit, 'shield');
     if (shielded && !this.bubble) {
       this.bubble = new Mesh(new IcosahedronGeometry(this.chassis.height * 0.68, 3), field);
       this.bubble.position.y = this.chassis.height * 0.5;

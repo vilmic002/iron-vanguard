@@ -467,7 +467,9 @@ function buttons({ pressed, tapped, held, wheel, move, player }: InputFrame): vo
     hud.remark(SET_NAMES[battle.set]!);
   }
   if (held.has(Btn.Down)) {
-    openSupport(s, 'strike');
+    const kind = supportsOf(battle.player)[0];
+    if (kind) openSupport(s, kind);
+    else sound.click('no');
     return;
   }
   if (held.has(Btn.View)) {
@@ -535,7 +537,7 @@ function useTool(s: Session): void {
   const { tool } = battle;
   if (tool === 'sneak') battle.toggleSilent();
   else if (isSupport(tool)) openSupport(s, tool);
-  else battle.activate();
+  else battle.activate(tool);
 }
 
 /** Look down from the sky at the target, or at the ground ahead. */

@@ -10,22 +10,30 @@ export const MODULES = {
   interceptor: { name: 'Anti-missile system', tons: 1.5, text: 'Shoots down incoming missiles' },
   coolant: { name: 'Coolant tank', tons: 1, text: 'Twice as much coolant' },
   flares: { name: 'Flare pack', tons: 1, text: 'Four flares instead of two, reloaded almost twice as fast' },
-  shield: { name: 'Energy shield', tons: 3, text: 'Hold Y: absorbs 45 damage for up to 7 s, costs heat' },
-  cloak: { name: 'Cloak', tons: 3, text: 'Hold Y: on and off. Guards see you only from 14 to 45 m, the slower the nearer. Firing ends it' },
-  repair: { name: 'Repair drones', tons: 2.5, text: 'Hold Y: restore up to 60 armor in 12 s, worst part first' },
-  emp: { name: 'Shock pulse', tons: 2, text: 'Hold Y: shuts down every enemy within 95 m and destroys missiles' },
-  smoke: { name: 'Smoke launcher', tons: 1.5, text: 'Hold Y: a cloud that nobody sees through for 13 s' },
 } as const;
 export type ModuleId = keyof typeof MODULES;
 export const MODULE_IDS = Object.keys(MODULES) as ModuleId[];
 
-/** Equipment that the pilot switches on: seconds it works and seconds it recharges. A mech carries at most one. */
+/** What the pilot uses by hand and chooses on the tool wheel */
+export const GEAR = {
+  strike: { name: 'Air strike', tons: 1, text: 'Eight bombs in a line. Shares its two calls with the minefield' },
+  mines: { name: 'Minefield', tons: 1, text: 'Nine mines from above wait for three minutes. Shares its two calls with the air strike' },
+  shield: { name: 'Energy shield', tons: 3, text: 'Absorbs 45 damage for up to 7 s, costs heat' },
+  cloak: { name: 'Cloak', tons: 3, text: 'On and off. Guards see you only from 14 to 45 m, the slower the nearer. Firing ends it' },
+  repair: { name: 'Repair drones', tons: 2.5, text: 'Restore up to 60 armor in 12 s, worst part first' },
+  emp: { name: 'Shock pulse', tons: 2, text: 'Shuts down every enemy within 95 m and destroys missiles' },
+  smoke: { name: 'Smoke launcher', tons: 1.5, text: 'A cloud that nobody sees through for 13 s' },
+} as const;
+export type GearId = keyof typeof GEAR;
+export const GEAR_IDS = Object.keys(GEAR) as GearId[];
+
+/** Gear that works for a while: seconds it works and seconds it recharges. */
 export const DEVICES = {
   shield: { time: 7, reload: 32 }, cloak: { time: 18, reload: 36 },
   repair: { time: 12, reload: 50 }, emp: { time: 0.6, reload: 38 }, smoke: { time: 13, reload: 24 },
 } as const;
 export type DeviceId = keyof typeof DEVICES;
-export const isDevice = (id: ModuleId): id is DeviceId => id in DEVICES;
+export const isDevice = (id: string): id is DeviceId => id in DEVICES;
 export const SHIELD = 45;
 /** Energy the cloak needs to be switched on */
 export const CLOAK_START = 0.15;
@@ -47,19 +55,23 @@ export interface Loadout {
   /** What the buttons fire, up close and at long range */
   sets: Sets;
   modules: ModuleId[];
+  /** In the order of the tool wheel */
+  tools: GearId[];
   paint: number;
 }
 
 export const engineTons = (c: Chassis, level: number) => Math.round(c.tons * (0.1 + 0.04 * level) * 2) / 2;
 export const engineSpeed = (c: Chassis, level: number) => c.speed * (0.8 + 0.1 * level);
 export const jetTons = (c: Chassis) => (c.tons <= 55 ? 0.5 : c.tons <= 75 ? 1 : 2);
-const frameTons = (c: Chassis) => Math.round(c.tons * 0.3 * 2) / 2;
+/** The two tons left out here are the air strike and the minefield, which every mech once had built in. */
+const frameTons = (c: Chassis) => Math.round(c.tons * 0.3 * 2) / 2 - 2;
 
 export function usedTons(l: Loadout): number {
   const c = CHASSIS[l.chassis];
   let tons = frameTons(c) + engineTons(c, l.engine) + l.armor + l.sinks + l.jets * jetTons(c);
   for (const id of Object.values(l.weapons)) if (id) tons += WEAPONS[id].tons;
   for (const id of l.modules) tons += MODULES[id].tons;
+  for (const id of l.tools) tons += GEAR[id].tons;
   return tons;
 }
 export const freeTons = (l: Loadout) => CHASSIS[l.chassis].tons - usedTons(l);
@@ -69,16 +81,24 @@ export const weaponsFor = (h: Hardpoint) => WEAPON_IDS.filter((id) => fits(h, id
 
 type Preset = Omit<Loadout, 'sets' | 'paint'>;
 const PRESETS: Record<ChassisId, Preset> = {
-  lelek: { chassis: 'lelek', engine: 1, armor: 2, sinks: 0, jets: 0, modules: ['cloak'], weapons: { ra1: 'rifle', la1: null, ct1: 'laserS' } },
-  rys: { chassis: 'rys', engine: 2, armor: 5.5, sinks: 1, jets: 3, modules: [], weapons: { ra1: 'laserM', la1: 'laserM', ct1: null, rt1: 'rockets6' } },
-  sakal: { chassis: 'sakal', engine: 2, armor: 9, sinks: 2, jets: 3, modules: [], weapons: { ra1: 'gunH', ra2: 'laserM', la1: 'laserL', la2: null, lt1: null, rt1: 'rockets6' } },
-  kondor: { chassis: 'kondor', engine: 2, armor: 12.5, sinks: 2, jets: 2, modules: [], weapons: { ra1: 'laserL', ra2: null, la1: 'laserL', la2: null, rt1: 'guided10', lt1: 'rockets6', ct1: 'laserM' } },
-  kolos: { chassis: 'kolos', engine: 2, armor: 17.5, sinks: 4, jets: 0, modules: [], weapons: { ra1: 'cannonH', ra2: 'laserM', la1: 'plasma', la2: 'laserM', rt1: null, lt1: 'guided10', rt2: null, ct1: null } },
+  lelek: { chassis: 'lelek', engine: 1, armor: 2, sinks: 0, jets: 0, modules: [], tools: ['strike', 'mines', 'cloak'], weapons: { ra1: 'rifle', la1: null, ct1: 'laserS' } },
+  rys: { chassis: 'rys', engine: 2, armor: 5.5, sinks: 1, jets: 3, modules: [], tools: ['strike', 'mines'], weapons: { ra1: 'laserM', la1: 'laserM', ct1: null, rt1: 'rockets6' } },
+  sakal: { chassis: 'sakal', engine: 2, armor: 9, sinks: 2, jets: 3, modules: [], tools: ['strike', 'mines'], weapons: { ra1: 'gunH', ra2: 'laserM', la1: 'laserL', la2: null, lt1: null, rt1: 'rockets6' } },
+  kondor: { chassis: 'kondor', engine: 2, armor: 12.5, sinks: 2, jets: 2, modules: [], tools: ['strike', 'mines'], weapons: { ra1: 'laserL', ra2: null, la1: 'laserL', la2: null, rt1: 'guided10', lt1: 'rockets6', ct1: 'laserM' } },
+  kolos: { chassis: 'kolos', engine: 2, armor: 17.5, sinks: 4, jets: 0, modules: [], tools: ['strike', 'mines'], weapons: { ra1: 'cannonH', ra2: 'laserM', la1: 'plasma', la2: 'laserM', rt1: null, lt1: 'guided10', rt2: null, ct1: null } },
 };
 
 export function defaultLoadout(chassis: ChassisId): Loadout {
   const preset = structuredClone(PRESETS[chassis]);
   return { ...preset, sets: defaultSets(preset.weapons), paint: 0 };
+}
+
+/** Loadouts from before the tool wheel: devices were modules, and every mech had an air strike and mines. */
+export function modernize(l: Loadout): void {
+  if (Array.isArray(l.tools)) return;
+  const devices = (l.modules as string[]).filter(isDevice);
+  l.modules = l.modules.filter((m) => !isDevice(m));
+  l.tools = ['strike', 'mines', ...devices.slice(0, 1)];
 }
 
 /** Problems that keep a mech in the hangar. */
@@ -87,7 +107,8 @@ export function problems(l: Loadout): string[] {
   const list: string[] = [];
   if (freeTons(l) < 0) list.push(t('Overweight by {0} t', -freeTons(l)));
   if (!Object.values(l.weapons).some(Boolean)) list.push('No weapons');
-  if (l.armor > c.maxArmor || l.jets > c.maxJets || l.modules.length > c.moduleSlots || l.modules.some((m) => !(m in MODULES)) || l.modules.filter(isDevice).length > 1) list.push('Invalid loadout');
+  if (l.armor > c.maxArmor || l.jets > c.maxJets || l.modules.length > c.moduleSlots || l.modules.some((m) => !(m in MODULES)) 
+    || l.tools.length > c.toolSlots || l.tools.some((x, i) => !(x in GEAR) || l.tools.indexOf(x) !== i)) list.push('Invalid loadout');
   for (const h of c.hardpoints) {
     const id = l.weapons[h.id];
     if (id && !fits(h, id)) list.push('Invalid loadout');

@@ -1,7 +1,9 @@
 import { expect, it } from 'vitest';
 import { NO_INPUT } from '../src/sim/battle';
-import { defaultLoadout } from '../src/sim/loadout';
-import { toolState, toolsOf } from '../src/sim/tools';
+import { newSave, parseSave } from '../src/sim/campaign';
+import { CHASSIS, CHASSIS_IDS } from '../src/sim/chassis';
+import { GEAR_IDS, defaultLoadout, freeTons, problems } from '../src/sim/loadout';
+import { supportsOf, toolState, toolsOf } from '../src/sim/tools';
 import { missionBattle, run } from './helpers';
 
 const battle = (id: 'lelek' | 'sakal' | 'kondor') => missionBattle('range', defaultLoadout(id), 1);
@@ -26,4 +28,43 @@ it('shows what is ready, working or recharging', () => {
   const waiting = toolState(b, 'mines');
   expect(waiting.state).toBe('waiting');
   expect(waiting.text).toMatch(/^\d+ s$/);
+});
+
+it('saves from before the wheel keep their equipment and their weight', () => {
+  const s = newSave();
+  s.credits = 77;
+  // The Jackal as it was, filled to the last half ton, with a device among its modules
+  const l = s.loadouts.sakal;
+  l.tools = ['strike', 'mines', 'emp'];
+  l.modules = ['radar'];
+  l.armor = 1;
+  l.armor += freeTons(l);
+  const old = JSON.parse(JSON.stringify(s));
+  for (const o of Object.values(old.loadouts) as Record<string, unknown>[]) delete o.tools;
+  old.loadouts.sakal.modules = ['radar', 'emp'];
+  old.loadouts.lelek.modules = ['cloak'];
+  const read = parseSave(JSON.stringify(old));
+  expect(read).toEqual(s);
+  expect(freeTons(read.loadouts.sakal)).toBe(0);
+  expect(problems(read.loadouts.sakal)).toEqual([]);
+  // Read again, nothing changes; tools that were taken out stay out.
+  read.loadouts.sakal.tools = [];
+  expect(parseSave(JSON.stringify(read))).toEqual(read);
+});
+
+it('taking the air strike out frees its weight and takes it off the wheel', () => {
+  const l = defaultLoadout('sakal');
+  const free = freeTons(l);
+  l.tools = ['mines'];
+  expect(freeTons(l)).toBe(free + 1);
+  const b = missionBattle('range', l, 1);
+  expect(supportsOf(b.player)).toEqual(['mines']);
+});
+
+it('never more than six on the wheel', () => {
+  for (const id of CHASSIS_IDS) {
+    const l = defaultLoadout(id);
+    l.tools = GEAR_IDS.slice(0, CHASSIS[id].toolSlots);
+    expect(toolsOf(missionBattle('range', l, 1).player).length).toBeLessThanOrEqual(6);
+  }
 });
