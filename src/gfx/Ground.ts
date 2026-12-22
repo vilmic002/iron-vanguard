@@ -50,8 +50,18 @@ export function buildGround(terrain: Terrain, surfaces: ReturnType<typeof ground
           low = Math.min(low, h);
           high = Math.max(high, h);
           position.set([x, h, z], k);
-          const dx = (at(ci + i - 1, cj + j) - at(ci + i + 1, cj + j)) / (2 * cell);
-          const dz = (at(ci + i, cj + j - 1) - at(ci + i, cj + j + 1)) / (2 * cell);
+          const fall = (before: number, after: number) => {
+            // At the corners of a cliff the two sides would cancel out and leave a stripe of snow on the rock.
+            if (terrain.works && Math.max(Math.abs(before - h), Math.abs(h - after)) > cell * 2) return (Math.abs(before - h) > Math.abs(h - after) ? before - h : h - after) / cell;
+            return (before - after) / (2 * cell);
+          };
+          let dx = fall(at(ci + i - 1, cj + j), at(ci + i + 1, cj + j));
+          let dz = fall(at(ci + i, cj + j - 1), at(ci + i, cj + j + 1));
+          if (terrain.works && Math.hypot(dx, dz) < 2) {
+            // Triangles are cut along this diagonal, so a cliff can also begin there.
+            const across = fall(at(ci + i - 1, cj + j + 1), at(ci + i + 1, cj + j - 1)) / 2;
+            if (Math.abs(across) > 1) [dx, dz] = [across, -across];
+          }
           const l = Math.hypot(dx, 1, dz);
           normal.set([dx / l, 1 / l, dz / l], k);
           // Large scale variation; hollows are darker.

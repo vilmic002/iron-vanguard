@@ -503,7 +503,7 @@ export class World {
     const mix = (a: number, b: number) => a + (b - a) * k;
     this.sun.intensity = mix(look.sunPower, 0.3 + 1.1 * lit);
     this.sun.color.set(look.sun).lerp(this.tone.set(lit > 0.3 ? 0xd8ecff : 0xff5038), k);
-    this.air.intensity = mix(look.ambient, 1.05 + 0.25 * lit);
+    this.air.intensity = mix(look.ambient, 2 - 0.7 * lit);
     this.air.color.set(look.skyLight).lerp(this.tone.set(lit > 0.3 ? 0xb8cfe0 : 0x8a4038), k);
     this.air.groundColor.set(look.groundLight).lerp(this.tone.set(lit > 0.3 ? 0x54606a : 0x401814), k);
     this.scene.environmentIntensity = mix(look.environment, 0.03 + 0.16 * lit);

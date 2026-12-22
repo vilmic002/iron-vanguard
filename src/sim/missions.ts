@@ -727,7 +727,7 @@ function vault(): MissionScript {
       },
     },
     {
-      text: 'Get out of the mountain', say: 'The core is gone, and so is the light. Something is moving in the hall. Get out of there!', marker: DOOR, delay: 3,
+      text: 'Get out of the mountain', say: 'The core is gone, and so is the light. Something is moving in the hall. Get out of there!', marker: { x: DOOR.x, z: DOOR.z + 35 }, delay: 3,
       begin(b) {
         // They come close and with blades; in the dark that is enough.
         const hunt = (chassis: ChassisId, weapons: Record<string, WeaponId | null>, at: Vec2, way: Vec2[]) => {

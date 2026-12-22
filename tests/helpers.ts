@@ -41,7 +41,7 @@ export function autoplay(b: Battle, limit: number, look?: () => void): void {
   while (b.phase === 'fighting' && b.time < limit) {
     // Now and then it starts over, so that it does not circle behind a wall for ever.
     if (b.time >= fresh) {
-      fresh = b.time + 120;
+      fresh = b.time + (b.arena.terrain.works ? 20 : 120);
       look?.();
       b.player.ai = ai = createAi(() => 0.5, 0.75, 380);
     }
@@ -83,9 +83,9 @@ export function autoplay(b: Battle, limit: number, look?: () => void): void {
 }
 
 /** Each mission has its own test file so that they run in parallel. */
-export function testWinnable(id: MissionId, minimum = 2, limit = 1000): void {
+export function testWinnable(id: MissionId, minimum = 2, limit = 1000, seeds = [1, 2, 3, 4, 5, 6]): void {
   it(`${id} can be won by an automatic pilot`, () => {
-    const rows = [1, 2, 3, 4, 5, 6].map((seed) => {
+    const rows = seeds.map((seed) => {
       const loadout = defaultLoadout(id === 'harbor' ? 'kondor' : 'sakal');
       // The automatic pilot needs weapons for longer distances than the default ones.
       if (id !== 'harbor') Object.assign(loadout.weapons, { ra1: null, rt1: null, lt1: 'guided10' });

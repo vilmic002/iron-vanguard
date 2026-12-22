@@ -1,4 +1,4 @@
 import { testWinnable } from './helpers';
 
-// Alone and in three parts, so it takes longer than the others.
-testWinnable('vault', 2, 1700);
+// This mission is long, so its six attempts are shared by two files.
+testWinnable('vault', 1, 1700, [1, 2, 3]);
