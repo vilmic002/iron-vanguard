@@ -96,11 +96,12 @@ export class Hangar {
     this.pitch = Math.max(-0.12, Math.min(1.1, this.pitch + pitch));
   }
 
-  /** `workshop` moves the mech to the left, beside the panel of the MechLab. */
-  render(dt: number, aspect: number, workshop: boolean): void {
+  /** `place` is where the mech stands in the workshop, as a fraction of the width beside the panel; null on other pages. */
+  render(dt: number, aspect: number, place: number | null): void {
+    const workshop = place !== null;
     this.time += dt;
     const ease = Math.min(1, dt * 4);
-    this.shift += ((workshop ? 0.335 : -0.13) - this.shift) * ease;
+    this.shift += ((workshop ? 0.5 - place : -0.13) - this.shift) * ease;
     this.lift += ((workshop ? 0.13 : 0) - this.lift) * ease;
     this.distance += ((workshop ? this.height * 3 : this.height * 2.35 + 2) - this.distance) * ease;
     this.table.rotation.y = workshop ? Math.PI + this.yaw : Math.PI + 0.5 + Math.sin(this.time * 0.12) * 0.5;
@@ -109,11 +110,12 @@ export class Hangar {
 
     const { camera, renderer } = this;
     const a = workshop ? 0 : 0.25 + Math.sin(this.time * 0.07) * 0.35;
-    camera.aspect = aspect;
     const up = workshop ? this.pitch : 0;
     camera.position.set(Math.sin(a) * this.distance, this.height * (workshop ? 0.5 + Math.sin(up) * 3 : 0.3), Math.cos(a) * this.distance * Math.cos(up));
     camera.lookAt(0, this.height * 0.5, 0);
     camera.setViewOffset(1000, 1000, this.shift * 1000, this.lift * 1000, 1000, 1000);
+    // setViewOffset replaces the aspect ratio with that of the full picture given to it, which stretched the mech.
+    camera.aspect = aspect;
     camera.updateProjectionMatrix();
     renderer.toneMapping = ReinhardToneMapping;
     renderer.toneMappingExposure = 1.5;
