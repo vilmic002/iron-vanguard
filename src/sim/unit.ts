@@ -59,6 +59,10 @@ export interface Unit {
   charge: number;
   active: number;
   shield: number;
+  /** The reactor runs at low power: slow, badly cooled, hard to notice. */
+  silent: boolean;
+  /** Light and heat of the last shots, 0..1. */
+  flare: number;
   /** Time until the interceptor can shoot again. */
   intercept: number;
   ai: AiState | null;
@@ -76,7 +80,7 @@ const mount = (slot: Hardpoint, id: WeaponId, group: Group): Mount =>
 function base(id: number, team: Team, chassis: Chassis, mech: MechState) {
   return {
     id, team, player: false, chassis, mech, heat: 0, shutdown: false, target: null, lock: 0, power: 1, tag: '',
-    deadFor: null, intercept: 0, device: null, charge: 1, active: 0, shield: 0, ai: null, aim: { x: mech.x, y: mech.y + 6, z: mech.z - 100 },
+    deadFor: null, intercept: 0, device: null, charge: 1, active: 0, shield: 0, silent: false, flare: 0, ai: null, aim: { x: mech.x, y: mech.y + 6, z: mech.z - 100 },
   };
 }
 

@@ -55,9 +55,10 @@ export class Scenery {
     const o = new Object3D();
     const scatter = (g: BufferGeometry, m: Material, count: number, size: () => number, sink: number, clear: number, allowed: (x: number, z: number, slope: number) => boolean, breaks = false) => {
       const list: Matrix4[] = [];
-      for (let tries = 0; list.length < count && tries < count * 6; tries++) {
-        const x = (random() - 0.5) * 1560;
-        const z = (random() - 0.5) * 1560;
+      const goal = Math.round(count * more);
+      for (let tries = 0; list.length < goal && tries < goal * 6; tries++) {
+        const x = (random() - 0.5) * arena.edge * 2;
+        const z = (random() - 0.5) * arena.edge * 2;
         const h = terrain.height(x, z);
         const slope = Math.hypot(terrain.height(x + 3, z) - h, terrain.height(x, z + 3) - h) / 3;
         if (!allowed(x, z, slope) || keepClear.some((p) => distance2d(p, { x, z }) < clear) || arena.obstacle(x, z, h, 3)) continue;
@@ -72,6 +73,8 @@ export class Scenery {
     };
 
     const city = terrain.biome === 'city';
+    // Bigger battlefields get more of everything.
+    const more = (terrain.size / 1728) ** 2;
     const stone = new MeshStandardMaterial({ map: surface.map, normalMap: surface.normal, roughness: 1, color: 0xd8d8d8 });
     const outside = (x: number, z: number) => !city || Math.abs(x) > 410 || Math.abs(z) > 450;
     for (let i = 0; i < 3; i++) {
@@ -83,7 +86,7 @@ export class Scenery {
       for (let i = 0; i < 3; i++) scatter(spruce(i * 5 + 2, i / 2), plants, 200, () => 0.75 + random() ** 1.5 * 1.05, 0.02, 34, forest, true);
       scatter(snag(4, 9, 0x8a8078), plants, 60, () => 0.6 + random() * 0.7, 0.02, 30, (x, z, slope) => slope < 0.5 && Math.sin(x / 95) * Math.cos(z / 80) > -0.15, true);
     }
-    if (terrain.biome === 'desert') {
+    if (terrain.biome === 'desert' || terrain.biome === 'mesa') {
       for (let i = 0; i < 2; i++) scatter(shrub(i + 3), plants, 520, () => 0.8 + random() ** 2 * 1.7, 0.05, 6, (_x, _z, slope) => slope < 0.4);
       const flat = (x: number, z: number, slope: number) => slope < 0.3 && Math.sin(x / 70 + 1) * Math.cos(z / 60) > 0;
       for (let i = 0; i < 2; i++) scatter(cactus(i * 3 + 1), plants, 150, () => 0.75 + random() * 0.7, 0.02, 24, flat, true);
@@ -102,7 +105,7 @@ export class Scenery {
   private place(g: BufferGeometry, m: Material, list: readonly Matrix4[], breaks: boolean, colors?: readonly number[]): void {
     const parts = new Map<number, number[]>();
     list.forEach(({ elements: e }, i) => {
-      const key = Math.floor((e[12]! + 800) / 534) * 3 + Math.floor((e[14]! + 800) / 534);
+      const key = Math.floor((e[12]! + 1200) / 534) * 5 + Math.floor((e[14]! + 1200) / 534);
       parts.set(key, [...(parts.get(key) ?? []), i]);
     });
     for (const part of parts.values()) {

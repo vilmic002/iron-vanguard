@@ -5,7 +5,7 @@ import { WEAPONS, WEAPON_IDS, type WeaponId } from './weapons';
 export const MODULES = {
   radar: { name: 'Advanced radar', tons: 1, text: 'Radar range 900 m instead of 600 m' },
   computer: { name: 'Targeting computer', tons: 2, text: 'Guided missiles lock on twice as fast' },
-  jammer: { name: 'Jammer', tons: 1.5, text: 'Enemies aim less accurately and lock on more slowly' },
+  jammer: { name: 'Jammer', tons: 1.5, text: 'Enemies aim less accurately, lock on more slowly, and their radar sees half as far' },
   interceptor: { name: 'Anti-missile system', tons: 1.5, text: 'Shoots down incoming missiles' },
   coolant: { name: 'Coolant tank', tons: 1, text: 'Twice as much coolant' },
   flares: { name: 'Flares', tons: 1, text: 'Hold Y: incoming missiles and locks on you are lost' },
@@ -70,6 +70,7 @@ export function defaultGroup(id: WeaponId): Group {
 
 type Preset = Omit<Loadout, 'groups' | 'paint'>;
 const PRESETS: Record<ChassisId, Preset> = {
+  lelek: { chassis: 'lelek', engine: 1, armor: 2, sinks: 0, jets: 0, modules: ['cloak'], weapons: { ra1: 'rifle', la1: null, ct1: 'laserS' } },
   rys: { chassis: 'rys', engine: 2, armor: 5.5, sinks: 1, jets: 3, modules: [], weapons: { ra1: 'laserM', la1: 'laserM', ct1: null, rt1: 'rockets6' } },
   sakal: { chassis: 'sakal', engine: 2, armor: 9, sinks: 2, jets: 3, modules: [], weapons: { ra1: 'gunH', ra2: 'laserM', la1: 'laserL', la2: null, lt1: null, rt1: 'rockets6' } },
   kondor: { chassis: 'kondor', engine: 2, armor: 12.5, sinks: 2, jets: 2, modules: [], weapons: { ra1: 'laserL', ra2: null, la1: 'laserL', la2: null, rt1: 'guided10', lt1: 'rockets6', ct1: 'laserM' } },

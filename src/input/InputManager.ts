@@ -13,7 +13,7 @@ const KEY_BUTTONS: Record<string, number> = {
   KeyN: Btn.View, Digit1: Btn.Up, Digit2: Btn.Down, Digit3: Btn.Left, Digit4: Btn.Right, KeyQ: Btn.LB, KeyE: Btn.RB,
 };
 /** Keys that act as a long press. */
-const KEY_HOLDS: Record<string, number> = { KeyG: Btn.X, KeyV: Btn.L3, KeyP: Btn.View, KeyB: Btn.Y };
+const KEY_HOLDS: Record<string, number> = { KeyG: Btn.X, KeyV: Btn.L3, KeyP: Btn.View, KeyB: Btn.Y, KeyN: Btn.Right };
 const HOLD = 420;
 const ARROWS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 const PAD_ARROWS: readonly [number, Direction][] = [[Btn.Up, 'up'], [Btn.Down, 'down'], [Btn.Left, 'left'], [Btn.Right, 'right']];

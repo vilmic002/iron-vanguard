@@ -24,7 +24,7 @@ export interface MenuHost {
   /** Let the computer voice speak */
   sample(): void;
   store(): void;
-  launch(id: MissionId): void;
+  launch(id: MissionId, loadout?: Loadout): void;
   resume(): void;
   leave(): void;
   click(kind: 'move' | 'ok' | 'no'): void;
@@ -250,7 +250,7 @@ export class Menus {
       if (on) e.scrollIntoView({ block: 'nearest' });
     }
     const hint = this.root.querySelector('.detail');
-    if (hint) hint.innerHTML = this.controls[this.focus]?.info?.() || t(this.picking ? '' : usesRightBumper() ? 'LB and RB switch tabs, the right stick turns the mech' : 'LT and RT switch tabs, the right stick turns the mech');
+    if (hint) hint.innerHTML = (this.page === 'lab' && !this.picking && this.tried ? `${t('Last test, hits and damage:')} ${this.tried}<br>` : '') + (this.controls[this.focus]?.info?.() ?? '') || t(this.picking ? '' : usesRightBumper() ? 'LB and RB switch tabs, the right stick turns the mech' : 'LT and RT switch tabs, the right stick turns the mech');
     const stats = this.root.querySelector('.stats');
     if (stats) stats.innerHTML = this.stats();
   }
@@ -367,7 +367,7 @@ export class Menus {
 
   private pause(): string {
     return `<h2>${t('Paused')}</h2><nav>${this.button('Continue', () => this.host.resume(), 'main')}${this.button('Settings', () => this.openSettings('pause'))}`
-      + `${this.button('Controls', () => this.openControls('pause'))}${this.copyButton()}${this.button('Quit mission', () => this.host.leave())}</nav>`;
+      + `${this.button('Controls', () => this.openControls('pause'))}${this.copyButton()}${this.button(this.mission === 'range' ? 'Back to the hangar' : 'Quit mission', () => this.host.leave())}</nav>`;
   }
 
   private copyButton(): string {
@@ -412,6 +412,23 @@ export class Menus {
     this.open(this.from === 'lab' ? 'title' : this.from);
   }
 
+  /** Results of the last visit to the test range, shown in the workshop. */
+  private tried = '';
+
+  backFromRange(weapons: readonly WeaponLine[]): void {
+    this.tried = weapons.filter((w) => w.shots > 0).map((w) => `${t(WEAPONS[w.id].name)} ${Math.round((w.hits / w.shots) * 100)} %, ${Math.round(w.damage)}`).join(' · ');
+    this.open('lab', TABS.length);
+  }
+
+  private testMech(): void {
+    if (problems(this.loadout).length) {
+      this.host.click('no');
+      return;
+    }
+    this.mission = 'range';
+    this.host.launch('range', this.loadout);
+  }
+
   private lab(): string {
     const { save } = this.host;
     const c = CHASSIS[this.view];
@@ -438,7 +455,7 @@ export class Menus {
       + `<div class="bottom">${this.button('Back', () => this.leaveLab())}${owned ? this.button('Default loadout', () => {
         save.loadouts[this.view] = { ...defaultLoadout(this.view), paint: l.paint };
         this.host.store();
-      }) : ''}${ready}</div></section>`;
+      }) : ''}${this.button('Test range', () => this.testMech())}${ready}</div></section>`;
   }
 
   /** Weight and performance under the mech; while a part is being chosen, what it would change. */
@@ -594,6 +611,7 @@ export class Menus {
 
 /** What the numbers do not say */
 const NOTES: Partial<Record<WeaponId, string>> = {
+  rifle: 'Hard to hear from afar and hides where you are',
   arc: 'Overheats its target; enough hits shut it down',
   scatter: 'Nine pellets at once, deadly up close',
   sniper: 'One very strong shot across the whole map; use the zoom window',

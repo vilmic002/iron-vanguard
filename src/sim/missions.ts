@@ -2,13 +2,14 @@ import { usesRightBumper } from '../input/layout';
 import { t } from '../i18n';
 import { Arena, type BuildingKind, type BuildingSpec } from './arena';
 import type { Battle, MissionScript } from './battle';
-import type { ChassisId } from './chassis';
+import { VEHICLES, type ChassisId, type VehicleId } from './chassis';
+import type { Unit } from './unit';
 import { defaultGroup, defaultLoadout, type Loadout } from './loadout';
 import { Terrain, type BiomeId, type Flat, type Road } from './terrain';
 import { createRandom, distance2d, type Vec2 } from './vec';
 import type { WeaponId } from './weapons';
 
-export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training';
+export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range';
 
 export interface MissionDef {
   id: MissionId;
@@ -25,6 +26,8 @@ export interface MissionDef {
   heading: number;
   wingman: ChassisId | null;
   seed: number;
+  /** Length of a side of the map in metres; must be divisible by 144. */
+  size?: number;
   flats: Flat[];
   roads: Road[];
   buildings: BuildingSpec[];
@@ -364,6 +367,160 @@ function training(): MissionScript {
   };
 }
 
+// ---- Infiltration ---------------------------------------------------------------------------
+
+const CAMP = { x: 0, z: -640 };
+const POWER = { x: -620, z: -300 };
+const RIDGE = { x: 430, z: -230 };
+const HOME = { x: -860, z: 640 };
+const DATA = { x: -72, z: -610 };
+
+function valley(): MissionScript {
+  let copied = 0;
+  let sent = 0;
+  let calm = true;
+  const guard = (b: Battle, kind: VehicleId, patrol: Vec2[], sight: number, pace = 0.3) => {
+    const u = b.addVehicle(1, kind, patrol[0]!, { sight });
+    if (patrol.length > 1) Object.assign(u.ai!, { patrol, leg: 1, pace });
+    return u;
+  };
+  return {
+    start(b) {
+      b.guarded = true;
+      b.addObjective({ id: 'kill', text: 'Destroy the command vehicle', marker: CAMP });
+      b.addObjective({ id: 'data', text: 'Copy the data at the bunker', marker: DATA, bonus: true });
+      b.addObjective({ id: 'power', text: 'Cut the power for the radars', marker: POWER, bonus: true });
+      b.addObjective({ id: 'ghost', text: 'Do not raise the alarm', bonus: true });
+      b.radars = b.arena.buildings.filter((x) => x.tag === 'radar').map((building) => ({ building, range: 460, notice: 0 }));
+      const officer = b.addVehicle(1, 'scout', { x: 10, z: -640 }, { tag: 'officer', name: 'Command vehicle', sight: 200 });
+      Object.assign(officer.ai!, { patrol: [{ x: 10, z: -640 }, { x: 40, z: -610 }, { x: -25, z: -660 }], pace: 0.09 });
+      Object.assign(officer.sections.ct!, { armor: 16, maxArmor: 16, core: 10, maxCore: 10 });
+      // The middle valley is the shortest and the best guarded one.
+      guard(b, 'scout', [{ x: 0, z: 400 }, { x: -60, z: -170 }, { x: -10, z: -440 }, { x: -60, z: -170 }], 380);
+      guard(b, 'tank', [{ x: -60, z: -180 }], 360);
+      const lynx = b.addMech(1, variant('rys'), { x: -590, z: 60 }, { skill: 0.35, sight: 400 });
+      Object.assign(lynx.ai!, { patrol: [{ x: -590, z: -220 }, { x: -560, z: 430 }], pace: 0.25 });
+      guard(b, 'tank', [{ x: -590, z: -270 }], 340);
+      guard(b, 'scout', [{ x: 600, z: 380 }, { x: 680, z: -140 }], 360, 0.25);
+      guard(b, 'tank', [{ x: 520, z: -330 }], 340);
+      guard(b, 'heli', [{ x: -350, z: 60 }, { x: 40, z: 330 }, { x: 420, z: 60 }, { x: 60, z: -400 }], 300, 0.22);
+      const jackal = b.addMech(1, variant('sakal'), { x: 60, z: -540 }, { skill: 0.4, sight: 420 });
+      Object.assign(jackal.ai!, { patrol: [{ x: 60, z: -530 }, { x: -80, z: -520 }, { x: -40, z: -680 }, { x: 40, z: -680 }], pace: 0.22 });
+      b.addVehicle(1, 'turret', { x: -30, z: -505 }, { sight: 440 });
+      b.addVehicle(1, 'turret', { x: 118, z: -625 }, { sight: 440 });
+      guard(b, 'tank', [{ x: -100, z: -620 }], 340);
+      b.radio('Nobody knows you are here. Keep to the valleys and stay out of their sight.');
+    },
+    update(b, dt) {
+      const officer = b.hostiles('officer')[0];
+      const kill = b.objective('kill');
+      if (officer) {
+        if (distance2d(officer.mech, b.player.mech) < 700) kill.marker = { x: officer.mech.x, z: officer.mech.z };
+      } else if (kill.state === 'active') {
+        b.settle('kill', 'done');
+        b.addObjective({ id: 'leave', text: 'Get to the extraction point', marker: HOME });
+        b.radio('Command vehicle destroyed. Now get out of there.');
+      }
+      const power = b.arena.buildings.find((x) => x.tag === 'power')!;
+      if (b.radars.length && (power.dead || b.radars.every((r) => r.building.dead))) {
+        b.radars = [];
+        b.settle('power', 'done');
+        b.radio('The radars are blind. That opens the way.');
+      }
+      const data = b.objective('data');
+      if (data.state === 'active') {
+        copied = near(b, DATA, 24) ? copied + dt : Math.max(0, copied - dt);
+        data.progress = copied > 0 ? `${Math.round((copied / 8) * 100)} %` : '';
+        if (copied >= 8) {
+          b.settle('data', 'done');
+          b.radio('We have the data. Good work.');
+        }
+      }
+      if (b.alarms > sent) {
+        sent = b.alarms;
+        calm = false;
+        b.settle('ghost', 'failed');
+        b.radio('They have raised the alarm. Reinforcements are coming from the east!');
+        if (sent <= 3) {
+          const { mech } = b.player;
+          const send = [b.addVehicle(1, 'heli', { x: 860, z: -420 }, { sight: 480 }), b.addMech(1, variant(sent === 1 ? 'rys' : 'sakal'), { x: 700, z: -160 }, { skill: 0.4, sight: 480 })];
+          for (const u of send) Object.assign(u.ai!, { seen: { x: mech.x, z: mech.z }, search: 90, post: { x: 40, z: -560 } });
+        }
+      }
+      if (!calm && b.alarm <= 0) {
+        calm = true;
+        b.radio('They have lost you. Keep it that way.');
+      }
+      if (b.objectives.some((o) => o.id === 'leave') && near(b, HOME, 42)) {
+        b.settle('leave', 'done');
+        b.settle('ghost', 'done');
+        for (const id of ['data', 'power']) b.settle(id, 'failed');
+        b.finish('won');
+      }
+    },
+  };
+}
+
+// ---- Test range -----------------------------------------------------------------------------
+
+interface Mark {
+  kind: VehicleId | ChassisId;
+  x: number;
+  /** Metres in front of the start */
+  far: number;
+  /** Walks this far to both sides */
+  roam?: number;
+  live?: boolean;
+}
+const MARKS: Mark[] = [
+  { kind: 'tank', x: -28, far: 100 }, { kind: 'sakal', x: 26, far: 150 }, { kind: 'truck', x: -60, far: 230 }, { kind: 'scout', x: 0, far: 300, roam: 75 },
+  { kind: 'kondor', x: 40, far: 400 }, { kind: 'tank', x: -95, far: 415 }, { kind: 'heli', x: 60, far: 340, roam: 60 }, { kind: 'rys', x: 0, far: 520, roam: 90 },
+  { kind: 'turret', x: -50, far: 650 }, { kind: 'tank', x: 40, far: 800 }, { kind: 'kolos', x: -20, far: 1000 }, { kind: 'turret', x: 60, far: 1130 },
+  // Fires at whoever it notices, for trying flares, shield, cloak and silent running
+  { kind: 'truck', x: 165, far: 190, live: true },
+];
+const isVehicle = (kind: Mark['kind']): kind is VehicleId => kind in VEHICLES;
+
+function range(): MissionScript {
+  const units: Unit[] = [];
+  const history: [time: number, damage: number][] = [];
+  const place = (b: Battle, m: Mark): Unit => {
+    const z = 620 - m.far;
+    const u = isVehicle(m.kind) ? b.addVehicle(1, m.kind, { x: m.x, z }, { sight: m.live ? 330 : 0 }) : b.addMech(1, variant(m.kind), { x: m.x, z }, { sight: 0 });
+    if (m.roam) Object.assign(u.ai!, { patrol: [{ x: m.x - m.roam, z }, { x: m.x + m.roam, z }], pace: 0.4 });
+    if (m.live) u.power = 0.1;
+    return u;
+  };
+  return {
+    start(b) {
+      b.guarded = true;
+      for (const m of MARKS) units.push(place(b, m));
+      b.addObjective({ id: 'damage', text: 'Damage in the last 5 s:' });
+      b.addObjective({ id: 'live', text: 'The missile carrier on the right shoots back when it notices you', bonus: true });
+      b.addObjective({ id: 'back', text: 'Menu: back to the hangar', bonus: true });
+    },
+    update(b, dt) {
+      units.forEach((u, i) => {
+        if ((u.deadFor ?? 0) < 2.5) return;
+        // Past the time after which wrecks are cleared away
+        u.deadFor = 999;
+        units[i] = place(b, MARKS[i]!);
+      });
+      const total = Object.values(b.record.damage).reduce((sum, d) => sum + d, 0);
+      history.push([b.time, total]);
+      while (b.time - history[0]![0] > 5) history.shift();
+      b.objective('damage').progress = `${Math.round(total - history[0]![1])}`;
+      const p = b.player;
+      for (const s of Object.values(p.sections)) {
+        s.armor = Math.min(s.maxArmor, s.armor + s.maxArmor * dt * 0.15);
+        s.core = s.maxCore;
+      }
+      p.coolant = Math.min(p.modules.includes('coolant') ? 2 : 1, p.coolant + dt * 0.1);
+      if (p.active <= 0) p.charge = Math.min(1, p.charge + dt * 0.15);
+    },
+  };
+}
+
 export const MISSIONS: Record<MissionId, MissionDef> = {
   training: {
     id: 'training', name: 'Training', place: 'Desert range', type: 'Training', biome: 'desert', threat: 0, pay: 250_000,
@@ -373,6 +530,39 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
     flats: [{ x: 0, z: 200, radius: 130 }, { x: 0, z: 50, radius: 110 }], roads: [[0, 1]],
     buildings: [at('hangar', 90, 270), at('barracks', -80, 290, { turned: true }), at('comms', 105, 220), at('crates', -50, 120), at('crates', 55, 130, { turned: true }), at('barracks', -90, 60)],
     script: training,
+  },
+  range: {
+    id: 'range', name: 'Test range', place: 'Desert range', type: 'Training', biome: 'desert', threat: 0, pay: 0,
+    brief: 'Targets from 100 to 1150 metres that never run out. Nothing here costs anything.',
+    goals: ['Try your mech and its weapons'],
+    start: { x: 0, z: 620 }, heading: 0, wingman: null, seed: 21,
+    flats: [{ x: 0, z: 560, radius: 190, level: 12 }, { x: 0, z: 200, radius: 220, level: 12 }, { x: 0, z: -180, radius: 220, level: 12 }, { x: 0, z: -500, radius: 170, level: 12 }], roads: [],
+    buildings: [
+      at('hangar', 85, 655), at('hangar', -85, 655), at('comms', 125, 610), at('crates', -48, 520), at('crates', 50, 522, { turned: true }), at('shed', -110, 560),
+      at('bunker', -95, 235, { wide: 0.8, tall: 1.5 }), at('ruin', 130, 80, { turned: true, wide: 0.8 }), at('towerB', -150, -60, { tall: 0.8 }), at('stack', 150, -330), at('fuel', 95, 250), at('fuel', 112, 262), at('crates', 80, 330),
+    ],
+    script: range,
+  },
+  valley: {
+    id: 'valley', name: 'Silent Valley', place: 'Desert mesas, night', type: 'Infiltration', biome: 'mesa', threat: 3, pay: 4_800_000,
+    brief: 'The enemy commander directs his troops from a command vehicle in a guarded base. Three valleys lead there. Radars and patrols watch them, but not through hills. You can get close, or shoot from the ridge in the east. If they raise the alarm, reinforcements come.',
+    goals: ['Destroy the command vehicle', 'Reach the extraction point', 'Bonus: copy data, cut the power, raise no alarm'],
+    start: { x: 0, z: 940 }, heading: 0, wingman: null, seed: 8, size: 2304,
+    flats: [
+      { ...CAMP, radius: 125, level: 10 }, { x: 0, z: 940, radius: 50, level: 8 }, { x: 0, z: 430, radius: 45, level: 8 }, { x: 130, z: 110, radius: 26, level: 34 },
+      { x: -560, z: 430, radius: 38, level: 8 }, { ...POWER, radius: 62, level: 12 }, { x: 600, z: 430, radius: 38, level: 8 }, { x: 680, z: -140, radius: 38, level: 14 },
+      { ...RIDGE, radius: 30, level: 40 }, { ...HOME, radius: 42, level: 8 }, { x: -60, z: -180, radius: 42, level: 10 },
+    ],
+    roads: [[1, 2], [2, 10], [10, 0], [1, 4], [4, 5], [5, 0], [1, 6], [6, 7], [7, 0], [7, 8], [4, 9], [10, 5]],
+    buildings: [
+      at('comms', 130, 110, { team: 1, tag: 'radar', tall: 1.15 }), at('comms', -105, -690, { team: 1, tag: 'radar', tall: 1.25 }),
+      at('generator', POWER.x, POWER.z, { team: 1, tag: 'power' }), at('shed', POWER.x + 28, POWER.z + 18, { team: 1 }), at('crates', POWER.x - 26, POWER.z + 14, { team: 1, turned: true }), at('stack', POWER.x - 18, POWER.z - 26, { team: 1, tall: 0.7 }),
+      at('bunker', DATA.x, DATA.z - 22, { team: 1, wide: 0.8, tall: 1.1 }), at('hangar', 85, -700, { team: 1 }), at('hangar', 85, -664, { team: 1 }), at('barracks', -35, -712, { team: 1 }), at('barracks', -5, -712, { team: 1 }),
+      at('barracks', 28, -712, { team: 1 }), at('fuel', 110, -590, { team: 1 }), at('fuel', 110, -572, { team: 1 }), at('crates', 45, -560, { team: 1 }), at('crates', 52, -572, { team: 1, turned: true }),
+      at('gantry', -112, -560, { team: 1, tall: 0.9 }), at('crane', 60, -760, { team: 1, tall: 0.7 }), at('shed', -60, -540, { team: 1 }), at('ruin', -40, 330, { turned: true, wide: 0.7 }), at('ruin', 640, 60, { wide: 0.7 }),
+      at('ruin', -600, 120, { turned: true, wide: 0.6 }), at('shed', 585, 470), at('shed', -575, 470, { turned: true }), at('stack', -700, 60, { tall: 0.8 }),
+    ],
+    script: valley,
   },
   canyon: {
     id: 'canyon', name: 'Dry Gulch', place: 'Desert canyon, noon', type: 'Raid', biome: 'desert', threat: 2, pay: 2_600_000,
@@ -429,9 +619,9 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   },
 };
 /** Missions with pay; the training stands apart. */
-export const MISSION_IDS: MissionId[] = ['canyon', 'icefield', 'harbor', 'arena'];
+export const MISSION_IDS: MissionId[] = ['canyon', 'icefield', 'harbor', 'valley', 'arena'];
 
-export const createArena = (m: MissionDef) => new Arena(new Terrain(m.biome, m.seed, m.flats, m.roads), m.buildings);
+export const createArena = (m: MissionDef) => new Arena(new Terrain(m.biome, m.seed, m.flats, m.roads, m.size), m.buildings);
 
 export function wingmanLoadout(m: MissionDef): Loadout | null {
   return m.wingman ? { ...variant(m.wingman), paint: 1 } : null;

@@ -52,10 +52,11 @@ describe('equipment used by hand', () => {
     const b = battle('cloak');
     const { player } = b;
     const tank = b.addVehicle(1, 'tank', { x: player.mech.x, z: player.mech.z - 200 }, { sight: 900 });
-    run(b, NO_INPUT, 2);
+    tank.mech.heading = Math.PI;
+    run(b, NO_INPUT, 4);
     expect(tank.target).toBe(player);
     b.activate();
-    run(b, NO_INPUT, 2);
+    run(b, NO_INPUT, 6);
     expect(tank.target).not.toBe(player);
     run(b, { ...NO_INPUT, fire: [true, true, true, true] } as never, 0.5);
     expect(player.active).toBe(0);

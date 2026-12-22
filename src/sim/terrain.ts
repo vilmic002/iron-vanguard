@@ -1,9 +1,11 @@
 import { clamp, type Vec2 } from './vec';
 
-export type BiomeId = 'desert' | 'arctic' | 'city' | 'moon';
+export type BiomeId = 'desert' | 'arctic' | 'city' | 'moon' | 'mesa';
 
 export interface Flat extends Vec2 {
   radius: number;
+  /** Height; otherwise the average of the land around, but never very high. */
+  level?: number;
 }
 /** A passage cut through the terrain, given by the indices of two flats. */
 export type Road = readonly [from: number, to: number];
@@ -52,6 +54,12 @@ const SHAPES: Record<BiomeId, Shape> = {
     const field = fbm(x / 170 + 5, z / 170, s + 2, 3) + (noise(x / 26, z / 26, s + 9) - 0.5) * 0.05;
     return dunes + smoothstep(0.575, 0.612, field) * 30 + smoothstep(0.66, 0.69, field) * 24;
   },
+  // A maze of flat-topped hills with winding valleys between them
+  mesa: (x, z, s) => {
+    const dunes = fbm(x / 150, z / 150, s, 3) * 12 + noise(x / 34, z / 34, s + 1) * 1.6;
+    const field = fbm(x / 155 + 5, z / 155, s + 2, 3) + (noise(x / 26, z / 26, s + 9) - 0.5) * 0.05;
+    return dunes + smoothstep(0.5, 0.54, field) * 26 + smoothstep(0.6, 0.63, field) * 24;
+  },
   arctic: (x, z, s) => {
     const hills = fbm(x / 260, z / 260, s, 4);
     const ridge = 1 - Math.abs(fbm(x / 340 + 9, z / 340, s + 3, 4) * 2 - 1);
@@ -81,16 +89,17 @@ const SHAPES: Record<BiomeId, Shape> = {
 };
 
 export class Terrain {
-  readonly size = 1728;
-  readonly cells = 288;
+  readonly cells: number;
   readonly heights: Float32Array;
   readonly highest: number;
 
-  constructor(readonly biome: BiomeId, readonly seed: number, flats: readonly Flat[] = [], roads: readonly Road[] = []) {
+  constructor(readonly biome: BiomeId, readonly seed: number, flats: readonly Flat[] = [], roads: readonly Road[] = [], readonly size = 1728) {
+    this.cells = size / 6;
     const n = this.cells + 1;
     const shape = SHAPES[biome];
     this.heights = new Float32Array(n * n);
     const levels = flats.map((f) => {
+      if (f.level !== undefined) return f.level;
       let sum = 0;
       for (let i = 0; i < 8; i++) sum += shape(f.x + Math.cos(i * 0.785) * f.radius * 0.6, f.z + Math.sin(i * 0.785) * f.radius * 0.6, seed);
       return Math.min(sum / 8, 20);
@@ -118,7 +127,7 @@ export class Terrain {
           const w = 1 - smoothstep(f.radius, f.radius * 1.9, Math.hypot(x - f.x, z - f.z));
           h += (levels[k]! - h) * w;
         });
-        h += smoothstep(770, 850, Math.max(Math.abs(x), Math.abs(z))) * 60;
+        h += smoothstep(size / 2 - 94, size / 2 - 14, Math.max(Math.abs(x), Math.abs(z))) * 60;
         this.heights[j * n + i] = h;
         highest = Math.max(highest, h);
       }

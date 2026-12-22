@@ -7,6 +7,7 @@ import { DEVICES, MODULES, SHIELD } from '../sim/loadout';
 import { groupLabel, usesRightBumper } from '../input/layout';
 import type { Battle, BattleEvent } from '../sim/battle';
 import { SECTION_NAMES, type SectionId } from '../sim/chassis';
+import { CURIOUS, HUNTER, signature } from '../sim/stealth';
 import type { MissionDef } from '../sim/missions';
 import { alive, centre, condition, mountAlive, type Mount, type Order, type Unit } from '../sim/unit';
 import { bearing, clamp, distance2d, wrapAngle, type Vec2, type Vec3 } from '../sim/vec';
@@ -109,6 +110,8 @@ export class Hud {
     for (const e of events) {
       if (e.type === 'radio') this.messages = [...this.messages.slice(-1), { text: t(e.text), age: 0 }];
       else if (e.type === 'objective') this.news = 0;
+      else if (e.type === 'spotted') this.say('SPOTTED', RED);
+      else if (e.type === 'alarm') this.say('ALARM', RED);
       else if (e.type === 'order') this.ordered = 0;
       else if (e.type === 'denied') this.say(e.text, AMBER);
       else if (e.type === 'section' && e.unit === player.target) this.say(t('{0} destroyed', t(SECTION_NAMES[e.section])), AMBER);
@@ -183,13 +186,14 @@ export class Hud {
       this.markers(s);
       this.reticle(battle, s.zoom);
       this.compass(battle);
+      if (battle.watched) this.stealth(battle);
       this.objectives(battle, this.wingman(battle));
     }
     this.targetPanel(this.monitor('left'), battle, s.power > 0.9 && s.intro === null);
     this.radar(this.monitor('centre'), battle);
     this.status(this.monitor('right'), player);
     this.weapons(battle);
-    const modes = [s.cruise && 'CRUISE', s.vision === 1 && 'NIGHT VISION', s.vision === 2 && 'THERMAL', player.active > 0 && ({ flares: 'FLARES', shield: 'SHIELD', cloak: 'CLOAKED' } as const)[player.device!]].filter((m) => m !== false);
+    const modes = [s.cruise && 'CRUISE', s.vision === 1 && 'NIGHT VISION', s.vision === 2 && 'THERMAL', player.silent && 'SILENT RUNNING', player.active > 0 && ({ flares: 'FLARES', shield: 'SHIELD', cloak: 'CLOAKED' } as const)[player.device!]].filter((m) => m !== false);
     if (modes.length) this.text(modes.map((m) => t(m)).join('  ·  '), w / 2, h * 0.7, 9, AMBER, 'center');
     c.globalAlpha = 1;
     this.radio();
@@ -318,6 +322,39 @@ export class Hud {
       c.strokeStyle = o.bonus ? BLUE : AMBER;
       c.lineWidth = 1.4;
       c.strokeRect(x - 3, y - 3, 6, 6);
+    }
+    // Radars, and the field in which each guard notices the player as he moves now
+    const seen = signature(player);
+    for (const r of b.radars) {
+      if (r.building.dead) continue;
+      const [x, y] = spot(r.building);
+      const reach = (r.range * Math.min(1, seen * 1.25) * (player.modules.includes('jammer') ? 0.5 : 1)) / range * R;
+      c.save();
+      c.beginPath();
+      c.arc(cx, cy, R, 0, 7);
+      c.clip();
+      c.setLineDash([3, 3]);
+      c.strokeStyle = r.notice > 0.05 ? RED : AMBER;
+      c.lineWidth = 1;
+      c.beginPath();
+      const angle = bearing(player.mech, r.building) - yaw;
+      const far = (distance2d(player.mech, r.building) / range) * R;
+      c.arc(cx - Math.sin(angle) * far, cy - Math.cos(angle) * far, reach, 0, 7);
+      c.stroke();
+      c.restore();
+      this.poly(AMBER, x, y - 4, x + 3, y, x, y + 4, x - 3, y);
+    }
+    for (const u of b.units) {
+      if (u.team === 0 || !alive(u) || !u.ai || u.ai.sight <= 0 || u.ai.sight >= HUNTER) continue;
+      const [x, y, near] = spot(u.mech);
+      if (!near) continue;
+      const reach = ((u.ai.alerted ? 1.8 : 1) * u.ai.sight * seen) / range * R;
+      const look = -Math.PI / 2 - (u.mech.heading + u.mech.torsoYaw - yaw);
+      c.fillStyle = u.target ? 'rgba(255,83,64,.32)' : u.ai.search > 0 ? 'rgba(255,192,74,.32)' : 'rgba(220,235,225,.17)';
+      c.beginPath();
+      c.moveTo(x, y);
+      c.arc(x, y, Math.min(reach, R), look - 1.15, look + 1.15);
+      c.fill();
     }
     for (const u of b.units) {
       if (u.player || !alive(u)) continue;
@@ -485,6 +522,19 @@ export class Hud {
     for (const o of b.objectives) if (o.state === 'active' && o.marker) mark(bearing(mech, o.marker), o.bonus ? BLUE : '#fff');
     if (target) mark(bearing(mech, target.mech), RED);
     this.line('#fff', 1.5, w / 2, y - 10, w / 2, y - 5);
+  }
+
+  /** Beside the compass: how far the player can be noticed, and what the enemy knows. */
+  private stealth(b: Battle): void {
+    const { state, notice, signature } = b.watch;
+    const x = this.w / 2 + Math.min(150, this.w * 0.17) + 12;
+    const y = this.inset.top + 5;
+    const color = state === 'hidden' ? GREEN : state === 'noticed' || state === 'searching' ? AMBER : RED;
+    const blink = state === 'alarm' && Math.sin(this.time * 10) < 0;
+    this.text(({ hidden: 'HIDDEN', noticed: 'NOTICED', searching: 'SEARCHING', spotted: 'SPOTTED', alarm: 'ALARM' } as const)[state], x, y + 4, 9.5, blink ? DIM : color, 'left', true);
+    this.bar(x, y + 11, 68, 4, notice, color);
+    // White: how far one can be seen in this moment
+    this.bar(x, y + 17, 68, 3, signature / 1.6, '#dfe8e2');
   }
 
   private objectives(b: Battle, y: number): void {
@@ -671,6 +721,19 @@ export class Hud {
       const size = Math.max(16, Math.abs(foot.y - top.y) * h);
       const [x, y] = [p.x * w, ((top.y + foot.y) / 2) * h];
       const color = u.team === 0 ? BLUE : RED;
+      // Suspicion fills up above whoever has noticed something.
+      const notice = u.team === 1 && u.ai && u.ai.sight < HUNTER ? (u.target ? 1 : u.ai.notice) : 0;
+      if (notice > 0.05) {
+        const top = y - size * 0.62 - 12;
+        const tone = u.target ? RED : notice >= CURIOUS ? AMBER : '#dfe8e2';
+        this.poly('rgba(0,0,0,.55)', x, top - 8, x + 6, top, x, top + 8, x - 6, top);
+        c.save();
+        c.beginPath();
+        c.rect(x - 7, top + 8 - 16 * notice, 14, 16 * notice);
+        c.clip();
+        this.poly(tone, x, top - 7, x + 5, top, x, top + 7, x - 5, top);
+        c.restore();
+      }
       if (target) {
         const [a, d] = [size * 0.52, size * 0.56];
         const k = Math.min(12, size * 0.25);

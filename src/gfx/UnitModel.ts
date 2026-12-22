@@ -70,7 +70,7 @@ interface Leg {
   now: Foot;
 }
 
-const SHOULDER: Record<string, number> = { rys: 1.35, sakal: 2.45, kondor: 1.85, kolos: 3.15 };
+const SHOULDER: Record<string, number> = { lelek: 0.95, rys: 1.35, sakal: 2.45, kondor: 1.85, kolos: 3.15 };
 const FALLS = [[1.38, 0], [-1.3, 0], [0.5, 1.25], [0.5, -1.25]] as const;
 const q1 = new Quaternion();
 const q2 = new Quaternion();

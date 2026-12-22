@@ -42,6 +42,11 @@ function canopy(b: ShapeBuilder, chassis: ChassisId): void {
     for (const s of [-1, 1]) strut(b, [from[0] * s, from[1], from[2]], [to[0] * s, to[1], to[2]], w, d, color);
   };
   switch (chassis) {
+    case 'lelek': // Armoured slit: a low brow and slanted sides.
+      pair([1.08, -0.52, -1], [0.86, 0.36, -1.08], 0.08, 0.1, DARK);
+      strut(b, [-1, 0.46, -1.06], [1, 0.46, -1.06], 0.2, 0.14, STEEL);
+      strut(b, [-0.9, 0.35, -1.04], [0.9, 0.35, -1.04], 0.03, 0.16, DARK);
+      break;
     case 'rys': // Narrow nose: pillars lean in to a short roof.
       pair([1.06, -0.52, -1], [0.62, 0.56, -1.18], 0.07, 0.09, STEEL);
       pair([1.0, -0.52, -0.98], [0.57, 0.56, -1.17], 0.025, 0.12, DARK);

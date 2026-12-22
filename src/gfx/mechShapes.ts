@@ -36,6 +36,7 @@ export interface LegSpec {
   bulk: number;
 }
 export const LEGS: Record<string, LegSpec> = {
+  lelek: { spread: 0.85, thigh: 1.9, shin: 2.0, ankle: 0.42, bulk: 0.6 },
   rys: { spread: 1.05, thigh: 2.25, shin: 2.45, ankle: 0.5, bulk: 0.78 },
   sakal: { spread: 1.35, thigh: 2.45, shin: 2.5, ankle: 0.55, bulk: 1 },
   kondor: { spread: 1.65, thigh: 2.9, shin: 3.05, ankle: 0.6, bulk: 1.2 },
@@ -112,6 +113,22 @@ const GLASS = 0xffa437;
 const RED = 0xff3020;
 
 const TORSO: Record<string, Torso> = {
+  // Flat facets like a stealth aircraft, no lamps, a hooded slit instead of a canopy
+  lelek(b, g, p) {
+    b.box(1.1, 0.55, 1.2, [0, 0.3, 0.1], { color: DARK })
+      .box(1.9, 0.75, 2.5, [0, 0.95, 0.2], { color: p.main, front: [0.42, 0.45], top: [0.55, 0.7], bevel: 0.03 })
+      .box(1.55, 0.5, 2.2, [0, 0.55, 0.1], { color: p.second, front: [0.4, 0.5], bevel: 0.03 })
+      .box(0.8, 0.5, 1.5, [0, 1.35, -0.55], { color: p.main, front: [0.4, 0.3], top: [0.5, 0.6], bevel: 0.03 })
+      .box(0.7, 0.3, 1.0, [0, 1.42, 0.75], { color: DARK, top: [0.7, 0.7] })
+      .axle(0.3, 3.0, [0, 0.95, 0.1], { color: METAL });
+    for (const s of [-1, 1]) {
+      // Swept fins that hide the exhaust
+      b.box(0.1, 1.15, 1.25, [s * 0.72, 1.7, 1.05], { color: p.main, top: [1, 0.45], lean: 0.5, rot: [0, 0, -s * 0.42], bevel: 0.02 })
+        .box(0.5, 0.1, 1.5, [s * 1.05, 1.02, 0.5], { color: p.second, front: [0.5, 1], bevel: 0.02 })
+        .box(0.42, 0.34, 0.4, [s * 0.4, 1.0, 1.5], { color: BLACK });
+    }
+    g.box(0.5, 0.07, 0.1, [0, 1.38, -1.2], { color: 0x58c8b0 }).box(0.24, 0.1, 0.05, [0.4, 1.0, 1.7], { color: 0x5a2410 }).box(0.24, 0.1, 0.05, [-0.4, 1.0, 1.7], { color: 0x5a2410 });
+  },
   rys(b, g, p) {
     b.box(1.5, 0.8, 1.7, [0, 0.45, 0.1], { color: DARK })
       .box(2.2, 1.35, 2.7, [0, 1.3, 0.25], { color: p.main, front: [0.66, 0.72], top: [0.82, 0.9] })
@@ -184,6 +201,10 @@ const TORSO: Record<string, Torso> = {
 };
 
 const ARM: Record<string, Arm> = {
+  lelek(b, s, p) {
+    b.box(0.35, 0.5, 0.6, [s * 1.25, 0.95, 0.1], { color: DARK }).box(0.55, 0.62, 1.8, [s * 1.6, 0.78, -0.05], { color: p.main, front: [0.5, 0.5], top: [0.6, 0.8], bevel: 0.03 })
+      .box(0.5, 0.08, 1.3, [s * 1.62, 1.12, 0.05], { color: p.second, front: [0.5, 1], bevel: 0.02 });
+  },
   rys(b, s, p) {
     b.box(0.5, 0.7, 0.8, [s * 1.6, 1.35, 0.1], { color: DARK }).box(0.75, 0.95, 2.1, [s * 2.0, 1.05, -0.15], { color: p.main, front: [0.78, 0.8], top: [0.85, 0.9] })
       .box(0.14, 0.6, 1.4, [s * 2.4, 1.05, -0.1], { color: p.second });
@@ -249,6 +270,9 @@ function weaponShape(b: ShapeBuilder, g: ShapeBuilder, w: WeaponSpec, at: { x: n
   } else if (w.shot === 'scatter') {
     for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) b.barrel(0.16, length * 0.75, [x + i * 0.17, y + j * 0.17, z], { color: METAL, sides: 8 });
     b.box(0.8, 0.8, 0.3, [x, y, z - length * 0.4], { color: DARK });
+  } else if (w.quiet) {
+    // A long thin barrel with a fat silencer
+    b.barrel(0.1, length * 1.1, [x, y, z], { color: METAL }).barrel(0.2, length * 0.75, [x, y, z - length * 0.95], { color: DARK, sides: 12 }).box(0.16, 0.2, 0.7, [x, y + 0.42, z - 0.1], { color: DARK });
   } else if (w.range > 1000) {
     // Sniper cannon: a very long thin barrel with a brake and a sight
     b.barrel(0.14, length * 1.55, [x, y, z], { color: METAL }).barrel(0.27, 0.6, [x, y, z - length * 1.5], { color: DARK }).barrel(0.24, length * 0.5, [x, y, z], { color: DARK })

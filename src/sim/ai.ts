@@ -2,6 +2,7 @@ import type { Building } from './arena';
 import type { Battle } from './battle';
 import { NO_CONTROLS, type MechControls } from './mech';
 import { CLOAK_SIGHT, alive, centre, cloaked, condition, mountAlive, type Mount, type Order, type Unit } from './unit';
+import { CURIOUS, HUNTER, visibility } from './stealth';
 import { bearing, clamp, distance2d, wrapAngle, type Random, type Vec2, type Vec3 } from './vec';
 
 export interface AiState {
@@ -24,6 +25,18 @@ export interface AiState {
   canSee: boolean;
   jump: number;
   error: Vec3;
+  /** How sure a guard is that somebody is there, 0..1; at 1 it attacks. */
+  notice: number;
+  /** Where it suspects somebody, and seconds left of looking around there. */
+  seen: Vec2 | null;
+  search: number;
+  /** Seconds since it last saw its target, and seconds it has been fighting. */
+  lost: number;
+  contact: number;
+  /** Places it walks to one after another, and its speed on the way. */
+  patrol: readonly Vec2[] | null;
+  leg: number;
+  pace: number;
   /** Seconds left of falling back. */
   retreat: number;
   /** 0..1; better pilots aim more precisely and shoot more often. */
@@ -42,6 +55,7 @@ export function createAi(random: Random, skill = 0.5, sight = 420): AiState {
     side: random() < 0.5 ? -1 : 1, sideTimer: 4 + random() * 6, stuck: 0, reverse: 0,
     hold: 0.8 + random() * 1.5, think: random() * 0.3, canSee: false, jump: 4 + random() * 10,
     error: { x: 0, y: 0, z: 0 }, retreat: 0, skill,
+    notice: 0, seen: null, search: 0, lost: 0, contact: 0, patrol: null, leg: 0, pace: 0.35,
   };
 }
 
@@ -63,6 +77,7 @@ const NORMAL: Style = { keep: 0.45, near: 70, far: 240, course: [0.7, 1.45, 2.1]
 const STYLES: Record<string, Style> = {
   // Runs circles around its victim, changes direction all the time.
   rys: { keep: 0.3, near: 45, far: 110, course: [0.55, 1.5, 2], swing: 3.5, volley: 2, nerve: 0.35 },
+  lelek: { keep: 0.5, near: 90, far: 260, course: [0.55, 1.5, 2.2], swing: 4, volley: 2, nerve: 0.5 },
   sakal: { ...NORMAL, nerve: 0.3 },
   // Stays away and backs off when somebody comes close.
   kondor: { keep: 0.55, near: 170, far: 360, course: [0.5, 1.4, 2.5], swing: 9, volley: 2, nerve: 0 },
@@ -95,6 +110,42 @@ function chooseTarget(u: Unit, ai: AiState, battle: Battle): Unit | null {
   return best;
 }
 
+/** What a guard makes of what it sees. It has to be sure before it attacks, and remembers where it last saw somebody. */
+function watch(u: Unit, ai: AiState, battle: Battle, dt: number): Unit | null {
+  const sight = ai.alerted ? ai.sight * 1.8 : ai.sight;
+  let best: Unit | null = null;
+  let score = 0;
+  for (const other of battle.units) {
+    if (other.team === u.team || !alive(other)) continue;
+    // Air defence sees whoever flies much better.
+    const v = visibility(u, other, sight * (u.chassis.id === 'flak' && other.mech.airborne ? 1.8 : 1), battle.arena);
+    const s = v * (other === u.target ? 1.5 : 1) * (other.player ? 1.15 : 1);
+    if (s <= score) continue;
+    score = s;
+    best = other;
+  }
+  if (best) {
+    ai.notice = Math.min(1, ai.notice + Math.min(1, score) * dt * (ai.alerted || ai.search > 0 ? 3 : 1.5));
+    ai.lost = 0;
+    if (ai.notice >= CURIOUS) {
+      ai.seen = { x: best.mech.x, z: best.mech.z };
+      ai.search = Math.max(ai.search, 16);
+    }
+    if (ai.notice >= 1) return best;
+  } else {
+    ai.lost += dt;
+    if (!u.target) ai.notice = Math.max(0, ai.notice - dt * 0.12);
+  }
+  const old = u.target;
+  if (!old || !alive(old)) return null;
+  // Out of sight: it still knows for a while where the other one went.
+  if (ai.lost < 5) return old;
+  ai.seen = { x: old.mech.x, z: old.mech.z };
+  ai.search = 25;
+  ai.notice = 0.6;
+  return null;
+}
+
 /** Turn towards a heading, avoiding obstacles that are right in front. */
 function steer(u: Unit, wanted: number, side: number, battle: Battle): number {
   for (const turn of [0, 0.45, -0.45, 0.95, -0.95, 1.5, -1.5]) {
@@ -112,6 +163,15 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
   ai.hold -= dt;
   ai.sideTimer -= dt;
   ai.jump -= dt;
+  if (u.target) ai.contact += dt;
+  else if (battle.guarded) {
+    ai.contact = 0;
+    ai.search = Math.max(0, ai.search - dt);
+    if (ai.search === 0) {
+      ai.seen = null;
+      ai.alerted = false;
+    }
+  }
   if (ai.sideTimer <= 0) {
     ai.side = -ai.side;
     ai.sideTimer = style.swing * (0.7 + random());
@@ -120,7 +180,7 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
   ai.think -= dt;
   if (ai.think <= 0) {
     ai.think = 0.3;
-    u.target = chooseTarget(u, ai, battle);
+    u.target = !battle.guarded || u.team === 0 || ai.sight >= HUNTER || ai.order === 'attack' ? chooseTarget(u, ai, battle) : ai.sight > 0 ? watch(u, ai, battle, 0.3) : null;
     if (ai.siege?.dead) ai.siege = null;
     const goal = u.target ? centre(u.target) : ai.siege ? { x: ai.siege.x, y: ai.siege.y + ai.siege.h * 0.6, z: ai.siege.z } : null;
     const eye = { x: m.x, y: m.y + u.chassis.height * 0.75, z: m.z };
@@ -183,13 +243,23 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
       } else {
         course = path(target ? `u${target.id}` : `b${ai.siege!.id}`, goalPoint) ?? direct;
       }
+    } else if (ai.seen) {
+      if (distance2d(m, ai.seen) > 22) {
+        course = path(`s${u.id}`, ai.seen);
+        throttle = 0.55;
+      } else throttle = 0;
+    } else if (ai.patrol) {
+      const next = ai.patrol[ai.leg % ai.patrol.length]!;
+      if (distance2d(m, next) < 24) ai.leg++;
+      course = path(`p${Math.round(next.x)},${Math.round(next.z)}`, next);
+      throttle = ai.pace;
     } else if (ai.post && distance2d(m, ai.post) > 25) {
       course = path(`p${Math.round(ai.post.x)},${Math.round(ai.post.z)}`, ai.post);
       throttle = 0.6;
     } else throttle = 0;
 
     // Fights must not wander off to the edge of the map.
-    if (throttle > 0 && !leader && !u.player && Math.hypot(m.x, m.z) > 560) course = path('middle', { x: 0, z: 0 }) ?? course;
+    if (throttle > 0 && !leader && !u.player && !ai.patrol && Math.hypot(m.x, m.z) > arena.edge * 0.72) course = path('middle', { x: 0, z: 0 }) ?? course;
 
     if (course !== null) {
       const off = wrapAngle(course - m.heading);
@@ -219,7 +289,15 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
   }
 
   if (!goalPoint) {
-    controls.centerTorso = true;
+    if (!battle.guarded || u.team === 0 || ai.sight <= 0 || ai.sight >= HUNTER) controls.centerTorso = true;
+    else {
+      // Look at the suspicious place, or slowly from side to side.
+      const sweep = Math.sin(time * 0.45 + u.id * 1.7) * (u.chassis.kind === 'turret' ? 2.4 : Math.abs(m.speed) > 2 ? 0.35 : 1);
+      const near = ai.seen !== null && distance2d(m, ai.seen) < 30;
+      const wanted = ai.seen && !near ? wrapAngle(bearing(m, ai.seen) - m.heading) : sweep;
+      controls.torsoYaw = clamp(-wrapAngle(wanted - m.torsoYaw) * 2, -0.5, 0.5);
+      controls.torsoPitch = axis(-m.torsoPitch * 3);
+    }
     return { controls, aim: null, fire: [] };
   }
 

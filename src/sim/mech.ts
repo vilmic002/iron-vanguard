@@ -1,4 +1,4 @@
-import { EDGE, MAX_SLOPE, type Arena } from './arena';
+import { MAX_SLOPE, type Arena } from './arena';
 import type { Chassis } from './chassis';
 import { approach, clamp, type Vec3 } from './vec';
 
@@ -92,8 +92,8 @@ export function stepAircraft(m: MechState, c: MechControls, u: Mobility, arena: 
   m.speed = approach(m.speed, c.throttle * u.maxSpeed, (u.maxSpeed / spoolUp) * dt);
   m.vx = -Math.sin(m.heading) * m.speed;
   m.vz = -Math.cos(m.heading) * m.speed;
-  m.x = clamp(m.x + m.vx * dt, -EDGE, EDGE);
-  m.z = clamp(m.z + m.vz * dt, -EDGE, EDGE);
+  m.x = clamp(m.x + m.vx * dt, -arena.edge, arena.edge);
+  m.z = clamp(m.z + m.vz * dt, -arena.edge, arena.edge);
   // Look ahead, so that it climbs before it reaches a tower.
   let floor = -Infinity;
   for (const t of [0, 0.7, 1.5, 2.4]) floor = Math.max(floor, arena.ground(m.x + m.vx * t, m.z + m.vz * t, 1e4));
@@ -128,7 +128,7 @@ function walk(m: MechState, c: MechControls, u: Mobility, arena: Arena, dt: numb
     if (length < 1e-6) continue;
     const nx = m.x + x;
     const nz = m.z + z;
-    if (Math.abs(nx) > EDGE || Math.abs(nz) > EDGE) continue;
+    if (Math.abs(nx) > arena.edge || Math.abs(nz) > arena.edge) continue;
     if (blocked(arena, m, nx, nz, u.chassis.radius)) continue;
     const y = arena.ground(nx, nz, m.y);
     if (y - m.y > MAX_SLOPE * length + 1e-3) continue;
@@ -171,7 +171,7 @@ function fly(m: MechState, c: MechControls, u: Mobility, arena: Arena, dt: numbe
   for (const [vx, vz] of [[m.vx, m.vz], [m.vx, 0], [0, m.vz]] as const) {
     const nx = m.x + vx * dt;
     const nz = m.z + vz * dt;
-    if (Math.abs(nx) > EDGE || Math.abs(nz) > EDGE || blocked(arena, m, nx, nz, u.chassis.radius)) continue;
+    if (Math.abs(nx) > arena.edge || Math.abs(nz) > arena.edge || blocked(arena, m, nx, nz, u.chassis.radius)) continue;
     if (arena.terrain.height(nx, nz) > Math.max(y, m.y) + 1.2) continue;
     m.x = nx;
     m.z = nz;

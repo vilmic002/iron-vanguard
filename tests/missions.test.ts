@@ -9,6 +9,8 @@ const PLACES: Record<MissionId, { x: number; z: number }[]> = {
   icefield: [{ x: 0, z: -430 }, { x: 330, z: -330 }, { x: -340, z: -300 }],
   harbor: [{ x: 0, z: -330 }, { x: 330, z: 60 }],
   training: [{ x: 0, z: 190 }, { x: 0, z: 60 }],
+  valley: [{ x: 0, z: -520 }, { x: -72, z: -590 }, { x: -590, z: -270 }, { x: 430, z: -230 }, { x: -860, z: 640 }, { x: 680, z: -140 }],
+  range: [{ x: 0, z: 300 }, { x: 0, z: -400 }],
   arena: [{ x: 300, z: 0 }, { x: -300, z: 0 }],
 };
 

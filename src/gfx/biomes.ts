@@ -40,6 +40,11 @@ export const BIOMES: Record<BiomeId, BiomeLook> = {
     skyLight: 0x5a78b8, groundLight: 0x5a4030, ambient: 2.1, environment: 1.1, clouds: 0.75, cloudColor: 0x4a4350, stars: 0.35,
     fogNear: 70, fogFar: 640, exposure: 1.25, dust: 0x6a645c, weather: 'none', night: true,
   },
+  mesa: {
+    zenith: 0x0a1430, horizon: 0x4a4a62, haze: 0x5a4650, sun: 0xa8c0ff, sunPower: 2.3, sunDir: new Vector3(-0.55, 0.5, -0.5),
+    skyLight: 0x6a86c0, groundLight: 0x5a4438, ambient: 1.7, environment: 0.9, clouds: 0.35, cloudColor: 0x4a4c60, stars: 0.8,
+    fogNear: 150, fogFar: 1150, exposure: 1.2, dust: 0x8a7462, weather: 'none', night: true,
+  },
   moon: {
     zenith: 0x010103, horizon: 0x07080c, haze: 0x07080c, sun: 0xffffff, sunPower: 4.2, sunDir: new Vector3(0.6, 0.45, -0.6),
     skyLight: 0x8aa0c8, groundLight: 0x505058, ambient: 1.1, environment: 0.6, clouds: 0, cloudColor: 0, stars: 1,

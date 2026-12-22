@@ -7,7 +7,7 @@ type Label = readonly [y: number, key: string, tap: string, hold: string, wireX:
 
 const LEFT: Label[] = [
   [16, 'LT', 'weapon group 2', '', 306, 42], [44, 'LB', 'weapon group 4', '', 306, 66], [76, 'Left stick', 'walk and turn the legs', '', 312, 118],
-  [108, 'L3', 'zoom window', 'hold: cruise control', 312, 128], [146, 'D-pad ↑ ↓', 'wingman: attack / follow', '', 352, 162], [174, 'D-pad ← →', 'wingman: hold / free', '', 338, 172],
+  [108, 'L3', 'zoom window', 'hold: cruise control', 312, 128], [146, 'D-pad ↑ ↓', 'wingman: attack / follow', '', 352, 162], [174, 'D-pad ← →', 'wingman: hold / free', '→ hold: silent', 338, 172],
   [206, 'View', 'night vision / thermal', 'hold: performance', 368, 104],
 ];
 const RIGHT: Label[] = [
@@ -18,7 +18,7 @@ const RIGHT: Label[] = [
 
 /** What differs when the right bumper is not used: tap and hold by button. */
 const WITHOUT_RB: Record<string, readonly [string, string]> = {
-  RB: ['not used', ''], LB: ['weapon group 3', ''], B: ['weapon group 4', ''], 'D-pad ← →': ['wingman: hold / free', '← hold: coolant'],
+  RB: ['not used', ''], LB: ['weapon group 3', ''], B: ['weapon group 4', ''], 'D-pad ← →': ['wingman: hold / free', 'hold: coolant / silent'],
 };
 
 function label([y, key, usual, usualHold, wx, wy]: Label, left: boolean): string {

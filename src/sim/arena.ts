@@ -58,7 +58,6 @@ export interface RayHit {
   building: Building | null;
 }
 
-export const EDGE = 780;
 /** Steepest climbable slope, height over distance. */
 export const MAX_SLOPE = 0.95;
 const NAV = 12;
@@ -67,6 +66,8 @@ const UNREACHED = 65535;
 /** The battlefield: terrain, buildings and path finding. */
 export class Arena {
   readonly buildings: Building[];
+  /** Distance from the middle to the border of the battlefield. */
+  readonly edge: number;
   /** Metres per second squared. */
   readonly gravity: number;
   private readonly navSize: number;
@@ -75,6 +76,7 @@ export class Arena {
 
   constructor(readonly terrain: Terrain, specs: readonly BuildingSpec[] = []) {
     this.gravity = terrain.biome === 'moon' ? 5.5 : 14;
+    this.edge = terrain.size / 2 - 84;
     this.navSize = terrain.size / NAV;
     this.buildings = specs.map((s, id) => {
       const b = BUILDINGS[s.kind];
@@ -92,7 +94,7 @@ export class Arena {
   }
 
   inside(x: number, z: number): boolean {
-    return Math.abs(x) < EDGE && Math.abs(z) < EDGE;
+    return Math.abs(x) < this.edge && Math.abs(z) < this.edge;
   }
 
   /** Building whose footprint, grown by `pad`, covers the point and whose roof is above `y`. */

@@ -24,6 +24,8 @@ export interface WeaponSpec {
   shot: ShotKind;
   /** Heat put into the target by each hit. */
   burn?: number;
+  /** Hard to hear from afar. */
+  quiet?: boolean;
   /** Radius in which enemies around the hit are damaged too. */
   blast?: number;
 }
@@ -43,6 +45,7 @@ export const WEAPONS = define({
   cannonH: { name: 'Heavy autocannon', short: 'CANNON H', type: 'ballistic', size: 3, tons: 11, damage: 21, heat: 5, cooldown: 3.6, range: 480, speed: 330, salvo: 1, interval: 0, spread: 0.002, shot: 'shell' },
   scatter: { name: 'Scatter cannon', short: 'SCATTER', type: 'ballistic', size: 2, tons: 5, damage: 2, heat: 3.5, cooldown: 2.4, range: 200, speed: 0, salvo: 9, interval: 0.0001, spread: 0.032, shot: 'scatter' },
   gauss: { name: 'Gauss cannon', short: 'GAUSS', type: 'ballistic', size: 3, tons: 13, damage: 27, heat: 1.5, cooldown: 6, range: 900, speed: 900, salvo: 1, interval: 0, spread: 0, shot: 'slug' },
+  rifle: { name: 'Silenced rifle', short: 'SILENCED', type: 'ballistic', size: 2, tons: 5, damage: 17, heat: 4, cooldown: 6, range: 1000, speed: 1200, salvo: 1, interval: 0, spread: 0, shot: 'slug', quiet: true },
   sniper: { name: 'Sniper cannon', short: 'SNIPER', type: 'ballistic', size: 3, tons: 15, damage: 42, heat: 9, cooldown: 9, range: 1400, speed: 1500, salvo: 1, interval: 0, spread: 0, shot: 'slug' },
   rockets6: { name: 'Short-range rockets 6', short: 'ROCKETS 6', type: 'missile', size: 1, tons: 3, damage: 3.2, heat: 5, cooldown: 3.8, range: 330, speed: 235, salvo: 6, interval: 0.05, spread: 0.012, shot: 'rocket' },
   mortar: { name: 'Siege mortar', short: 'MORTAR', type: 'missile', size: 2, tons: 6, damage: 7, heat: 6, cooldown: 6, range: 600, speed: 105, salvo: 3, interval: 0.25, spread: 0.02, shot: 'mortar', blast: 13 },

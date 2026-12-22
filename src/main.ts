@@ -14,6 +14,7 @@ import { Battle, NO_INPUT, type BattleEvent, type PlayerInput, type Projectile }
 import { DIFFICULTIES, parseSave, settle } from './sim/campaign';
 import { CHASSIS } from './sim/chassis';
 import type { MechState } from './sim/mech';
+import type { Loadout } from './sim/loadout';
 import { MISSIONS, createArena, wingmanLoadout, type MissionId } from './sim/missions';
 import { along } from './sim/vec';
 import { alive, condition } from './sim/unit';
@@ -92,7 +93,7 @@ const menus = new Menus(ui, {
     write(SETTINGS_KEY, settings);
     applySettings();
   },
-  launch: (id) => void launch(id),
+  launch: (id, loadout) => void launch(id, loadout),
   resume,
   leave() {
     if (session) close(session.battle.phase === 'fighting');
@@ -125,7 +126,8 @@ let cruise: number | null = null;
 
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
 
-async function launch(id: MissionId): Promise<void> {
+/** `trial` is a mech to try out instead of the chosen one. */
+async function launch(id: MissionId, trial?: Loadout): Promise<void> {
   if (stage === 'loading') return;
   session?.world.dispose();
   session = null;
@@ -138,7 +140,7 @@ async function launch(id: MissionId): Promise<void> {
   await nextFrame();
   await nextFrame();
   const mission = MISSIONS[id];
-  const loadout = save.loadouts[save.current];
+  const loadout = trial ?? save.loadouts[save.current];
   const arena = createArena(mission);
   const battle = new Battle({
     arena, loadout: structuredClone(loadout), start: mission.start, heading: mission.heading, script: mission.script(),
@@ -150,8 +152,8 @@ async function launch(id: MissionId): Promise<void> {
     u.ai!.leader = battle.player;
     u.mech.heading = mission.heading;
   }
-  const world = new World(renderer, arena, mission, save.current, filter);
-  session = { battle, world, mission: id, stage: settings.intro ? 'intro' : 'fight', paused: false, clock: 0, before: new Map() };
+  const world = new World(renderer, arena, mission, loadout.chassis, filter);
+  session = { battle, world, mission: id, stage: settings.intro && id !== 'range' ? 'intro' : 'fight', paused: false, clock: 0, before: new Map() };
   world.resize(renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight));
   hud.reset();
   await world.prepare();
@@ -193,6 +195,17 @@ function resume(): void {
 function close(abandoned: boolean): void {
   const s = session!;
   const { battle } = s;
+  if (s.mission === 'range') {
+    // Nothing is paid or repaired; straight back to where the mech was built.
+    s.world.dispose();
+    session = null;
+    stage = 'menu';
+    hud.clear();
+    sound.silence();
+    sound.setMusic('menu');
+    menus.backFromRange(battle.weaponReport());
+    return;
+  }
   if (abandoned) battle.finish('lost');
   const mission = MISSIONS[s.mission];
   const settlement = settle(save, mission, battle);
@@ -322,7 +335,8 @@ function buttons({ pressed, tapped, held, move, player }: InputFrame): void {
   if (pressed.has(Btn.Down)) battle.command('follow');
   // Without the right bumper a long press releases coolant.
   if ((usesRightBumper() ? pressed : tapped).has(Btn.Left)) battle.command('hold');
-  if (pressed.has(Btn.Right)) battle.command('free');
+  if (tapped.has(Btn.Right)) battle.command('free');
+  if (held.has(Btn.Right)) battle.toggleSilent();
 }
 
 /** Jump over the camera shots straight into the cockpit. */

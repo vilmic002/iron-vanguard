@@ -8,8 +8,9 @@ import {
   CLOAK_SIGHT, alive, centre, cloaked, createMechUnit, createVehicle, hitSection, mountAlive, muzzle, rayUnit, sectionAlive,
   type Mount, type Order, type Team, type Unit,
 } from './unit';
+import { footfall, loudness, radarContact, signature, stateOf, suspect, type Radar, type WatchState } from './stealth';
 import { along, bearing, clamp, createRandom, direction, distance2d, towards, type Random, type Vec2, type Vec3, wrapAngle } from './vec';
-import { WEAPON_IDS, type WeaponId, type WeaponSpec } from './weapons';
+import { WEAPONS, WEAPON_IDS, type WeaponId, type WeaponSpec } from './weapons';
 
 export interface Projectile extends Vec3 {
   id: number;
@@ -39,6 +40,8 @@ export type BattleEvent =
   | { type: 'order'; order: Order }
   | { type: 'denied'; text: string }
   | { type: 'objective' }
+  | { type: 'silent'; on: boolean }
+  | { type: 'spotted' | 'alarm' }
   | { type: 'won' | 'lost' };
 
 export interface PlayerInput {
@@ -90,7 +93,7 @@ const RESTART = 0.45;
 const ASSIST_CONE = [0, 0.028, 0.06] as const;
 /** Pause between weapons of one group in chain fire. */
 const CHAIN_GAP = 0.32;
-const COOLING: Record<string, number> = { desert: 0.85, arctic: 1.3, city: 1, moon: 0.8 };
+const COOLING: Record<string, number> = { desert: 0.85, arctic: 1.3, city: 1, moon: 0.8, mesa: 1 };
 
 export class Battle {
   readonly arena: Arena;
@@ -115,6 +118,14 @@ export class Battle {
   assisted: Unit | null = null;
   private readonly chainTimer = [0, 0, 0, 0];
   assist: number;
+  /** Towers that look for the player. */
+  radars: Radar[] = [];
+  /** The enemy has to notice the player first, searches for him, and calls for help after a few seconds of fighting. Other missions are balanced for enemies that simply attack whoever comes near. */
+  guarded = false;
+  /** Seconds left of the alarm, and how often it has been raised. */
+  alarm = 0;
+  alarms = 0;
+  private seen = false;
   private events: BattleEvent[] = [];
   private nextId = 1;
   private readonly script: MissionScript;
@@ -144,7 +155,7 @@ export class Battle {
     return this.enlist(u, team, options);
   }
 
-  addVehicle(team: Team, kind: VehicleId, at: Vec2, options: { tag?: string; sight?: number } = {}): Unit {
+  addVehicle(team: Team, kind: VehicleId, at: Vec2, options: { tag?: string; name?: string; sight?: number } = {}): Unit {
     const p = VEHICLES[kind].kind === 'turret' ? at : this.freeSpot(at);
     const u = createVehicle(this.nextId++, team, kind, this.arena, p, 0);
     u.ai = createAi(this.random, 0.35, options.sight ?? (VEHICLES[kind].kind === 'turret' ? 480 : 400));
@@ -208,6 +219,73 @@ export class Battle {
 
   get wingmen(): Unit[] {
     return this.units.filter((u) => u.team === 0 && !u.player && alive(u));
+  }
+
+  // ---- Stealth ----------------------------------------------------------------------------
+
+  /** Run the reactor at low power, or at full power again. */
+  toggleSilent(): void {
+    const { player } = this;
+    if (this.phase !== 'fighting' || player.shutdown || !alive(player)) return;
+    player.silent = !player.silent;
+    this.events.push({ type: 'silent', on: player.silent });
+  }
+
+  /** Whether there is anybody to hide from. */
+  get watched(): boolean {
+    return this.guarded && this.units.some((u) => u.team === 1 && alive(u) && u.ai !== null && u.ai.sight > 0 && u.ai.sight < 1500);
+  }
+
+  /** What the enemy knows about the player. */
+  get watch(): { state: WatchState; notice: number; signature: number } {
+    let notice = 0;
+    let search = 0;
+    let spotted = false;
+    for (const u of this.units) {
+      if (u.team !== 1 || !alive(u) || !u.ai) continue;
+      if (u.target?.player) spotted = true;
+      notice = Math.max(notice, u.ai.notice);
+      search = Math.max(search, u.ai.search);
+    }
+    for (const r of this.radars) if (!r.building.dead) notice = Math.max(notice, r.notice);
+    return { state: this.alarm > 0 ? 'alarm' : stateOf(notice, spotted, search), notice: spotted ? 1 : notice, signature: signature(this.player) };
+  }
+
+  /** A noise or an explosion that guards nearby want to look at. */
+  disturb(at: Vec2, radius: number, amount: number): void {
+    if (!this.guarded) return;
+    for (const u of this.units) {
+      if (u.team !== 1 || !alive(u) || !u.ai || u.target || distance2d(u.mech, at) > radius) continue;
+      // The place is only roughly known from far away.
+      const blur = distance2d(u.mech, at) * 0.12;
+      suspect(u.ai, { x: at.x + (this.random() * 2 - 1) * blur, z: at.z + (this.random() * 2 - 1) * blur }, amount, 0.7);
+    }
+  }
+
+  private raiseAlarm(): void {
+    if (this.alarm <= 0) {
+      this.alarms++;
+      this.events.push({ type: 'alarm' });
+    }
+    this.alarm = 35;
+    for (const u of this.hostiles()) if (u.ai && !u.target) suspect(u.ai, this.player.mech, 0.6, 0.7);
+  }
+
+  private stepStealth(dt: number): void {
+    for (const u of this.units) u.flare = Math.max(0, u.flare - dt / 3);
+    for (const r of this.radars) {
+      const contact = alive(this.player) && radarContact(r, this.player, this.arena);
+      r.notice = clamp(r.notice + (contact ? dt * 0.2 : -dt * 0.15), 0, 1);
+      if (r.notice < 1 || !contact) continue;
+      r.notice = 0.6;
+      this.raiseAlarm();
+    }
+    const fighting = this.units.some((u) => u.team === 1 && alive(u) && u.target?.player);
+    if (fighting && !this.seen && this.watched) this.events.push({ type: 'spotted' });
+    this.seen = fighting;
+    if (!this.guarded) return;
+    if (this.units.some((u) => u.team === 1 && alive(u) && !u.shutdown && u.target !== null && (u.ai?.contact ?? 0) > 5 && (u.ai?.lost ?? 9) < 1)) this.raiseAlarm();
+    else if (!fighting) this.alarm = Math.max(0, this.alarm - dt);
   }
 
   // ---- Player commands --------------------------------------------------------------------
@@ -340,6 +418,7 @@ export class Battle {
     }
     this.separate();
     this.stepProjectiles(dt);
+    this.stepStealth(dt);
     this.units = this.units.filter((u) => u.player || (u.deadFor ?? 0) < 45);
   }
 
@@ -408,19 +487,22 @@ export class Battle {
     const m = u.mech;
     const before = Math.floor(m.cycle * 2);
     const limping = u.chassis.kind === 'mech' && (!sectionAlive(u, 'll') || !sectionAlive(u, 'rl'));
-    const mobility = limping ? { ...u.mobility, maxSpeed: u.mobility.maxSpeed * 0.45 } : u.mobility;
+    const mobility = limping ? { ...u.mobility, maxSpeed: u.mobility.maxSpeed * 0.45 } : u.silent ? { ...u.mobility, maxSpeed: u.mobility.maxSpeed * 0.45 } : u.mobility;
     if (u.chassis.kind === 'air') {
       stepAircraft(m, controls, mobility, this.arena, dt);
       return;
     }
     const landing = stepMech(m, controls, mobility, this.arena, dt);
     if (landing > 0) this.events.push({ type: 'land', unit: u, speed: landing });
-    if (u.chassis.kind === 'mech' && Math.floor(m.cycle * 2) !== before) this.events.push({ type: 'step', unit: u });
+    if (u.chassis.kind === 'mech' && Math.floor(m.cycle * 2) !== before) {
+      this.events.push({ type: 'step', unit: u });
+      if (u.team === 0) this.disturb(m, footfall(u), 0.12);
+    }
     if (m.thrusting) u.heat += dt * 1.5;
   }
 
   private cool(u: Unit, dt: number): void {
-    u.heat = Math.max(0, u.heat - u.cooling * (u.shutdown ? 1.5 : 1) * dt);
+    u.heat = Math.max(0, u.heat - u.cooling * (u.shutdown ? 1.5 : u.silent ? 0.5 : 1) * dt);
     if (u.shutdown && u.heat <= u.heatCap * RESTART) {
       u.shutdown = false;
       this.events.push({ type: 'restart', unit: u });
@@ -493,6 +575,10 @@ export class Battle {
     if (cloaked(u)) {
       u.active = 0;
       this.events.push({ type: 'deviceOver', unit: u });
+    }
+    if (u.team === 0) {
+      u.flare = Math.min(1, u.flare + (m.spec.quiet ? 0.25 : 0.7));
+      this.disturb(u.mech, loudness(m.spec), 0.5);
     }
     m.timer = 0;
     u.heat += m.spec.heat;
@@ -651,12 +737,21 @@ export class Battle {
     if (!target) return;
     if (owner.player) this.record.hits[weapon] = (this.record.hits[weapon] ?? 0) + 1;
     if (target.player) this.record.damageTaken += damage;
-    if (target.ai) target.ai.alerted = true;
+    this.provoke(target, owner, spec);
     if (spec.burn && !(target.device === 'shield' && target.active > 0)) {
       target.heat += spec.burn;
       this.overheat(target);
     }
     this.damageUnit(target, section!, damage, owner);
+  }
+
+  /** Whoever is hit looks for the one who fired; a silenced shot only tells the direction. */
+  private provoke(u: Unit, owner: Unit, spec: WeaponSpec): void {
+    if (!u.ai || owner.team === u.team) return;
+    u.ai.alerted = true;
+    if (!this.guarded) return;
+    const blur = spec.quiet ? distance2d(u.mech, owner.mech) * 0.3 : 0;
+    suspect(u.ai, { x: owner.mech.x + (this.random() * 2 - 1) * blur, z: owner.mech.z + (this.random() * 2 - 1) * blur }, 0.7, 0.9);
   }
 
   /** Damage to enemies near an explosion, less with distance. */
@@ -671,7 +766,7 @@ export class Battle {
         if (!struck) this.record.hits[weapon] = (this.record.hits[weapon] ?? 0) + 1;
       }
       if (u.player) this.record.damageTaken += share;
-      if (u.ai) u.ai.alerted = true;
+      this.provoke(u, owner, WEAPONS[weapon]);
       this.damageUnit(u, hitSection(u, at, this.random), share, owner);
       struck ??= u;
     }
@@ -685,6 +780,7 @@ export class Battle {
     b.dead = true;
     this.arena.invalidatePaths();
     this.events.push({ type: 'collapse', building: b });
+    if (b.team !== 0) this.disturb(b, 300, 0.5);
   }
 
   private damageUnit(u: Unit, id: SectionId, damage: number, by: Unit): void {
@@ -722,6 +818,7 @@ export class Battle {
     u.deadFor = 0;
     u.mech.vy = 0;
     this.events.push({ type: 'destroyed', unit: u });
+    if (u.team === 1) this.disturb(u.mech, 170, 0.5);
     if (u.player) this.finish('lost');
     else if (u.team === 0) {
       this.record.wingmenLost++;

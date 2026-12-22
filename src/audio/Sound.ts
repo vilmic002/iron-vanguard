@@ -38,7 +38,7 @@ const channel = (): Channel => ({ turn: 0, source: null, speaker: 'computer', un
 const SHOTS: Record<WeaponId, readonly [effect: Effect, gain: number, pitch?: number]> = {
   laserS: ['laserS', 0.42], laserM: ['laserM', 0.55], laserL: ['laserL', 0.78], pulse: ['pulse', 0.42], plasma: ['plasma', 0.95],
   gun: ['gun', 0.42], gunH: ['gunH', 0.62], cannonL: ['cannonL', 0.85], cannonH: ['cannonH', 1.05], gauss: ['gauss', 0.95],
-  arc: ['plasma', 0.6, 1.7], scatter: ['cannonL', 1, 0.82], sniper: ['gauss', 1.15, 0.72], mortar: ['cannonH', 0.6, 1.35],
+  arc: ['plasma', 0.6, 1.7], scatter: ['cannonL', 1, 0.82], sniper: ['gauss', 1.15, 0.72], rifle: ['hitBeam', 0.5, 0.6], mortar: ['cannonH', 0.6, 1.35],
   rockets6: ['rockets', 0.5], guided10: ['missiles', 0.36], guided20: ['missiles', 0.4],
 };
 const HERE: Place = { gain: 1, pan: 0 };
@@ -174,7 +174,7 @@ export class Sound {
     const on = active && p !== undefined && !p.shutdown && alive(p);
     const load = p ? Math.abs(p.mech.speed) / 25 : 0;
     this.engine.osc.frequency.setTargetAtTime(36 + load * 26, t, 0.2);
-    this.engine.gain.gain.setTargetAtTime(on ? 0.05 + load * 0.08 : 0, t, on ? 0.2 : 0.4);
+    this.engine.gain.gain.setTargetAtTime(on ? (0.05 + load * 0.08) * (p.silent ? 0.3 : 1) : 0, t, on ? 0.2 : 0.4);
     this.cabin.gain.setTargetAtTime(on ? (battle!.cameraMode === 'cockpit' ? 0.2 : 0.07) : 0, t, 0.3);
     const twist = on ? Math.min(1, this.twist(p.mech, dt)) : 0;
     this.engine.servo.frequency.setTargetAtTime(170 + twist * 190, t, 0.05);
@@ -405,6 +405,15 @@ export class Sound {
             this.timers.mark = 0.07;
             this.tone('sine', 520, 260, 0.16, 0.12);
           }
+          break;
+        case 'silent':
+          this.tone('sine', e.on ? 380 : 90, e.on ? 90 : 380, 0.6, 0.14);
+          break;
+        case 'spotted':
+          this.tones([1500, 1500, 1950], 'square', 0.04, 0.07);
+          break;
+        case 'alarm':
+          this.tones([620, 930, 620, 930, 620, 930], 'sawtooth', 0.07, 0.22);
           break;
         case 'shutdown':
           if (!e.unit.player) break;
