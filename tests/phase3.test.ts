@@ -22,6 +22,8 @@ describe('third round of changes', () => {
 
   it('helicopters stay in the air', () => {
     const b = quiet();
+    // Without the escort, which may shoot it down
+    b.units = [b.player];
     const heli = b.addVehicle(1, 'heli', { x: b.player.mech.x + 60, z: b.player.mech.z - 300 }, { sight: 2000 });
     run(b, NO_INPUT, 8);
     expect(heli.mech.y - b.arena.terrain.height(heli.mech.x, heli.mech.z)).toBeGreaterThan(12);

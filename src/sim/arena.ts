@@ -460,6 +460,12 @@ export class Arena {
     }
   }
 
+  /** The goal of this key has changed for good; without this the old way stays in use for a moment. */
+  forgetPath(key: string): void {
+    const f = this.fields.get(key);
+    if (f) f.at = -Infinity;
+  }
+
   /** Length of the walk in metres, or null when the goal cannot be reached. */
   pathLength(key: string, from: Vec2, goal: Vec2, now: number): number | null {
     const d = this.field(key, goal, now)[this.cellOf(from.z) * this.navSize + this.cellOf(from.x)]!;
