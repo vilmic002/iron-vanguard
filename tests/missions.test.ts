@@ -49,7 +49,7 @@ describe('missions', () => {
   it.each([...MISSION_IDS, 'training'] as const)('%s: every important place can be reached', (id) => {
     const m = MISSIONS[id];
     const arena = createArena(m);
-    for (const b of arena.buildings) if (b.kind === 'gate') b.dead = true;
+    for (const b of arena.buildings) if (b.kind === 'gate' || b.tag === 'lock') b.dead = true;
     for (const p of PLACES[id]) expect(arena.pathLength('t', p, m.start, 0), JSON.stringify(p)).not.toBeNull();
     expect(arena.obstacle(m.start.x, m.start.z, arena.terrain.height(m.start.x, m.start.z), 6)).toBeNull();
   });

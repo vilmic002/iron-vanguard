@@ -3,6 +3,7 @@ import type { Arena } from '../sim/arena';
 import { smoothstep } from '../sim/terrain';
 import { roofOf } from '../sim/works';
 import { roughLight } from './Ground';
+import { ShapeBuilder } from './shapes';
 import type { Surface } from './textures';
 
 type P = readonly [number, number, number];
@@ -52,6 +53,15 @@ export class Interior {
     const lights = new Sheet();
     const red = new Sheet();
     const step = terrain.size / cells;
+    const frame = new ShapeBuilder(8);
+    const [STEEL, PALE] = [0x4a5257, 0x6e777c];
+    for (const r of terrain.works!.rooms) {
+      // Beams under the ceiling, between the rows of lamps; big halls have deeper ones
+      const [w, big] = [r.east - r.west, r.roof - r.floor > 40];
+      const x = (r.east + r.west) / 2;
+      if (r.south - r.north > ROWS) for (let z = Math.ceil((r.north + 6) / ROWS) * ROWS - ROWS / 2; z < r.south - 2; z += ROWS) if (z > r.north + 2) frame.box(w, big ? 3 : 1.4, big ? 1.8 : 1.4, [x, roofOf(r, z) - (big ? 1.5 : 0.7), z], { color: STEEL, bevel: 0 });
+      if (big) for (const s of [-1, 1]) frame.cylinder(1.1, r.south - r.north, [x + s * w * 0.32, r.roof - 4.4, (r.south + r.north) / 2], { color: 0x7a6248, sides: 10, rot: [Math.PI / 2, 0, 0] });
+    }
     for (let j = 0; j < cells; j++) {
       for (let i = 0; i < cells; i++) {
         const [x0, z0] = [terrain.coord(i), terrain.coord(j)];
@@ -66,7 +76,7 @@ export class Interior {
         const shine = (a: number, b: number) => near(a, b) * (0.62 + 0.42 * lamp(b));
         const lane = Math.abs(x) < 13 && z > -396 ? 0.86 : 1;
         const y = 0.06;
-        inside.quad([[x0, floor(x0, z1) + y, z1], [x1, floor(x1, z1) + y, z1], [x1, floor(x1, z0) + y, z0], [x0, floor(x0, z0) + y, z0]], [0, 1, 0], [shine(x0, z1), shine(x1, z1), shine(x1, z0), shine(x0, z0)], [0.62 * lane, 0.66 * lane, 0.68 * lane], 18);
+        inside.quad([[x0, floor(x0, z1) + y, z1], [x1, floor(x1, z1) + y, z1], [x1, floor(x1, z0) + y, z0], [x0, floor(x0, z0) + y, z0]], [0, 1, 0], [shine(x0, z1), shine(x1, z1), shine(x1, z0), shine(x0, z0)], [0.46 * lane, 0.49 * lane, 0.5 * lane], 18);
         inside.quad([[x0, roof(z0), z0], [x1, roof(z0), z0], [x1, roof(z1), z1], [x0, roof(z1), z1]], [0, -1, 0], [0.5, 0.5, 0.5, 0.5], [0.55, 0.58, 0.62]);
         const cover = (a: number, b: number) => Math.max(roofOf(room, b) + 2, terrain.surface(a, b));
         outside.quad([[x0, cover(x + (x0 - x) * 0.999, z + (z1 - z) * 0.999), z1], [x1, cover(x + (x1 - x) * 0.999, z + (z1 - z) * 0.999), z1], [x1, cover(x + (x1 - x) * 0.999, z + (z0 - z) * 0.999), z0], [x0, cover(x + (x0 - x) * 0.999, z + (z0 - z) * 0.999), z0]], [0, 1, 0], [1, 1, 1, 1]);
@@ -93,6 +103,12 @@ export class Interior {
             if (roof(b) > r + 0.1 || roof(d) > s + 0.1) wall(r, roof(b), s, roof(d));
           } else if (terrain.solid(ox, oz)) {
             wall(floor(a, b), roof(b), floor(c, d), roof(d));
+            // Ribs, so that the walls do not look like paper
+            if (Math.floor((nx ? z0 : x0 + 3000.01) / step) % 4 === 0) {
+              const [low, high] = [floor((a + c) / 2, (b + d) / 2), roof((b + d) / 2)];
+              frame.box(nx ? 1.5 : 1.8, high - low, nz ? 1.5 : 1.8, [(a + c) / 2 + nx * 0.6, (low + high) / 2, (b + d) / 2 + nz * 0.6], { color: PALE, bevel: 0 })
+                .box(nx ? 2 : 2.6, 3, nz ? 2 : 2.6, [(a + c) / 2 + nx * 0.8, low + 1.5, (b + d) / 2 + nz * 0.8], { color: STEEL, bevel: 0 });
+            }
             if (Math.floor((x0 + z0 + 6000.01) / step) % 3 === 0) {
               const [e, f, g, h] = [a + nx * 0.15, b + nz * 0.15, c + nx * 0.15, d + nz * 0.15];
               const [l, m] = [floor(a, b) + 3.1, floor(c, d) + 3.1];
@@ -111,8 +127,10 @@ export class Interior {
     for (const m of [lining, stone]) m.onBeforeCompile = roughLight;
     this.shell = new Mesh(inside.build(), lining);
     const cover = new Mesh(outside.build(), stone);
+    const beams = new Mesh(frame.build(), lining);
+    beams.receiveShadow = true;
     this.shell.receiveShadow = cover.receiveShadow = true;
-    this.group.add(this.shell, cover, new Mesh(lights.build(), this.lamps), new Mesh(red.build(), this.alarms));
+    this.group.add(this.shell, cover, beams, new Mesh(lights.build(), this.lamps), new Mesh(red.build(), this.alarms));
     this.light(1, 0);
   }
 

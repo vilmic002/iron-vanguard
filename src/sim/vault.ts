@@ -102,5 +102,6 @@ export const VAULT_BUILDINGS: BuildingSpec[] = [
   // The wings
   ...[-168, -96].flatMap((x) => [-622, -648, -674].map((z) => at('vat', x, z, { team: 1 }))), at('generator', DATA.x, -690, { team: 1 }),
   ...[84, 180].flatMap((x) => [-622, -712].map((z) => at('vat', x, z, { team: 1 }))),
+  at('console', 176, -668, { team: 1, tag: 'panel:service', turned: true }),
   at('reactor', CORE.x, CORE.z, { team: 1, tag: 'core', hp: 330 }),
 ];

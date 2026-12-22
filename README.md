@@ -17,7 +17,7 @@ npm run build    # kontrola typov a produkčný build do dist/
 
 Push do `main` spustí testy a zverejní hru na GitHub Pages.
 
-Zvuky, hlasy a hudba sú nahrávky v `src/audio`, vytvárajú ich `scripts/sounds.py`, `scripts/voice.py` a `scripts/music.py` (čo potrebujú, je napísané na začiatku každého). Po zmene hlášky treba znova spustiť `voice.py`. Texty sú v kóde po anglicky, slovenský preklad je v `src/i18n.ts`.
+Zvuky, hlasy a hudba sú nahrávky v `src/audio`, vytvárajú ich `scripts/sounds.py`, `scripts/voice.py` a `scripts/music.py` (čo potrebujú, je napísané na začiatku každého). Po zmene hlášky treba znova spustiť `voice.py`. Texty sú v kóde po anglicky, slovenský preklad je v `src/i18n.ts` a zatiaľ sa nedopĺňa ani nepoužíva.
 
 ## Ovládanie
 

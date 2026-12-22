@@ -96,7 +96,7 @@ export interface Panel {
   held: number;
 }
 /** How near one has to stand, and for how long */
-export const PANEL = { reach: 13, time: 1.4, repair: 70 } as const;
+export const PANEL = { reach: 13, time: 1.4, repair: 120 } as const;
 
 export interface BattleOptions {
   arena: Arena;

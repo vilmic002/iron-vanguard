@@ -485,10 +485,6 @@ export class Menus {
       }, this.host.resolution())
       + flag('hints', 'Show D-pad functions', 'on the right screen')
       + flag('fps', 'Show fps', 'and share of full resolution')
-      + this.row('Language', s.language === 'sk' ? 'Slovenčina' : 'English', () => {
-        s.language = s.language === 'sk' ? 'en' : 'sk';
-        this.host.store();
-      }, s.language === 'sk' ? 'English' : 'Slovenčina')
       + this.row('Aim sensitivity', `${s.sensitivity + 1} / ${SENSITIVITIES.length}`, (by) => {
         s.sensitivity = Math.max(0, Math.min(SENSITIVITIES.length - 1, s.sensitivity + by));
         this.host.store();

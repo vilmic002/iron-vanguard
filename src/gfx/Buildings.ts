@@ -286,6 +286,7 @@ export class Buildings {
 
   /** Colours of windows and signs, which the thermal view turns down */
   readonly lights: readonly Color[];
+  private readonly full: readonly Color[];
 
   constructor(arena: Arena, night: boolean) {
     const office = facadeSurface('office');
@@ -301,6 +302,7 @@ export class Buildings {
       glow: new MeshBasicMaterial({ vertexColors: true, color: night ? new Color(1.6, 1.6, 1.6) : new Color(0.8, 0.8, 0.8) }),
     };
     this.lights = [materials.office, materials.flat].map((m) => (m as MeshStandardMaterial).emissive).concat((materials.glow as MeshBasicMaterial).color);
+    this.full = this.lights.map((c) => c.clone());
     const kinds = new Map<BuildingKind, Building[]>();
     for (const b of arena.buildings) kinds.set(b.kind, [...(kinds.get(b.kind) ?? []), b]);
     for (const [kind, list] of kinds) {
@@ -323,6 +325,11 @@ export class Buildings {
     this.rubble.castShadow = this.rubble.receiveShadow = true;
     this.rubble.frustumCulled = false;
     this.group.add(this.rubble);
+  }
+
+  /** Signs and lamps on buildings go dim without power; `share` 1 is their full light. */
+  dim(share: number): void {
+    this.lights.forEach((c, i) => c.copy(this.full[i]!).multiplyScalar(share));
   }
 
   /** Raise or lower a door; it slides up into the rock. */

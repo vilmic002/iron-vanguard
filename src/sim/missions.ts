@@ -731,10 +731,10 @@ function vault(): MissionScript {
       begin(b) {
         // They come close and with blades; in the dark that is enough.
         const hunt = (chassis: ChassisId, weapons: Record<string, WeaponId | null>, at: Vec2, way: Vec2[]) => {
-          const u = b.addMech(1, variant(chassis, weapons, 0.8), at, { skill: 0.35, sight: 105, tag: 'dark' });
+          const u = b.addMech(1, variant(chassis, weapons, 0.5), at, { skill: 0.3, sight: 105, tag: 'dark' });
           drive(u, way, 0.5);
         };
-        hunt('rys', { ra1: null, la1: 'saber', rt1: null, ct1: 'gun' }, { x: 0, z: -420 }, [CROSSING, { x: 132, z: -468 }, { x: 132, z: -380 }, { x: 60, z: -312 }]);
+        hunt('rys', { ra1: null, la1: 'saber', rt1: null, ct1: null }, { x: 0, z: -420 }, [CROSSING, { x: 132, z: -468 }, { x: 132, z: -380 }, { x: 60, z: -312 }]);
         hunt('sakal', { la1: 'laserM', lt1: null, ra1: 'saw' }, { x: -70, z: -270 }, [{ x: -25, z: -240 }, { x: 28, z: -260 }, { x: 28, z: -350 }, { x: -28, z: -330 }]);
       },
       done: (b) => !below(b) && b.player.mech.z > DOOR.z,
@@ -742,7 +742,7 @@ function vault(): MissionScript {
     {
       text: 'Get to the extraction point', say: 'Good to see you in daylight. They have called for help, so do not wait for them. Back across the chasm.', marker: LANDING, delay: 1,
       begin(b) {
-        guard(b.addMech(1, variant('sakal', { la1: 'laserL' }), { x: -150, z: 190 }, { skill: 0.4, sight: 420 }));
+        guard(b.addMech(1, variant('sakal', {}, 0.5), { x: -150, z: 190 }, { skill: 0.3, sight: 420 }));
         b.addVehicle(1, 'heli', { x: 330, z: 330 }, { sight: 2000 });
       },
       done: (b) => near(b, LANDING, 42),
@@ -761,17 +761,17 @@ function vault(): MissionScript {
       guard(b.addVehicle(1, heavy ? 'tank' : 'truck', { x: -110, z: 180 }, { tag: 'rim', sight: 440 }));
       for (const x of [-30, 24]) b.addSquad(1, { x, z: 268 }, { tag: 'rim' });
 
-      const hall = { skill: 0.4, tag: 'hall', sight: 260 };
+      const hall = { skill: 0.3, tag: 'hall', sight: 260 };
       if (heavy) {
         post(b.addMech(1, variant('sakal', { la1: 'laserM', lt1: null, ra1: 'cannonL' }, 0.8), { x: 66, z: -300 }, hall), { x: 66, z: -300 });
-        post(b.addMech(1, variant('rys', { rt1: null }), { x: -60, z: -300 }, hall), { x: -60, z: -300 });
+        post(b.addMech(1, variant('rys', { rt1: null }, 0.45), { x: -60, z: -300 }, hall), { x: -60, z: -300 });
       }
       else post(b.addMech(1, variant('kondor', { rt1: null, la1: 'arc' }, 0.65), { x: 40, z: -350 }, hall), { x: 40, z: -350 });
       if (!heavy) post(b.addVehicle(1, 'tank', { x: -30, z: -330 }, { tag: 'hall', sight: 240 }), { x: -30, z: -330 });
       for (const [x, z] of [[-60, -235], [30, -240], [0, -375]] as const) b.addSquad(1, { x, z }, { tag: 'hall' });
 
       b.addSquad(1, { x: 0, z: -470 });
-      drive(b.addMech(1, variant('rys', { rt1: null }, 0.7), { x: 132, z: -468 }, { skill: 0.35, sight: 130 }), [{ x: 132, z: -468 }, { x: 132, z: -585 }], 0.3);
+      drive(b.addMech(1, variant('rys', { rt1: null }, 0.45), { x: 132, z: -468 }, { skill: 0.3, sight: 130 }), [{ x: 132, z: -468 }, { x: 132, z: -585 }], 0.3);
       for (const [x, z] of [[-132, -560], [132, -625]] as const) b.addSquad(1, { x, z });
       b.addVehicle(1, 'turret', { x: 160, z: -725 }, { sight: 150 });
     },

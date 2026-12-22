@@ -501,9 +501,9 @@ export class World {
     const k = this.depth;
     const { look } = this;
     const mix = (a: number, b: number) => a + (b - a) * k;
-    this.sun.intensity = mix(look.sunPower, 0.03 + 1.25 * lit);
+    this.sun.intensity = mix(look.sunPower, 0.3 + 1.1 * lit);
     this.sun.color.set(look.sun).lerp(this.tone.set(lit > 0.3 ? 0xd8ecff : 0xff5038), k);
-    this.air.intensity = mix(look.ambient, 0.16 + 1.15 * lit);
+    this.air.intensity = mix(look.ambient, 1.05 + 0.25 * lit);
     this.air.color.set(look.skyLight).lerp(this.tone.set(lit > 0.3 ? 0xb8cfe0 : 0x8a4038), k);
     this.air.groundColor.set(look.groundLight).lerp(this.tone.set(lit > 0.3 ? 0x54606a : 0x401814), k);
     this.scene.environmentIntensity = mix(look.environment, 0.03 + 0.16 * lit);
@@ -512,6 +512,7 @@ export class World {
     fog.near = mix(look.fogNear, 20 + 60 * lit);
     fog.far = mix(look.fogFar, 150 + 400 * lit);
     this.interior.light(lit, this.time);
+    this.buildings.dim(mix(1, 0.12 + 0.88 * lit));
     this.interior.shades = k < 0.5;
     this.scenery.sheltered = roofed;
   }

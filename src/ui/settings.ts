@@ -46,7 +46,8 @@ export function parseSettings(text: string | null): Settings {
     // Unreadable settings are replaced by the defaults.
   }
   if (SENSITIVITIES[s.sensitivity] === undefined) s.sensitivity = DEFAULTS.sensitivity;
-  if (s.language !== 'sk') s.language = 'en';
+  // Slovak is on hold and cannot be chosen; its texts stay in i18n.ts.
+  s.language = 'en';
   if (ASSISTS[s.assist] === undefined) s.assist = DEFAULTS.assist;
   if (QUALITIES[s.quality] === undefined) s.quality = DEFAULTS.quality;
   if (!Number.isInteger(s.computer) || s.computer < 0 || s.computer >= COMPUTERS) s.computer = DEFAULTS.computer;
