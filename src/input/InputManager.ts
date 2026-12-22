@@ -1,7 +1,7 @@
 import type { PlayerInput } from '../sim/battle';
 import type { MechControls } from '../sim/mech';
 import { Btn, aimCurve, applyDeadzone, isDown } from './gamepad';
-import { triggers, usesRightTrigger } from './layout';
+import { triggers, usesRightBumper } from './layout';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 
@@ -124,8 +124,8 @@ export class InputManager {
 
     const buttons = triggers();
     const fire = TRIGGER_KEYS.map((k, i) => key(k) || (pad !== null && isDown(pad, buttons[i]!))) as [boolean, boolean, boolean, boolean];
-    // Without the right trigger B fires, and coolant flows once D-pad left counts as a long press.
-    const cooling = usesRightTrigger() ? pad !== null && isDown(pad, Btn.B) : this.since.get(Btn.Left) === -1;
+    // Without the right bumper B fires, and coolant flows once D-pad left counts as a long press.
+    const cooling = usesRightBumper() ? pad !== null && isDown(pad, Btn.B) : this.since.get(Btn.Left) === -1;
     const flush = key('KeyF') || cooling;
     return { player: { controls, fire, flush }, pressed, tapped, held, move: this.repeat(move, now) };
   }

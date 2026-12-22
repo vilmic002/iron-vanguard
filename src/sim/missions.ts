@@ -1,4 +1,4 @@
-import { usesRightTrigger } from '../input/layout';
+import { usesRightBumper } from '../input/layout';
 import { t } from '../i18n';
 import { Arena, type BuildingKind, type BuildingSpec } from './arena';
 import type { Battle, MissionScript } from './battle';
@@ -319,7 +319,7 @@ function lessons(): Lesson[] {
     { text: 'X: select a target', say: 'There are targets ahead. Select one with X.', begin: (b) => [-30, 0, 30].forEach((x) => dummy(b, { x, z: 60 })), done: (b) => b.player.target !== null },
     { text: 'Fire your weapon groups: destroy two targets', say: 'Each trigger fires its own weapon group. You set up the groups in the hangar.', done: (b) => b.record.kills >= 2 },
     {
-      text: usesRightTrigger() ? 'B: hold to flush coolant' : 'D-pad ←: hold to flush coolant', say: 'Firing heats the reactor. At full heat the mech shuts down. Coolant prevents it.',
+      text: usesRightBumper() ? 'B: hold to flush coolant' : 'D-pad ←: hold to flush coolant', say: 'Firing heats the reactor. At full heat the mech shuts down. Coolant prevents it.',
       begin(b) {
         b.player.heat = Math.max(b.player.heat, b.player.heatCap * 0.72);
         memory = b.player.coolant;

@@ -36,4 +36,4 @@ Zvuky, hlasy a hudba sú nahrávky v `src/audio`, vytvárajú ich `scripts/sound
 | Wingman: útoč, za mnou, stoj, voľne | D-pad ↑ ↓ ← → | 1 2 3 4 |
 | Pauza | Menu | Esc |
 
-Pravá spúšť je predvolene vypnutá (Settings → Right trigger). Vtedy pália skupiny 1 až 4 tlačidlá RB LT LB B a chladivo vypúšťa podržaný D-pad ←.
+Pravé horné tlačidlo RB je predvolene vypnuté (Settings → Right bumper). Vtedy pália skupiny 1 až 4 tlačidlá RT LT LB B a chladivo vypúšťa podržaný D-pad ←.

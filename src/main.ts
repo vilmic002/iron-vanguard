@@ -1,6 +1,6 @@
 declare const __VERSION__: string;
 import './ui/style.css';
-import { setRightTrigger, usesRightTrigger } from './input/layout';
+import { setRightBumper, usesRightBumper } from './input/layout';
 import { WebGLRenderer } from 'three';
 import { Sound } from './audio/Sound';
 import { BOOT, DROP, FLYOVER, INTRO, TOUCHDOWN, drop, flyover, orbit, type Shot } from './gfx/cinema';
@@ -103,7 +103,7 @@ function applySettings(): void {
   document.documentElement.lang = settings.language;
   input.sensitivity = SENSITIVITIES[settings.sensitivity]!;
   input.invert = settings.invert;
-  setRightTrigger(settings.rightTrigger);
+  setRightBumper(settings.rightBumper);
   input.vibration = settings.vibration;
   if (session) session.battle.assist = settings.assist;
   sound.musicOn = settings.music;
@@ -277,7 +277,7 @@ function buttons({ pressed, tapped, held, move, player }: InputFrame): void {
     else if (pressed.has(Btn.B)) menus.back();
     else if (pressed.has(Btn.X)) menus.extra();
     else if (pressed.has(Btn.LB)) menus.shoulder(-1);
-    else if (pressed.has(Btn.RB)) menus.shoulder(1);
+    else if (pressed.has(Btn.RT) || (usesRightBumper() && pressed.has(Btn.RB))) menus.shoulder(1);
     else if (pressed.has(Btn.Menu) && s) resume();
     return;
   }
@@ -309,8 +309,8 @@ function buttons({ pressed, tapped, held, move, player }: InputFrame): void {
   }
   if (pressed.has(Btn.Up)) battle.command('attack');
   if (pressed.has(Btn.Down)) battle.command('follow');
-  // Without the right trigger a long press releases coolant.
-  if ((usesRightTrigger() ? pressed : tapped).has(Btn.Left)) battle.command('hold');
+  // Without the right bumper a long press releases coolant.
+  if ((usesRightBumper() ? pressed : tapped).has(Btn.Left)) battle.command('hold');
   if (pressed.has(Btn.Right)) battle.command('free');
 }
 

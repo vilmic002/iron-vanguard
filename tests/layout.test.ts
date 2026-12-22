@@ -1,10 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { InputManager } from '../src/input/InputManager';
 import { Btn } from '../src/input/gamepad';
-import { groupLabel, setRightTrigger } from '../src/input/layout';
+import { groupLabel, setRightBumper } from '../src/input/layout';
 
 afterEach(() => {
-  setRightTrigger(false);
+  setRightBumper(false);
   vi.unstubAllGlobals();
 });
 
@@ -16,9 +16,9 @@ function controller() {
   return { down, input };
 }
 
-it('without the right trigger all four groups fire from other buttons', () => {
+it('without the right bumper all four groups fire from other buttons', () => {
   const { down, input } = controller();
-  [Btn.RB, Btn.LT, Btn.LB, Btn.B].forEach((b, group) => {
+  [Btn.RT, Btn.LT, Btn.LB, Btn.B].forEach((b, group) => {
     down.clear();
     down.add(b);
     const { fire, flush } = input.poll(10).player;
@@ -26,9 +26,9 @@ it('without the right trigger all four groups fire from other buttons', () => {
     expect(flush).toBe(false);
   });
   down.clear();
-  down.add(Btn.RT);
+  down.add(Btn.RB);
   expect(input.poll(20).player.fire).toEqual([false, false, false, false]);
-  expect(([1, 2, 3, 4] as const).map(groupLabel)).toEqual(['RB', 'LT', 'LB', 'B']);
+  expect(([1, 2, 3, 4] as const).map(groupLabel)).toEqual(['RT', 'LT', 'LB', 'B']);
 });
 
 it('D-pad left gives an order on a tap and coolant while held', () => {
@@ -49,12 +49,12 @@ it('D-pad left gives an order on a tap and coolant while held', () => {
   expect(end.tapped.has(Btn.Left)).toBe(false);
 });
 
-it('the setting brings the right trigger back', () => {
-  setRightTrigger(true);
+it('the setting brings the right bumper back', () => {
+  setRightBumper(true);
   const { down, input } = controller();
-  down.add(Btn.RT);
+  down.add(Btn.RB);
   down.add(Btn.B);
   const { fire, flush } = input.poll(10).player;
-  expect(fire).toEqual([true, false, false, false]);
+  expect(fire).toEqual([false, false, true, false]);
   expect(flush).toBe(true);
 });

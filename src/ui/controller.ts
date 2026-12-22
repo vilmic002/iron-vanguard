@@ -1,6 +1,6 @@
 import { t } from '../i18n';
 import { Btn } from '../input/gamepad';
-import { usesRightTrigger } from '../input/layout';
+import { usesRightBumper } from '../input/layout';
 
 /** Label beside the picture: buttons, action on a tap, action while held. */
 type Label = readonly [y: number, key: string, tap: string, hold: string, wireX: number, wireY: number];
@@ -16,13 +16,13 @@ const RIGHT: Label[] = [
   [178, 'Right stick', 'aim the torso', 'R3: centre torso', 448, 172], [210, 'Menu', 'pause', '', 432, 104],
 ];
 
-/** What differs when the right trigger is not used: tap and hold by button. */
-const WITHOUT_RT: Record<string, readonly [string, string]> = {
-  RT: ['not used', ''], RB: ['weapon group 1', ''], LB: ['weapon group 3', ''], B: ['weapon group 4', ''], 'D-pad ← →': ['wingman: hold / free', '← hold: coolant'],
+/** What differs when the right bumper is not used: tap and hold by button. */
+const WITHOUT_RB: Record<string, readonly [string, string]> = {
+  RB: ['not used', ''], LB: ['weapon group 3', ''], B: ['weapon group 4', ''], 'D-pad ← →': ['wingman: hold / free', '← hold: coolant'],
 };
 
 function label([y, key, usual, usualHold, wx, wy]: Label, left: boolean): string {
-  const [tap, hold] = (!usesRightTrigger() && WITHOUT_RT[key]) || [usual, usualHold];
+  const [tap, hold] = (!usesRightBumper() && WITHOUT_RB[key]) || [usual, usualHold];
   const x = left ? 232 : 568;
   const anchor = left ? 'end' : 'start';
   const name = `<tspan class="key">${t(key)}</tspan>`;
@@ -34,7 +34,7 @@ function label([y, key, usual, usualHold, wx, wy]: Label, left: boolean): string
 export function controllerPicture(): string {
   const button = (b: number, x: number, y: number, r = 10) => `<circle data-btn="${b}" cx="${x}" cy="${y}" r="${r}"/>`;
   const letter = (name: string, x: number, y: number) => `<text x="${x}" y="${y + 4}" text-anchor="middle" style="pointer-events:none">${name}</text>`;
-  return `<svg viewBox="-105 0 1010 236">${LEFT.map((l) => label(l, true)).join('')}${RIGHT.map((l) => label(l, false)).join('')}`
+  return `<svg viewBox="-130 0 1060 236">${LEFT.map((l) => label(l, true)).join('')}${RIGHT.map((l) => label(l, false)).join('')}`
     + '<path class="shape" d="M300 74 Q400 62 500 74 Q540 80 552 150 Q564 218 534 226 Q512 230 488 198 Q476 188 400 188 Q324 188 312 198 Q288 230 266 226 Q236 218 248 150 Q260 80 300 74Z"/>'
     + `<rect data-btn="${Btn.LT}" x="286" y="30" width="44" height="22" rx="7"/><rect data-btn="${Btn.RT}" x="470" y="30" width="44" height="22" rx="7"/>`
     + `<rect data-btn="${Btn.LB}" x="278" y="58" width="62" height="13" rx="6"/><rect data-btn="${Btn.RB}" x="460" y="58" width="62" height="13" rx="6"/>`

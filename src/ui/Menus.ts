@@ -280,7 +280,7 @@ export class Menus {
 
   private settings(): string {
     const { settings: s } = this.host;
-    const flag = (key: 'vibration' | 'invert' | 'rightTrigger' | 'music' | 'voice' | 'crt' | 'intro', label: string, note = '') => this.row(label, s[key] ? 'On' : 'Off', () => {
+    const flag = (key: 'vibration' | 'invert' | 'rightBumper' | 'music' | 'voice' | 'crt' | 'intro', label: string, note = '') => this.row(label, s[key] ? 'On' : 'Off', () => {
       s[key] = !s[key];
       this.host.store();
     }, note);
@@ -301,7 +301,7 @@ export class Menus {
         s.assist = cycle(s.assist, by, ASSISTS.length);
         this.host.store();
       }, 'pulls shots to the target')
-      + flag('rightTrigger', 'Right trigger (RT)', s.rightTrigger ? 'fires group 1' : 'off: RB LT LB B fire')
+      + flag('rightBumper', 'Right bumper (RB)', s.rightBumper ? 'fires group 3' : 'off: RT LT LB B fire')
       + flag('invert', 'Invert vertical axis') + flag('vibration', 'Vibration', 'if controller and browser support it') + flag('crt', 'Old monitor picture', 'scanlines, mask, lower resolution')
       + flag('music', 'Music') + flag('voice', 'Voices')
       + this.row('Computer voice', `${s.computer + 1} / ${COMPUTERS}`, (by) => {
@@ -470,6 +470,6 @@ export class Menus {
       return t('Damage {0} · heat {1} · {2} s · {3} m · X: trigger, 1×1 one by one', `${w.salvo > 1 ? `${w.salvo}× ` : ''}${w.damage}`, w.heat, w.cooldown, w.range);
     }
     if (this.tab === 2) return index >= 4 && MODULE_IDS[index - 4] ? t(MODULES[MODULE_IDS[index - 4]!].text) : t('Free: {0} t', freeTons(l).toFixed(1));
-    return t('LB and RB switch tabs');
+    return t('LB and RT switch tabs');
   }
 }

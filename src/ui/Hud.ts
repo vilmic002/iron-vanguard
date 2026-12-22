@@ -3,7 +3,7 @@ import type { Vision } from '../gfx/Filter';
 import { LENS, ZOOM } from '../gfx/World';
 import { FLYOVER, INTRO, DROP, BOOT } from '../gfx/cinema';
 import { MONITORS } from '../gfx/Cockpit';
-import { groupLabel, usesRightTrigger } from '../input/layout';
+import { groupLabel, usesRightBumper } from '../input/layout';
 import type { Battle, BattleEvent } from '../sim/battle';
 import { SECTION_NAMES, type SectionId } from '../sim/chassis';
 import type { MissionDef } from '../sim/missions';
@@ -555,7 +555,7 @@ export class Hud {
       if (list.length === 0) continue;
       const k = Math.min(...list.map(this.ready));
       const near = !aimed || list.some((m) => m.spec.range >= b.aimDistance);
-      const [bx, by] = [x + 40 + (g === 1 || g === (usesRightTrigger() ? 3 : 4) ? 20 : 0), y - 8 + (g > 2 ? 12 : 0)];
+      const [bx, by] = [x + 40 + (g === 1 || g === (usesRightBumper() ? 3 : 4) ? 20 : 0), y - 8 + (g > 2 ? 12 : 0)];
       c.fillStyle = FAINT;
       c.fillRect(bx, by, 18, 10);
       c.fillStyle = k < 1 ? AMBER : '#1fae48';
