@@ -1,7 +1,7 @@
 import { HalfFloatType, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, WebGLRenderTarget, type WebGLRenderer } from 'three';
 
 /** Picture height of the emulated monitor; the lower resolution also saves work. */
-const LINES = 480;
+const LINES = 600;
 
 /** 0 normal, 1 night vision, 2 thermal */
 export type Vision = 0 | 1 | 2;
@@ -22,12 +22,12 @@ export class Filter {
       uniform sampler2D picture; uniform float lines, time, dots, crt, vision; varying vec2 vUv;
       void main() {
         vec2 d = vUv - 0.5;
-        vec2 shift = d * 0.0032 * crt;
+        vec2 shift = d * 0.0012 * crt;
         vec3 c = vec3(texture2D(picture, vUv + shift).r, texture2D(picture, vUv).g, texture2D(picture, vUv - shift).b);
         // Bright areas bleed sideways like phosphor.
         vec3 glow = (texture2D(picture, vUv + vec2(0.0035, 0.0)).rgb + texture2D(picture, vUv - vec2(0.0035, 0.0)).rgb) * 0.5;
-        c = mix(c, max(c, glow), 0.45 * crt);
-        gl_FragColor = vec4(c * (1.0 + 0.12 * crt), 1.0);
+        c = mix(c, max(c, glow), 0.22 * crt);
+        gl_FragColor = vec4(c * (1.0 + 0.05 * crt), 1.0);
         #include <tonemapping_fragment>
         if (vision > 0.5) {
           float l = dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15));
@@ -45,11 +45,11 @@ export class Filter {
         }
         if (crt > 0.5) {
         float row = 0.5 + 0.5 * cos(vUv.y * lines * 3.14159265);
-        gl_FragColor.rgb *= mix(0.72, 1.12, row);
+        gl_FragColor.rgb *= mix(0.89, 1.05, row);
         float column = mod(floor(gl_FragCoord.x / dots), 3.0);
-        gl_FragColor.rgb *= 0.9 + 0.2 * vec3(step(column, 0.5), step(abs(column - 1.0), 0.5), step(1.5, column));
-        gl_FragColor.rgb *= 1.0 - dot(d, d) * 0.75;
-        gl_FragColor.rgb *= 0.988 + 0.012 * sin(time * 55.0);
+        gl_FragColor.rgb *= 0.965 + 0.07 * vec3(step(column, 0.5), step(abs(column - 1.0), 0.5), step(1.5, column));
+        gl_FragColor.rgb *= 1.0 - dot(d, d) * 0.35;
+        gl_FragColor.rgb *= 0.996 + 0.004 * sin(time * 55.0);
         }
         #include <colorspace_fragment>
       }`,

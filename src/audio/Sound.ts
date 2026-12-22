@@ -34,10 +34,11 @@ interface Channel {
   waiting: { text: string; speaker: Speaker; at: number }[];
 }
 const channel = (): Channel => ({ turn: 0, source: null, speaker: 'computer', until: 0, waiting: [] });
-/** Recording and loudness of each weapon. */
-const SHOTS: Record<WeaponId, readonly [Effect, number]> = {
+/** Recording, loudness and pitch of each weapon. */
+const SHOTS: Record<WeaponId, readonly [effect: Effect, gain: number, pitch?: number]> = {
   laserS: ['laserS', 0.42], laserM: ['laserM', 0.55], laserL: ['laserL', 0.78], pulse: ['pulse', 0.42], plasma: ['plasma', 0.95],
   gun: ['gun', 0.42], gunH: ['gunH', 0.62], cannonL: ['cannonL', 0.85], cannonH: ['cannonH', 1.05], gauss: ['gauss', 0.95],
+  arc: ['plasma', 0.6, 1.7], scatter: ['cannonL', 1, 0.82], sniper: ['gauss', 1.15, 0.72], mortar: ['cannonH', 0.6, 1.35],
   rockets6: ['rockets', 0.5], guided10: ['missiles', 0.36], guided20: ['missiles', 0.4],
 };
 const HERE: Place = { gain: 1, pan: 0 };
@@ -323,6 +324,7 @@ export class Sound {
   handle(events: readonly BattleEvent[], listener: MechState): void {
     if (!this.ctx || !this.running) return;
     let hits = 0;
+    const blasted = new Set<unknown>();
     for (const e of events) {
       switch (e.type) {
         case 'step': {
@@ -337,9 +339,13 @@ export class Sound {
           break;
         }
         case 'fire': {
+          // All pellets of a scatter cannon leave at once and make one bang.
+          if (e.spec.shot === 'scatter' && blasted.has(e.unit)) break;
+          blasted.add(e.unit);
           const p = this.place(e.from, listener);
-          const [name, gain] = SHOTS[e.weapon];
-          if (p.gain > 0.03) this.effect(name, gain * p.gain, p);
+          const [name, gain, pitch] = SHOTS[e.weapon];
+          if (p.gain > 0.03) this.effect(name, gain * p.gain, p, pitch);
+          if (e.weapon === 'arc') this.hiss(3800, 0.3, 0.16 * p.gain, p, 'highpass');
           break;
         }
         case 'impact': {
@@ -353,7 +359,7 @@ export class Sound {
           const big = Math.min(1, 0.35 + e.spec.damage / 16);
           if (e.target?.player) this.effect('struck', 0.35 + big * 0.5);
           if (e.spec.type === 'energy') this.effect('hitBeam', 0.65 * big * p.gain, p);
-          else if (e.spec.shot !== 'bullet') this.effect('hitBlast', 0.9 * big * p.gain, p);
+          else if (e.spec.shot !== 'bullet' && e.spec.shot !== 'scatter') this.effect('hitBlast', 0.9 * big * p.gain, p);
           else if (e.target) this.effect('hitMetal', 0.35 * p.gain, p);
           break;
         }
@@ -383,6 +389,21 @@ export class Sound {
           if (this.timers.gun <= 0) {
             this.timers.gun = 0.16;
             this.hiss(5200, 0.22, 0.14, HERE, 'highpass');
+          }
+          break;
+        case 'device':
+          if (!e.unit.player) break;
+          if (e.unit.device === 'flares') this.hiss(1800, 0.8, 0.3, HERE, 'highpass');
+          else if (e.unit.device === 'shield') this.tone('sine', 90, 420, 0.7, 0.2);
+          else this.tone('sine', 900, 120, 0.9, 0.12);
+          break;
+        case 'deviceOver':
+          if (e.unit.player && e.unit.device !== 'flares') this.tone('sine', 420, 80, 0.5, 0.14);
+          break;
+        case 'absorbed':
+          if (e.unit.player && this.timers.mark <= 0) {
+            this.timers.mark = 0.07;
+            this.tone('sine', 520, 260, 0.16, 0.12);
           }
           break;
         case 'shutdown':

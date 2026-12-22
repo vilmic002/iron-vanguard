@@ -293,6 +293,17 @@ export class Effects {
         case 'flush':
           this.emit(this.smoke, torsoPoint(e.unit, { x: spread(1.4), y: 1.5, z: 2 }), 1, { color: 0xe8f4ff, size: 1.2, speed: 1.5, life: 0.9, growth: 3, lift: 3, alpha: 0.35 });
           break;
+        case 'device': {
+          if (e.unit.device !== 'flares') break;
+          const at = torsoPoint(e.unit, { x: 0, y: 3, z: 2 });
+          this.emit(this.fire, at, 16, { color: 0xfff0c0, power: 2.4, size: 1.8, speed: 15, life: 2.6, lift: 13, gravity: 11, drag: 0.5, scatter: 1 });
+          this.emit(this.smoke, at, 12, { color: 0xd8d4cc, size: 1.6, speed: 9, life: 2.4, growth: 2.6, lift: 8, alpha: 0.5 });
+          this.flash(at, 0xfff0c0, 900, 0.8);
+          break;
+        }
+        case 'absorbed':
+          this.flash(torsoPoint(e.unit, { x: 0, y: 1, z: 0 }), 0x50a0ff, 260, 0.2);
+          break;
         case 'shutdown':
           this.emit(this.smoke, torsoPoint(e.unit, { x: 0, y: 2.5, z: 1.5 }), 9, { color: 0xc8ccd0, size: 1.6, speed: 2, life: 2.2, growth: 2.4, lift: 3, alpha: 0.5 });
           break;
@@ -311,6 +322,26 @@ export class Effects {
         this.flash(from, color, 160 + w.size * 160, 0.32);
         break;
       }
+      case 'arc': {
+        // A jagged bolt with a few side branches
+        const steps = 7;
+        let last = from;
+        for (let i = 1; i <= steps; i++) {
+          const k = i / steps;
+          const wild = i < steps ? 2.6 : 0;
+          const next = { x: from.x + (to.x - from.x) * k + spread(wild), y: from.y + (to.y - from.y) * k + spread(wild), z: from.z + (to.z - from.z) * k + spread(wild) };
+          this.beam(last, next, 0x70b8ff, 0.7, 0.2);
+          last = next;
+        }
+        this.emit(this.fire, from, 3, { color: 0x80c0ff, power: 2, size: 2.6, speed: 2, life: 0.2 });
+        this.flash(from, 0x80b8ff, 420, 0.25);
+        break;
+      }
+      case 'scatter':
+        this.tracer(from, to, true);
+        this.emit(this.fire, from, 1, { color: 0xffc060, power: 2, size: 2.4, speed: 2, life: 0.09 });
+        this.emit(this.smoke, from, 1, { color: 0x8a8680, size: 1.1, speed: 2.5, life: 0.8, growth: 2, alpha: 0.3 });
+        break;
       case 'bullet': {
         const heavy = w.size > 1;
         this.emit(this.fire, from, 1, { color: 0xffd070, power: 1.9, size: heavy ? 2 : 1.3, speed: 0, life: 0.06 });
@@ -356,6 +387,16 @@ export class Effects {
 
   private hit(w: WeaponSpec, at: Vec3, metal: boolean, building: boolean): void {
     switch (w.shot) {
+      case 'arc':
+        this.flash(at, 0x80b8ff, 420, 0.25);
+        this.sparks(at, 16, 0xa0d0ff);
+        return;
+      case 'mortar':
+        this.explosion(at, 1.35);
+        this.scatter(at, 5, 0.35, 9);
+        if (!metal) this.emit(this.smoke, at, 6, { color: this.dust, size: 3, speed: 5, life: 1.8, growth: 3, lift: 6, alpha: 0.6 });
+        return;
+      case 'scatter':
       case 'bullet':
         if (metal) {
           this.sparks(at, w.size > 1 ? 5 : 2);
@@ -465,14 +506,16 @@ export class Effects {
       o.position.set(p.x, p.y, p.z);
       const ahead = along(p, p.dir, 1);
       o.lookAt(ahead.x, ahead.y, ahead.z);
-      const w = missile ? 0.17 : shot === 'plasma' ? 0.55 : 0.12 + size * 0.07;
+      const w = shot === 'mortar' ? 0.42 : missile ? 0.17 : shot === 'plasma' ? 0.55 : 0.12 + size * 0.07;
       o.scale.set(w, w, missile ? 1 : shot === 'plasma' ? 2.2 : shot === 'slug' ? 12 : 4.5);
       o.updateMatrix();
       this.shells.setMatrixAt(n, o.matrix);
-      this.shells.setColorAt(n, this.color.set(missile ? 0xd8d0c4 : shot === 'plasma' ? 0xb8dcff : shot === 'slug' ? 0xd0e0ff : 0xffdf90));
+      this.shells.setColorAt(n, this.color.set(shot === 'mortar' ? 0x5a5048 : missile ? 0xd8d0c4 : shot === 'plasma' ? 0xb8dcff : shot === 'slug' ? 0xd0e0ff : 0xffdf90));
       n++;
       if (dt <= 0) continue;
-      if (missile) {
+      if (shot === 'mortar') {
+        if (Math.random() < dt * 30) this.emit(this.smoke, p, 1, { color: 0x9a948c, size: 0.6, speed: 0.2, life: 0.8, growth: 1, alpha: 0.35, scatter: 0.1 });
+      } else if (missile) {
         this.emit(this.fire, p, 1, { color: 0xff9040, power: 1.6, size: 0.9, speed: 0, life: 0.06, scatter: 0 });
         if (Math.random() < dt * 42) this.emit(this.smoke, p, 1, { color: 0xc8c4bc, size: 0.7, speed: 0.4, life: 1.1, growth: 1.3, alpha: 0.42, scatter: 0.1 });
       } else if (shot === 'plasma') {

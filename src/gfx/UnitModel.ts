@@ -1,10 +1,10 @@
 import {
-  Color, Euler, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Vector3, type BufferGeometry, type Object3D,
+  Color, DoubleSide, Euler, IcosahedronGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Vector3, type BufferGeometry, type Object3D,
 } from 'three';
 import type { Chassis } from '../sim/chassis';
 import type { Loadout } from '../sim/loadout';
 import { strideAt, type MechState } from '../sim/mech';
-import { sectionAlive, type Unit } from '../sim/unit';
+import { cloaked, sectionAlive, type Unit } from '../sim/unit';
 import { clamp, wrapAngle, type Vec3 } from '../sim/vec';
 import type { WeaponSpec } from '../sim/weapons';
 import { LEGS, mechParts, vehicleParts, type Paint } from './mechShapes';
@@ -15,7 +15,7 @@ export function glowWarm(power: number): void {
   materials?.armor.emissive.setScalar(power);
 }
 
-let materials: { armor: MeshStandardMaterial; burnt: MeshStandardMaterial; glow: MeshBasicMaterial } | null = null;
+let materials: { armor: MeshStandardMaterial; burnt: MeshStandardMaterial; glow: MeshBasicMaterial; ghost: MeshBasicMaterial; field: MeshBasicMaterial } | null = null;
 function shared() {
   if (materials) return materials;
   const { map, normal } = armorSurface();
@@ -24,6 +24,8 @@ function shared() {
     armor: new MeshStandardMaterial({ ...base, roughness: 0.52, metalness: 0.42 }),
     burnt: new MeshStandardMaterial({ ...base, color: new Color(0.16, 0.14, 0.13), roughness: 0.95, metalness: 0.1 }),
     glow: new MeshBasicMaterial({ vertexColors: true, color: new Color(1.5, 1.5, 1.5) }),
+    ghost: new MeshBasicMaterial({ color: 0x5a88a8, transparent: true, opacity: 0.13, depthWrite: false }),
+    field: new MeshBasicMaterial({ color: 0x2f7dff, transparent: true, opacity: 0.16, depthWrite: false, side: DoubleSide }),
   });
 }
 
@@ -86,6 +88,8 @@ export class UnitModel {
   private readonly glow: Mesh;
   private rotor: Mesh | null = null;
   private burnt = false;
+  private hidden = false;
+  private bubble: Mesh | null = null;
   private last: { speed: number; heading: number; airborne: boolean; vy: number } | null = null;
   private turning = 0;
   private air = 0;
@@ -162,7 +166,7 @@ export class UnitModel {
 
   /** Kick of a weapon; the arm that holds it slides back. */
   recoil(w: WeaponSpec, from: Vec3): void {
-    const strength = w.shot === 'shell' ? w.size : w.shot === 'slug' ? 3 : w.shot === 'plasma' ? 1.5 : w.type === 'missile' ? 0.22 : w.shot === 'bullet' ? 0.16 : 0;
+    const strength = w.shot === 'shell' ? w.size : w.shot === 'slug' ? 3 : w.shot === 'plasma' ? 1.5 : w.type === 'missile' ? 0.22 : w.shot === 'bullet' ? 0.16 : w.shot === 'scatter' ? 0.35 : 0;
     if (strength === 0) return;
     const { x, z } = this.root.position;
     const yaw = this.root.rotation.y + this.top.rotation.y;
@@ -192,6 +196,7 @@ export class UnitModel {
     this.last = { speed: m.speed, heading: m.heading, airborne: m.airborne, vy: m.airborne ? m.vy : 0 };
     this.time += dt;
 
+    if (unit?.device) this.equipment(unit);
     this.root.position.set(m.x, m.y, m.z);
     this.root.rotation.set(0, m.heading, 0, 'YXZ');
     const nod = this.nod.step(0, dt);
@@ -377,6 +382,30 @@ export class UnitModel {
     // The sole keeps its own angle whatever the leg does.
     q1.copy(this.body.quaternion).multiply(leg.thigh.quaternion).multiply(leg.shin.quaternion).invert();
     leg.foot.quaternion.copy(q1).multiply(q2.setFromEuler(euler.set(pitch, f.yaw, 0, 'YXZ')));
+  }
+
+  /** Cloak and shield as seen from outside. */
+  private equipment(unit: Unit): void {
+    const { armor, ghost, field, glow } = shared();
+    const hide = cloaked(unit) && !this.burnt;
+    if (hide !== this.hidden) {
+      this.hidden = hide;
+      this.root.traverse((o) => {
+        if (!(o instanceof Mesh) || o === this.bubble || this.burnt) return;
+        o.material = hide ? ghost : o === this.glow ? glow : armor;
+        o.castShadow = !hide && o !== this.glow;
+      });
+    }
+    const shielded = unit.device === 'shield' && unit.active > 0;
+    if (shielded && !this.bubble) {
+      this.bubble = new Mesh(new IcosahedronGeometry(this.chassis.height * 0.68, 3), field);
+      this.bubble.position.y = this.chassis.height * 0.5;
+      this.root.add(this.bubble);
+    }
+    if (!this.bubble) return;
+    this.bubble.visible = shielded;
+    this.bubble.scale.setScalar(1 + Math.sin(this.time * 9) * 0.015);
+    this.bubble.rotation.y = this.time * 0.5;
   }
 
   private burn(): void {

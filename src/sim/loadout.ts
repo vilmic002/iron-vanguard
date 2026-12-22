@@ -8,9 +8,18 @@ export const MODULES = {
   jammer: { name: 'Jammer', tons: 1.5, text: 'Enemies aim less accurately and lock on more slowly' },
   interceptor: { name: 'Anti-missile system', tons: 1.5, text: 'Shoots down incoming missiles' },
   coolant: { name: 'Coolant tank', tons: 1, text: 'Twice as much coolant' },
+  flares: { name: 'Flares', tons: 1, text: 'Hold Y: incoming missiles and locks on you are lost' },
+  shield: { name: 'Energy shield', tons: 3, text: 'Hold Y: absorbs 45 damage for up to 7 s, costs heat' },
+  cloak: { name: 'Cloak', tons: 3, text: 'Hold Y: invisible beyond 45 m for 14 s, firing ends it' },
 } as const;
 export type ModuleId = keyof typeof MODULES;
 export const MODULE_IDS = Object.keys(MODULES) as ModuleId[];
+
+/** Equipment that the pilot switches on: seconds it works and seconds it recharges. A mech carries at most one. */
+export const DEVICES = { flares: { time: 1.5, reload: 14 }, shield: { time: 7, reload: 32 }, cloak: { time: 14, reload: 40 } } as const;
+export type DeviceId = keyof typeof DEVICES;
+export const isDevice = (id: ModuleId): id is DeviceId => id in DEVICES;
+export const SHIELD = 45;
 
 export const ENGINES = ['Economy', 'Light', 'Standard', 'High output', 'Racing'] as const;
 export const BASE_SINKS = 10;
@@ -80,7 +89,7 @@ export function problems(l: Loadout): string[] {
   const list: string[] = [];
   if (freeTons(l) < 0) list.push(t('Overweight by {0} t', -freeTons(l)));
   if (!Object.values(l.weapons).some(Boolean)) list.push('No weapons');
-  if (l.armor > c.maxArmor || l.jets > c.maxJets || l.modules.length > c.moduleSlots) list.push('Invalid loadout');
+  if (l.armor > c.maxArmor || l.jets > c.maxJets || l.modules.length > c.moduleSlots || l.modules.some((m) => !(m in MODULES)) || l.modules.filter(isDevice).length > 1) list.push('Invalid loadout');
   for (const h of c.hardpoints) {
     const id = l.weapons[h.id];
     if (id && !fits(h, id)) list.push('Invalid loadout');

@@ -1,7 +1,7 @@
 import type { Building } from './arena';
 import type { Battle } from './battle';
 import { NO_CONTROLS, type MechControls } from './mech';
-import { alive, centre, condition, mountAlive, type Mount, type Order, type Unit } from './unit';
+import { CLOAK_SIGHT, alive, centre, cloaked, condition, mountAlive, type Mount, type Order, type Unit } from './unit';
 import { bearing, clamp, distance2d, wrapAngle, type Random, type Vec2, type Vec3 } from './vec';
 
 export interface AiState {
@@ -76,11 +76,12 @@ const STYLES: Record<string, Style> = {
 const axis = (v: number) => clamp(v, -1, 1);
 
 function chooseTarget(u: Unit, ai: AiState, battle: Battle): Unit | null {
+  const hidden = (other: Unit) => cloaked(other) && distance2d(u.mech, other.mech) > CLOAK_SIGHT;
   if (ai.order === 'attack' && u.target && alive(u.target)) return u.target;
   let best: Unit | null = null;
   let score = Infinity;
   for (const other of battle.units) {
-    if (other.team === u.team || !alive(other)) continue;
+    if (other.team === u.team || !alive(other) || hidden(other)) continue;
     // Air defence sees and prefers whoever flies.
     const d = distance2d(u.mech, other.mech) * (u.chassis.id === 'flak' ? (other.mech.airborne ? 0.45 : 1.3) : 1);
     if (d > (ai.alerted ? ai.sight * 2 : ai.sight)) continue;

@@ -27,7 +27,11 @@ export class Hangar {
   private height = 9;
   private distance = 24;
   private shift = 0;
+  private lift = 0;
   private time = 0;
+  /** Direction and height from which the player looks at the mech in the workshop */
+  private yaw = 0.55;
+  private pitch = 0.1;
 
   constructor(private readonly renderer: WebGLRenderer, private readonly filter: Filter) {
     const { scene } = this;
@@ -87,22 +91,29 @@ export class Hangar {
     this.height = CHASSIS[l.chassis].height;
   }
 
+  turn(yaw: number, pitch: number): void {
+    this.yaw += yaw;
+    this.pitch = Math.max(-0.12, Math.min(1.1, this.pitch + pitch));
+  }
+
   /** `workshop` moves the mech to the left, beside the panel of the MechLab. */
   render(dt: number, aspect: number, workshop: boolean): void {
     this.time += dt;
     const ease = Math.min(1, dt * 4);
-    this.shift += ((workshop ? 0.27 : -0.13) - this.shift) * ease;
-    this.distance += ((workshop ? this.height * 2.5 : this.height * 2.35 + 2) - this.distance) * ease;
-    this.table.rotation.y = workshop ? Math.PI + 0.5 + this.time * 0.35 : Math.PI + 0.5 + Math.sin(this.time * 0.12) * 0.5;
+    this.shift += ((workshop ? 0.335 : -0.13) - this.shift) * ease;
+    this.lift += ((workshop ? 0.13 : 0) - this.lift) * ease;
+    this.distance += ((workshop ? this.height * 3 : this.height * 2.35 + 2) - this.distance) * ease;
+    this.table.rotation.y = workshop ? Math.PI + this.yaw : Math.PI + 0.5 + Math.sin(this.time * 0.12) * 0.5;
     this.model?.update(STILL, null, null, dt);
     this.welding.intensity = Math.sin(this.time * 0.9) > 0.6 && Math.random() < 0.6 ? 160 : 0;
 
     const { camera, renderer } = this;
     const a = workshop ? 0 : 0.25 + Math.sin(this.time * 0.07) * 0.35;
     camera.aspect = aspect;
-    camera.position.set(Math.sin(a) * this.distance, this.height * (workshop ? 0.62 : 0.3), Math.cos(a) * this.distance);
+    const up = workshop ? this.pitch : 0;
+    camera.position.set(Math.sin(a) * this.distance, this.height * (workshop ? 0.5 + Math.sin(up) * 3 : 0.3), Math.cos(a) * this.distance * Math.cos(up));
     camera.lookAt(0, this.height * 0.5, 0);
-    camera.setViewOffset(1000, 1000, this.shift * 1000, 0, 1000, 1000);
+    camera.setViewOffset(1000, 1000, this.shift * 1000, this.lift * 1000, 1000, 1000);
     camera.updateProjectionMatrix();
     renderer.toneMapping = ReinhardToneMapping;
     renderer.toneMappingExposure = 1.5;

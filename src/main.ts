@@ -306,6 +306,7 @@ function buttons({ pressed, tapped, held, move, player }: InputFrame): void {
   }
   const { battle } = s;
   if (tapped.has(Btn.Y)) battle.cameraMode = battle.cameraMode === 'chase' ? 'cockpit' : 'chase';
+  if (held.has(Btn.Y)) battle.activate();
   if (tapped.has(Btn.X)) battle.selectTarget();
   if (held.has(Btn.X)) battle.selectNearest();
   if (tapped.has(Btn.L3)) s.world.zoom = !s.world.zoom;
@@ -405,7 +406,9 @@ function frame(now: number): void {
   if (session && stage !== 'loading') play(session, player, dt);
   else {
     if (stage === 'menu') {
-      hangar.show(menus.loadout);
+      hangar.show(menus.shown);
+      hangar.turn((polled.look[0] + menus.turning * 0.7) * dt * 2.6 + menus.drag.x * 0.011, polled.look[1] * dt * 1.4 + menus.drag.y * 0.006);
+      menus.drag.x = menus.drag.y = 0;
       const { clientWidth: w, clientHeight: h } = renderer.domElement;
       hangar.render(dt, w / Math.max(1, h), menus.workshop);
     }

@@ -1,7 +1,7 @@
 import type { Arena } from './arena';
 import type { AiState } from './ai';
 import { CHASSIS, SECTIONS, VEHICLES, type Chassis, type Hardpoint, type SectionId, type VehicleId } from './chassis';
-import { defaultGroup, mechStats, type Group, type Loadout, type ModuleId } from './loadout';
+import { defaultGroup, isDevice, mechStats, type DeviceId, type Group, type Loadout, type ModuleId } from './loadout';
 import { createMech, type MechState, type Mobility } from './mech';
 import { clamp, type Vec2, type Vec3 } from './vec';
 import { WEAPONS, type WeaponId, type WeaponSpec } from './weapons';
@@ -54,6 +54,11 @@ export interface Unit {
   tag: string;
   /** Seconds since destruction; null while alive. */
   deadFor: number | null;
+  /** Equipment used by hand: how far it is charged, seconds it still works, damage the shield still takes. */
+  device: DeviceId | null;
+  charge: number;
+  active: number;
+  shield: number;
   /** Time until the interceptor can shoot again. */
   intercept: number;
   ai: AiState | null;
@@ -71,7 +76,7 @@ const mount = (slot: Hardpoint, id: WeaponId, group: Group): Mount =>
 function base(id: number, team: Team, chassis: Chassis, mech: MechState) {
   return {
     id, team, player: false, chassis, mech, heat: 0, shutdown: false, target: null, lock: 0, power: 1, tag: '',
-    deadFor: null, intercept: 0, ai: null, aim: { x: mech.x, y: mech.y + 6, z: mech.z - 100 },
+    deadFor: null, intercept: 0, device: null, charge: 1, active: 0, shield: 0, ai: null, aim: { x: mech.x, y: mech.y + 6, z: mech.z - 100 },
   };
 }
 
@@ -89,7 +94,7 @@ export function createMechUnit(
   }
   return {
     ...base(id, team, chassis, createMech(arena, at.x, at.z, heading)),
-    name: chassis.name, loadout, mounts, sections, modules: loadout.modules,
+    name: chassis.name, loadout, mounts, sections, modules: loadout.modules, device: loadout.modules.find(isDevice) ?? null,
     mobility: { chassis, maxSpeed: stats.speed, jetTime: stats.jetTime, jetThrust: stats.jetThrust * (arena.gravity / 14) ** 0.5 },
     heatCap: stats.heatCap, cooling: stats.cooling * coolingFactor,
     coolant: loadout.modules.includes('coolant') ? 2 : 1,
@@ -114,6 +119,9 @@ export function createVehicle(id: number, team: Team, kind: VehicleId, arena: Ar
 }
 
 export const alive = (u: Unit) => u.deadFor === null;
+/** Hidden from everyone who is not close. */
+export const cloaked = (u: Unit) => u.device === 'cloak' && u.active > 0;
+export const CLOAK_SIGHT = 45;
 export const sectionAlive = (u: Unit, s: SectionId) => (u.sections[s]?.core ?? 0) > 0;
 export const mountAlive = (u: Unit, m: Mount) => sectionAlive(u, m.slot.section);
 /** Point to aim at: the middle of the torso. */

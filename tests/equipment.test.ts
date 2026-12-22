@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import { NO_INPUT, type Battle } from '../src/sim/battle';
+import { SHIELD, defaultLoadout, problems, type ModuleId } from '../src/sim/loadout';
+import { condition } from '../src/sim/unit';
+import { WEAPONS, type WeaponId } from '../src/sim/weapons';
+import { missionBattle, run } from './helpers';
+
+const hurt = (b: Battle, damage: number) => (b as unknown as { damageUnit(...a: unknown[]): void }).damageUnit(b.player, 'ct', damage, b.player);
+const battle = (module: ModuleId | null, weapons: Record<string, WeaponId> = {}) => {
+  const l = defaultLoadout('kondor');
+  if (module) l.modules = [module];
+  Object.assign(l.weapons, weapons);
+  const b = missionBattle('canyon', l, 1);
+  for (const u of b.units) if (u.team === 1 && u.ai) u.ai.sight = 0;
+  return b;
+};
+
+describe('equipment used by hand', () => {
+  it('a mech carries at most one device', () => {
+    const l = { ...defaultLoadout('kolos'), modules: ['shield', 'cloak'] as ModuleId[], armor: 5 };
+    expect(problems(l)).not.toEqual([]);
+  });
+
+  it('flares lead missiles astray and break the lock', () => {
+    const b = battle('flares');
+    const { player } = b;
+    const truck = b.addVehicle(1, 'truck', { x: player.mech.x, z: player.mech.z - 250 }, { sight: 900 });
+    for (let i = 0; i < 60 * 30 && !b.projectiles.some((p) => p.target === player); i++) b.step(NO_INPUT, 1 / 60);
+    expect(b.projectiles.some((p) => p.target === player)).toBe(true);
+    b.activate();
+    b.step(NO_INPUT, 1 / 60);
+    expect(b.projectiles.some((p) => p.target === player)).toBe(false);
+    expect(truck.lock).toBeLessThan(0.1);
+  });
+
+  it('the shield absorbs damage and then recharges', () => {
+    const b = battle('shield');
+    b.activate();
+    const before = condition(b.player);
+    hurt(b, SHIELD - 5);
+    expect(condition(b.player)).toBe(before);
+    hurt(b, 15);
+    expect(condition(b.player)).toBeLessThan(before);
+    expect(b.player.active).toBe(0);
+    b.activate();
+    expect(b.player.active).toBe(0);
+    run(b, NO_INPUT, 33);
+    expect(b.player.charge).toBe(1);
+  });
+
+  it('nobody sees a cloaked mech from afar until it fires', () => {
+    const b = battle('cloak');
+    const { player } = b;
+    const tank = b.addVehicle(1, 'tank', { x: player.mech.x, z: player.mech.z - 200 }, { sight: 900 });
+    run(b, NO_INPUT, 2);
+    expect(tank.target).toBe(player);
+    b.activate();
+    run(b, NO_INPUT, 2);
+    expect(tank.target).not.toBe(player);
+    run(b, { ...NO_INPUT, fire: [true, true, true, true] } as never, 0.5);
+    expect(player.active).toBe(0);
+  });
+});
+
+describe('new weapons', () => {
+  it('the arc projector shuts a hot target down', () => {
+    const b = battle(null);
+    const { player } = b;
+    const foe = b.units.find((u) => u.team === 1 && u.chassis.kind === 'mech') ?? b.addVehicle(1, 'tank', { x: player.mech.x, z: player.mech.z - 100 }, {});
+    for (let i = 0; i < 12 && !foe.shutdown; i++) (b as never as { impact(...a: unknown[]): void }).impact('arc', WEAPONS.arc, { x: foe.mech.x, y: foe.mech.y + 5, z: foe.mech.z }, player, foe, null);
+    expect(foe.shutdown).toBe(true);
+  });
+
+  it('the mortar hits a target behind a hill', () => {
+    const b = battle(null, { rt: 'mortar' });
+    const { player } = b;
+    const slot = player.mounts.find((m) => m.spec.type === 'missile');
+    expect(slot).toBeDefined();
+    Object.assign(slot!, { id: 'mortar', spec: WEAPONS.mortar, group: 1 });
+    player.mounts = [slot!];
+    const yaw = player.mech.heading;
+    const foe = b.addVehicle(1, 'turret', { x: player.mech.x - Math.sin(yaw) * 260, z: player.mech.z - Math.cos(yaw) * 260 }, {});
+    foe.ai!.sight = 0;
+    player.target = foe;
+    const before = condition(foe);
+    run(b, { ...NO_INPUT, fire: [true, false, false, false] } as never, 14);
+    expect(condition(foe)).toBeLessThan(before);
+  });
+});

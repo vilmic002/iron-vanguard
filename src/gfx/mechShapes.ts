@@ -208,6 +208,12 @@ function weaponShape(b: ShapeBuilder, g: ShapeBuilder, w: WeaponSpec, at: { x: n
   const length = barrelLength(w);
   const k = 0.75 + w.size * 0.25;
   const { x, y, z } = at;
+  if (w.shot === 'mortar') {
+    // Three stubby tubes that point upwards
+    b.box(1.5, 0.5, 1.4, [x, y - 0.1, z], { color: p.main, bevel: 0.08 });
+    for (const i of [-1, 0, 1]) b.cylinder(0.21, 1.5, [x + i * 0.48, y + 0.65, z - 0.45], { color: METAL, sides: 10, rot: [-0.65, 0, 0] });
+    return;
+  }
   if (w.type === 'missile') {
     const cols = w.salvo >= 20 ? 5 : w.salvo >= 10 ? 5 : 3;
     const rows = Math.ceil(w.salvo / cols);
@@ -222,6 +228,12 @@ function weaponShape(b: ShapeBuilder, g: ShapeBuilder, w: WeaponSpec, at: { x: n
     }
     return;
   }
+  if (w.shot === 'arc') {
+    b.box(0.5, 0.5, 1, [x, y, z + 0.1], { color: p.second }).barrel(0.12, length, [x, y, z], { color: METAL });
+    for (let i = 0; i < 4; i++) b.barrel(0.34 - i * 0.04, 0.1, [x, y, z - length * (0.25 + i * 0.18)], { color: 0xa06a38 });
+    g.barrel(0.17, 0.3, [x, y, z - length], { color: 0x80c0ff, sides: 8 });
+    return;
+  }
   if (w.type === 'energy') {
     b.box(0.42 * k, 0.42 * k, 0.9 * k, [x, y, z + 0.1], { color: p.second })
       .barrel(0.15 * k, length, [x, y, z], { color: METAL })
@@ -234,6 +246,14 @@ function weaponShape(b: ShapeBuilder, g: ShapeBuilder, w: WeaponSpec, at: { x: n
   if (w.shot === 'bullet') {
     for (let i = 0; i < 5; i++) b.barrel(0.05, length, [x + Math.cos(i * 1.2566) * 0.12, y + Math.sin(i * 1.2566) * 0.12, z], { color: METAL, sides: 6 });
     b.barrel(0.2, 0.14, [x, y, z - length * 0.7], { color: DARK });
+  } else if (w.shot === 'scatter') {
+    for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) b.barrel(0.16, length * 0.75, [x + i * 0.17, y + j * 0.17, z], { color: METAL, sides: 8 });
+    b.box(0.8, 0.8, 0.3, [x, y, z - length * 0.4], { color: DARK });
+  } else if (w.range > 1000) {
+    // Sniper cannon: a very long thin barrel with a brake and a sight
+    b.barrel(0.14, length * 1.55, [x, y, z], { color: METAL }).barrel(0.27, 0.6, [x, y, z - length * 1.5], { color: DARK }).barrel(0.24, length * 0.5, [x, y, z], { color: DARK })
+      .box(0.22, 0.26, 0.9, [x, y + 0.5, z - 0.2], { color: DARK });
+    g.barrel(0.09, 0.04, [x, y + 0.5, z - 0.68], { color: 0xff4030, sides: 8 });
   } else if (w.shot === 'slug') {
     b.box(0.13, 0.46, length, [x - 0.17, y, z - length / 2], { color: METAL }).box(0.13, 0.46, length, [x + 0.17, y, z - length / 2], { color: METAL });
     g.box(0.1, 0.12, length * 0.8, [x, y, z - length * 0.45], { color: 0x5090ff });

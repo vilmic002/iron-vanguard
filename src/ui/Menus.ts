@@ -1,16 +1,16 @@
 import { PAINTS } from '../gfx/mechShapes';
 import { DIFFICULTIES, buy, type Save, type Settlement } from '../sim/campaign';
-import { CHASSIS, CHASSIS_IDS, SECTION_NAMES, type ChassisId } from '../sim/chassis';
+import { CHASSIS, CHASSIS_IDS, SECTION_NAMES, type ChassisId, type Hardpoint } from '../sim/chassis';
 import {
-  BASE_SINKS, ENGINES, MAX_EXTRA_SINKS, MODULES, MODULE_IDS, defaultGroup, defaultLoadout, freeTons, mechStats, problems, usedTons, weaponsFor,
-  type Group, type Loadout,
+  BASE_SINKS, ENGINES, MAX_EXTRA_SINKS, MODULES, MODULE_IDS, defaultGroup, defaultLoadout, freeTons, isDevice, mechStats, problems, usedTons, weaponsFor,
+  type Group, type Loadout, type ModuleId,
 } from '../sim/loadout';
 import { t } from '../i18n';
 import { controllerPicture } from './controller';
 import { MISSIONS, MISSION_IDS, type MissionId } from '../sim/missions';
 import { groupLabel, usesRightBumper } from '../input/layout';
 import type { WeaponLine } from '../sim/battle';
-import { WEAPONS, type SlotType } from '../sim/weapons';
+import { WEAPONS, type SlotType, type WeaponId } from '../sim/weapons';
 import type { Direction } from '../input/InputManager';
 import { ASSISTS, COMPUTERS, QUALITIES, SENSITIVITIES, type Settings } from './settings';
 
@@ -37,6 +37,10 @@ interface Control {
   change?: (by: number) => void;
   /** Secondary action on X */
   extra?: () => void;
+  /** Explanation shown while the control is highlighted */
+  info?: () => string;
+  /** The mech as it would be after choosing this part */
+  trial?: () => Loadout;
 }
 
 const money = (v: number) => `${Math.round(v).toLocaleString('en-US').replaceAll(',', ' ')} ₡`;
@@ -53,6 +57,15 @@ export class Menus {
   /** Mech shown in the hangar; may be one that is not owned yet. */
   view: ChassisId;
   private tab = 0;
+  /** Hardpoint or module socket for which a part is being chosen */
+  private picking: { what: string | number } | null = null;
+  private returnTo = 0;
+  /** Row of the picker to begin with */
+  private start = -1;
+  /** Finger movement over the mech since the last frame */
+  readonly drag = { x: 0, y: 0 };
+  /** Direction of the turn button that is held down */
+  turning = 0;
   private focus = 0;
   private controls: Control[] = [];
   private from: Page = 'title';
@@ -63,6 +76,7 @@ export class Menus {
     this.root.id = 'menu';
     parent.append(this.root);
     this.view = host.save.current;
+    this.watchDrag();
     this.root.addEventListener('click', (e) => {
       const target = (e.target as HTMLElement).closest<HTMLElement>('[data-c]');
       if (!target) return;
@@ -75,6 +89,25 @@ export class Menus {
       else control.press?.();
       this.host.click('ok');
       this.render();
+    });
+  }
+
+  /** Turn the mech with a finger or the mouse. */
+  private watchDrag(): void {
+    let last: { x: number; y: number } | null = null;
+    this.root.addEventListener('pointerdown', (e) => {
+      this.turning = Number((e.target as HTMLElement).closest<HTMLElement>('[data-turn]')?.dataset.turn ?? 0);
+      last = (e.target as HTMLElement).closest('.stage') ? { x: e.clientX, y: e.clientY } : null;
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!last) return;
+      this.drag.x += e.clientX - last.x;
+      this.drag.y += e.clientY - last.y;
+      last = { x: e.clientX, y: e.clientY };
+    });
+    for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, () => {
+      last = null;
+      this.turning = 0;
     });
   }
 
@@ -98,6 +131,11 @@ export class Menus {
 
   get loadout(): Loadout {
     return this.host.save.loadouts[this.view];
+  }
+
+  /** The mech to show, with the part that is highlighted in the picker. */
+  get shown(): Loadout {
+    return (this.page === 'lab' && this.controls[this.focus]?.trial?.()) || this.loadout;
   }
 
   // ---- Controller ----------------------------------------------------------------------------
@@ -156,14 +194,17 @@ export class Menus {
     this.host.click('move');
     if (this.page === 'pause') this.host.resume();
     else if (this.page === 'brief') this.open('missions', MISSION_IDS.indexOf(this.mission));
-    else if (this.page === 'lab') this.leaveLab();
+    else if (this.page === 'lab' && this.picking) {
+      this.cancel();
+      this.render();
+    } else if (this.page === 'lab') this.leaveLab();
     else if (this.page === 'settings' || this.page === 'controls') this.open(this.from);
     else if (this.page === 'result') this.open('missions');
     else this.open('title');
   }
 
   shoulder(by: number): void {
-    if (this.page !== 'lab') return;
+    if (this.page !== 'lab' || this.picking) return;
     this.tab = cycle(this.tab, by, TABS.length);
     this.focus = TABS.length;
     this.host.click('move');
@@ -182,18 +223,20 @@ export class Menus {
   }
 
   /** Row whose value changes with left and right. */
-  private row(label: string, value: string, change: (by: number) => void, note = '', extra?: { label: string; run?: () => void }): string {
-    const id = this.add({ change, extra: extra?.run });
+  private row(label: string, value: string, change: (by: number) => void, note = '', extra?: { label: string; run?: () => void }, info?: () => string): string {
+    const id = this.add({ change, extra: extra?.run, info });
     return `<div class="row" data-c="${id}"><span class="l">${t(label)}</span><i data-part="less">◀</i><span class="v">${t(value)}</span><i data-part="more">▶</i>`
       + `<span class="n">${t(note)}</span>${extra ? `<em data-part="extra">${extra.label}</em>` : ''}</div>`;
   }
 
   private render(): void {
     this.controls = [];
+    this.start = -1;
     const { root } = this;
     root.className = this.page;
     const scroll = root.querySelector('.scroll')?.scrollTop ?? 0;
     root.innerHTML = this.page === 'none' ? '' : this.page === 'controls' ? this.controls_() : this[this.page]();
+    if (this.start >= 0 && this.focus === 0) this.focus = this.start;
     this.focus = Math.max(0, Math.min(this.focus, this.controls.length - 1));
     const list = root.querySelector('.scroll');
     if (list) list.scrollTop = scroll;
@@ -207,7 +250,9 @@ export class Menus {
       if (on) e.scrollIntoView({ block: 'nearest' });
     }
     const hint = this.root.querySelector('.detail');
-    if (hint) hint.innerHTML = this.detail();
+    if (hint) hint.innerHTML = this.controls[this.focus]?.info?.() || t(this.picking ? '' : usesRightBumper() ? 'LB and RB switch tabs, the right stick turns the mech' : 'LT and RT switch tabs, the right stick turns the mech');
+    const stats = this.root.querySelector('.stats');
+    if (stats) stats.innerHTML = this.stats();
   }
 
   private title(): string {
@@ -254,7 +299,7 @@ export class Menus {
       save.current = this.view = save.owned[cycle(save.owned.indexOf(save.current), by, save.owned.length)]!;
       this.host.store();
     }, bad.length ? `<strong>${t(bad[0]!)}</strong>` : `${CHASSIS[save.current].tons} t`);
-    return `<header><h2>${t(m.name)}</h2><span>${t(m.place)}</span></header><div class="sheet"><p>${t(m.brief)}</p><ul>${m.goals.map((g) => `<li>${t(g)}</li>`).join('')}</ul>`
+    return `<header><h2>${t(m.name)}</h2><span>${t(m.place)}</span></header><div class="sheet"><div class="text"><p>${t(m.brief)}</p><ul>${m.goals.map((g) => `<li>${t(g)}</li>`).join('')}</ul></div>`
       + `${choice ? '' : `<p class="small">Wingman: ${t(m.wingman ? CHASSIS[m.wingman].name : 'none')}</p>`}${level}${mech}${wingman}</div>`
       + `<div class="bottom">${this.button('Back', () => this.back())}${this.button('Edit mech', () => this.openLab())}${start}</div>`;
   }
@@ -357,11 +402,13 @@ export class Menus {
     this.from = this.page === 'result' ? 'missions' : this.page;
     this.view = this.host.save.current;
     this.tab = 0;
+    this.picking = null;
     this.open('lab', TABS.length);
   }
 
   private leaveLab(): void {
     this.view = this.host.save.current;
+    this.picking = null;
     this.open(this.from === 'lab' ? 'title' : this.from);
   }
 
@@ -370,13 +417,13 @@ export class Menus {
     const c = CHASSIS[this.view];
     const l = this.loadout;
     const owned = save.owned.includes(this.view);
+    const side = `<div class="stage"></div><div class="turn"><i data-turn="-1">◀</i><i data-turn="1">▶</i></div><div class="name"><b>${t(c.name)}</b><span>${t(c.role)} · ${c.tons} t</span></div><div class="stats"></div>`;
+    if (this.picking) return `${side}<section>${this.picker(this.picking)}<div class="detail"></div><div class="bottom">${this.button('Cancel', () => this.cancel())}</div></section>`;
     const tabs = TABS.map((tab, i) => {
       const id = this.add({ press: () => { this.tab = i; } });
       return `<button class="tab ${i === this.tab ? 'active' : ''}" data-c="${id}">${t(tab)}</button>`;
     }).join('');
-    const body = [() => this.labMech(l, owned), () => this.labWeapons(l), () => this.labSystems(l)][this.tab]!();
-    const used = usedTons(l);
-    const over = used > c.tons;
+    const body = [() => this.labMech(l), () => this.labWeapons(l), () => this.labSystems(l)][this.tab]!();
     const bad = problems(l);
     const ready = owned
       ? this.button(bad.length ? bad[0]! : 'Done', () => (bad.length ? this.host.click('no') : this.leaveLab()), bad.length ? 'bad' : 'main')
@@ -386,50 +433,67 @@ export class Menus {
           this.host.store();
         } else this.host.click('no');
       }, save.credits >= c.price ? 'main' : 'bad');
-    return `<div class="name"><b>${t(c.name)}</b><span>${t(c.role)} · ${c.tons} t</span></div><section><header>${tabs}<span>${money(save.credits)}</span></header>`
+    return `${side}<section><header>${tabs}<span>${money(save.credits)}</span></header>`
       + `<div class="scroll">${body}</div><div class="detail"></div>`
-      + `<div class="tons ${over ? 'over' : ''}"><i style="width:${Math.min(100, (used / c.tons) * 100)}%"></i><span>${used.toFixed(1)} / ${c.tons} t</span></div>`
       + `<div class="bottom">${this.button('Back', () => this.leaveLab())}${owned ? this.button('Default loadout', () => {
         save.loadouts[this.view] = { ...defaultLoadout(this.view), paint: l.paint };
         this.host.store();
       }) : ''}${ready}</div></section>`;
   }
 
-  private labMech(l: Loadout, owned: boolean): string {
-    const { save } = this.host;
+  /** Weight and performance under the mech; while a part is being chosen, what it would change. */
+  private stats(): string {
+    const now = this.loadout;
+    const next = this.controls[this.focus]?.trial?.() ?? now;
     const c = CHASSIS[this.view];
-    const s = mechStats(l);
-    const meter = (label: string, v: number, text: string) => `<div class="meter"><span>${t(label)}</span><i><u style="width:${Math.min(100, v * 100)}%"></u></i><b>${t(text)}</b></div>`;
-    return this.row('Mech', c.name, (by) => {
-      this.view = CHASSIS_IDS[cycle(CHASSIS_IDS.indexOf(this.view), by, CHASSIS_IDS.length)]!;
-      if (save.owned.includes(this.view)) {
-        save.current = this.view;
-        this.host.store();
-      }
-    }, owned ? 'owned' : money(c.price))
-      + this.row('Paint', PAINTS[l.paint]!.name, (by) => {
-        l.paint = cycle(l.paint, by, PAINTS.length);
-        this.host.store();
-      })
-      + meter('Speed', s.speed / 36, `${Math.round(s.speed * 3.6)} km/h`) + meter('Armor', l.armor / 21, `${l.armor} t`)
-      + meter('Firepower', s.dps / 24, `${s.dps.toFixed(1)}/s`) + meter('Cooling', s.cooling / Math.max(s.hps, s.cooling), `${Math.round(Math.min(1, s.cooling / Math.max(0.01, s.hps)) * 100)} %`)
-      + meter('Jump', s.jetTime / 5.1, s.jetTime ? `${s.jetTime.toFixed(1)} s` : 'none');
+    const [a, b] = [mechStats(now), mechStats(next)];
+    const cooling = (s: typeof a) => Math.min(1, s.cooling / Math.max(0.01, s.hps));
+    const [was, used] = [usedTons(now), usedTons(next)];
+    const line = (label: string, before: number, after: number, text: string) => {
+      const [from, to] = [Math.min(1, before), Math.min(1, after)].map((v) => v * 100) as [number, number];
+      const kind = after > before + 1e-6 ? 'up' : after < before - 1e-6 ? 'down' : '';
+      return `<div class="meter ${kind}"><span>${t(label)}</span><i><u style="width:${Math.min(from, to)}%"></u><s style="left:${Math.min(from, to)}%;width:${Math.abs(to - from)}%"></s></i><b>${t(text)}</b></div>`;
+    };
+    return `<div class="tons ${used > c.tons ? 'over' : ''}"><i style="width:${Math.min(100, (used / c.tons) * 100)}%"></i><span>${used.toFixed(1)} / ${c.tons} t${used === was ? '' : ` (${used > was ? '+' : '−'}${Math.abs(used - was).toFixed(1)})`}</span></div>`
+      + line('Armor', now.armor / 21, next.armor / 21, `${next.armor} t`) + line('Speed', a.speed / 36, b.speed / 36, `${Math.round(b.speed * 3.6)} km/h`)
+      + line('Firepower', a.dps / 24, b.dps / 24, `${b.dps.toFixed(1)}/s`) + line('Cooling', cooling(a), cooling(b), `${Math.round(cooling(b) * 100)} %`)
+      + line('Jump', a.jetTime / 5.1, b.jetTime / 5.1, b.jetTime ? `${b.jetTime.toFixed(1)} s` : 'none');
   }
 
+  private labMech(l: Loadout): string {
+    const { save } = this.host;
+    const cards = CHASSIS_IDS.map((id) => {
+      const c = CHASSIS[id];
+      const owned = save.owned.includes(id);
+      const control = this.add({
+        press: () => {
+          this.view = id;
+          if (!owned) return;
+          save.current = id;
+          this.host.store();
+        },
+        info: () => (owned ? t('A takes this mech') : t('A shows this mech, then you can buy it')),
+      });
+      const count = (type: SlotType) => c.hardpoints.filter((h) => h.type === type).length;
+      const slots = (['energy', 'ballistic', 'missile'] as const).map((type) => `<q class="${type}">${count(type)}</q>`).join('');
+      return `<button class="frame ${id === this.view ? 'chosen' : ''}" data-c="${control}"><b>${t(c.name)}</b><span>${c.tons} t · ${t(c.role)}</span><span class="slots">${slots}</span><small>${owned ? t('owned') : money(c.price)}</small></button>`;
+    }).join('');
+    return `<div class="frames">${cards}</div>${this.row('Paint', PAINTS[l.paint]!.name, (by) => {
+      l.paint = cycle(l.paint, by, PAINTS.length);
+      this.host.store();
+    })}<p class="legend"><q class="energy"></q>${t('energy')} <q class="ballistic"></q>${t('ballistic')} <q class="missile"></q>${t('missile')}</p>`;
+  }
+
+  /** The mech laid out in parts; every hardpoint is a bay as tall as the weapon that fits into it. */
   private labWeapons(l: Loadout): string {
-    return CHASSIS[this.view].hardpoints.map((h) => {
-      const options = [null, ...weaponsFor(h)];
+    const { hardpoints } = CHASSIS[this.view];
+    const bay = (h: Hardpoint) => {
       const id = l.weapons[h.id] ?? null;
-      const change = (by: number) => {
-        const next = options[cycle(options.indexOf(id), by, options.length)]!;
-        l.weapons[h.id] = next;
-        if (next) l.groups[h.id] = id ? (l.groups[h.id] ?? defaultGroup(next)) : defaultGroup(next);
-        this.host.store();
-      };
       const group = l.groups[h.id] ?? (id ? defaultGroup(id) : 1);
-      return this.row(`${t(SECTION_NAMES[h.section])}<small>${t(TYPE[h.type])}, ${t(SIZE[h.size]!)}</small>`, id ? WEAPONS[id].name : `<s>${t('empty')}</s>`, change, id ? `${WEAPONS[id].tons} t` : '', id ? {
-        label: groupLabel(group) + (l.chain?.includes(group) ? ' 1×1' : ''),
-        run: () => {
+      const w = id && WEAPONS[id];
+      const control = this.add({
+        press: () => this.pick(h.id),
+        extra: id ? () => {
           // All at once, one by one, then the next trigger
           const chain = l.chain ?? [];
           if (chain.includes(group)) {
@@ -437,46 +501,107 @@ export class Menus {
             l.groups[h.id] = ((group % 4) + 1) as Group;
           } else l.chain = [...chain, group];
           this.host.store();
-        },
-      } : { label: '' });
-    }).join('');
+        } : undefined,
+        info: () => (w ? `${t(w.name)}: ${describe(id)}<br>${t('A changes the weapon, X its trigger (1×1 fires one by one)')}` : `${t(TYPE[h.type])}, ${t(SIZE[h.size]!)}<br>${t('A chooses a weapon')}`),
+      });
+      const cells = Array.from({ length: h.size }, (_, i) => `<i class="${w && i < w.size ? 'full' : ''}"></i>`).join('');
+      return `<div class="bay ${h.type} s${h.size}" data-c="${control}"><span class="cells">${cells}</span><b>${w ? t(w.short) : t('empty')}</b>`
+        + (w ? `<small>${w.tons} t</small><em data-part="extra">${groupLabel(group)}${l.chain?.includes(group) ? ' 1×1' : ''}</em>` : '') + '</div>';
+    };
+    return `<div class="parts">${(['la', 'lt', 'ct', 'rt', 'ra'] as const).map((s) => `<div class="part ${s}"><h5>${t(SECTION_NAMES[s])}</h5>${hardpoints.filter((h) => h.section === s).map(bay).join('') || '<div class="bay none"></div>'}</div>`).join('')}</div>`;
   }
 
   private labSystems(l: Loadout): string {
     const c = CHASSIS[this.view];
-    const step = (key: 'engine' | 'armor' | 'sinks' | 'jets', size: number, max: number, min = 0) => (by: number) => {
-      l[key] = Math.max(min, Math.min(max, l[key] + by * size));
-      this.host.store();
-    };
-    const modules = MODULE_IDS.map((id) => {
-      const on = l.modules.includes(id);
-      return this.row(MODULES[id].name, on ? 'Installed' : '–', () => {
-        if (on) l.modules = l.modules.filter((m) => m !== id);
-        else if (l.modules.length < c.moduleSlots) l.modules = [...l.modules, id];
-        else this.host.click('no');
+    const step = (label: string, value: string, key: 'engine' | 'armor' | 'sinks' | 'jets', size: number, max: number, min: number, note: string) => {
+      const level = Array.from({ length: Math.round((max - min) / size / (key === 'armor' ? 2 : 1)) }, (_, i) => `<i class="${(l[key] - min) / size / (key === 'armor' ? 2 : 1) > i ? 'full' : ''}"></i>`).join('');
+      return this.row(`${t(label)}<span class="level">${level}</span>`, value, (by) => {
+        l[key] = Math.max(min, Math.min(max, l[key] + by * size));
         this.host.store();
-      }, `${MODULES[id].tons} t`);
+      }, note, undefined, () => t('Free: {0} t', freeTons(l).toFixed(1)));
+    };
+    const sockets = Array.from({ length: c.moduleSlots }, (_, i) => {
+      const id = l.modules[i];
+      const control = this.add({ press: () => this.pick(i), info: () => (id ? t(MODULES[id].text) : t('A chooses a module')) });
+      return `<div class="bay module ${id && isDevice(id) ? 'device' : ''}" data-c="${control}"><b>${id ? t(MODULES[id].name) : t('empty')}</b><small>${id ? `${MODULES[id].tons} t` : ''}</small></div>`;
     }).join('');
-    return this.row('Armor', `${l.armor} t`, step('armor', 0.5, c.maxArmor, 1), `max ${c.maxArmor} t`)
-      + this.row('Engine', ENGINES[l.engine]!, step('engine', 1, ENGINES.length - 1), `${Math.round(mechStats(l).speed * 3.6)} km/h`)
-      + this.row('Heat sinks', `${BASE_SINKS} + ${l.sinks}`, step('sinks', 1, MAX_EXTRA_SINKS), `${mechStats(l).cooling.toFixed(1)}/s`)
-      + this.row('Jump jets', `${l.jets} / ${c.maxJets}`, step('jets', 1, c.maxJets), l.jets ? `${mechStats(l).jetTime.toFixed(1)} s` : '')
-      + `<h4>${t('Modules')} ${l.modules.length} / ${c.moduleSlots}</h4>${modules}`;
+    return step('Armor', `${l.armor} t`, 'armor', 0.5, c.maxArmor, 1, `max ${c.maxArmor} t`)
+      + step('Engine', ENGINES[l.engine]!, 'engine', 1, ENGINES.length - 1, 0, `${Math.round(mechStats(l).speed * 3.6)} km/h`)
+      + step('Heat sinks', `${BASE_SINKS} + ${l.sinks}`, 'sinks', 1, MAX_EXTRA_SINKS, 0, `${mechStats(l).cooling.toFixed(1)}/s`)
+      + step('Jump jets', `${l.jets} / ${c.maxJets}`, 'jets', 1, c.maxJets, 0, l.jets ? `${mechStats(l).jetTime.toFixed(1)} s` : '')
+      + `<h4>${t('Modules')} ${l.modules.length} / ${c.moduleSlots}</h4><div class="sockets">${sockets}</div>`;
   }
 
-  /** Line that explains the focused row. */
-  private detail(): string {
-    const index = this.focus - TABS.length;
-    if (this.page !== 'lab' || index < 0) return '';
+  private pick(what: string | number): void {
+    this.returnTo = this.focus;
+    this.picking = { what };
+    this.focus = 0;
+  }
+
+  private cancel(): void {
+    this.picking = null;
+    this.focus = this.returnTo;
+  }
+
+  private picked(): void {
+    this.cancel();
+    this.host.store();
+  }
+
+  /** Everything that fits into a bay; the mech and its values already show the highlighted part. */
+  private picker({ what }: { what: string | number }): string {
     const l = this.loadout;
-    if (this.tab === 1) {
-      const h = CHASSIS[this.view].hardpoints[index];
-      const id = h && l.weapons[h.id];
-      if (!id) return h ? t('Left and right choose a weapon') : '';
-      const w = WEAPONS[id];
-      return t('Damage {0} · heat {1} · {2} s · {3} m · X: trigger, 1×1 one by one', `${w.salvo > 1 ? `${w.salvo}× ` : ''}${w.damage}`, w.heat, w.cooldown, w.range);
+    const item = (name: string, cells: readonly string[], chosen: boolean, trial: () => Loadout, info: string, kind = '') => {
+      const control = this.add({
+        trial, info: () => info,
+        press: () => {
+          Object.assign(l, trial());
+          this.picked();
+        },
+      });
+      if (chosen) this.start = control;
+      return `<tr class="part-row ${kind} ${chosen ? 'chosen' : ''}" data-c="${control}"><td>${t(name)}</td>${cells.map((x) => `<td>${x}</td>`).join('')}</tr>`;
+    };
+    let title: string;
+    let head: string[];
+    let rows: string;
+    if (typeof what === 'string') {
+      const h = CHASSIS[this.view].hardpoints.find((x) => x.id === what)!;
+      const now = l.weapons[what] ?? null;
+      title = `${t(SECTION_NAMES[h.section])} · ${t(TYPE[h.type])}, ${t(SIZE[h.size]!)}`;
+      head = ['Damage', 'Heat', 'Reload', 'Range', 'Tons'];
+      const fit = (id: WeaponId | null) => () => ({
+        ...l, weapons: { ...l.weapons, [what]: id }, groups: id ? { ...l.groups, [what]: now ? (l.groups[what] ?? defaultGroup(id)) : defaultGroup(id) } : l.groups,
+      });
+      rows = item('empty', ['', '', '', '', ''], now === null, fit(null), '')
+        + weaponsFor(h).map((id) => {
+          const w = WEAPONS[id];
+          return item(w.name, [`${w.salvo > 1 ? `${w.salvo}×` : ''}${w.damage}`, `${w.heat}`, `${w.cooldown} s`, `${w.range} m`, `${w.tons}`], id === now, fit(id), t(NOTES[id] ?? ''), h.type);
+        }).join('');
+    } else {
+      const now = l.modules[what];
+      title = t('Modules');
+      head = ['Tons'];
+      const fit = (id: ModuleId | null) => () => {
+        const others = l.modules.filter((m, i) => i !== what && m !== id && !(id && isDevice(id) && isDevice(m)));
+        return { ...l, modules: id ? [...others.slice(0, what), id, ...others.slice(what)] : others };
+      };
+      rows = item('empty', [''], !now, fit(null), '') + MODULE_IDS.filter((id) => id === now || !l.modules.includes(id)).map((id) => item(MODULES[id].name, [`${MODULES[id].tons}`], id === now, fit(id), t(MODULES[id].text), isDevice(id) ? 'device' : '')).join('');
     }
-    if (this.tab === 2) return index >= 4 && MODULE_IDS[index - 4] ? t(MODULES[MODULE_IDS[index - 4]!].text) : t('Free: {0} t', freeTons(l).toFixed(1));
-    return t(usesRightBumper() ? 'LB and RB switch tabs' : 'LT and RT switch tabs');
+    return `<header><b>${title}</b><span>${t('A installs, B goes back')}</span></header><div class="scroll"><table class="picker"><tr><th></th>${head.map((x) => `<th>${t(x)}</th>`).join('')}</tr>${rows}</table></div>`;
   }
 }
+
+/** What the numbers do not say */
+const NOTES: Partial<Record<WeaponId, string>> = {
+  arc: 'Overheats its target; enough hits shut it down',
+  scatter: 'Nine pellets at once, deadly up close',
+  sniper: 'One very strong shot across the whole map; use the zoom window',
+  mortar: 'Fires over hills at the selected target, damages everything nearby',
+  guided10: 'Needs a lock on the target', guided20: 'Needs a lock on the target',
+  rockets6: 'Unguided, best at short range', gauss: 'Almost no heat',
+};
+const describe = (id: WeaponId) => {
+  const w = WEAPONS[id];
+  return t('Damage {0} · heat {1} · {2} s · {3} m', `${w.salvo > 1 ? `${w.salvo}× ` : ''}${w.damage}`, w.heat, w.cooldown, w.range);
+};

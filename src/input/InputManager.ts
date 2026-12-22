@@ -13,7 +13,7 @@ const KEY_BUTTONS: Record<string, number> = {
   KeyN: Btn.View, Digit1: Btn.Up, Digit2: Btn.Down, Digit3: Btn.Left, Digit4: Btn.Right, KeyQ: Btn.LB, KeyE: Btn.RB,
 };
 /** Keys that act as a long press. */
-const KEY_HOLDS: Record<string, number> = { KeyG: Btn.X, KeyV: Btn.L3, KeyP: Btn.View };
+const KEY_HOLDS: Record<string, number> = { KeyG: Btn.X, KeyV: Btn.L3, KeyP: Btn.View, KeyB: Btn.Y };
 const HOLD = 420;
 const ARROWS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 const PAD_ARROWS: readonly [number, Direction][] = [[Btn.Up, 'up'], [Btn.Down, 'down'], [Btn.Left, 'left'], [Btn.Right, 'right']];
@@ -29,6 +29,8 @@ export interface InputFrame {
   held: Set<number>;
   /** Menu movement, repeating while held. */
   move: Direction | null;
+  /** Right stick, for turning the mech in the hangar */
+  look: readonly [x: number, y: number];
 }
 
 const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
@@ -81,6 +83,7 @@ export class InputManager {
     let move: Direction | null = direction ? ARROWS[direction]! : null;
     direction = null;
 
+    let look: readonly [number, number] = [0, 0];
     const pad = this.pickPad();
     // Buttons held while a controller connects do not count as pressed.
     const fresh = pad !== null && pad.index !== this.padIndex;
@@ -89,6 +92,7 @@ export class InputManager {
     if (pad) {
       const [lx, ly] = applyDeadzone(pad.axes[0] ?? 0, pad.axes[1] ?? 0);
       const [rx, ry] = applyDeadzone(pad.axes[2] ?? 0, pad.axes[3] ?? 0);
+      look = [rx, ry];
       controls.throttle = clamp1(controls.throttle - ly);
       controls.turn = clamp1(controls.turn + lx);
       const pitch = aimCurve(ry) * (this.invert ? -1 : 1);
@@ -127,7 +131,7 @@ export class InputManager {
     // Without the right bumper B fires, and coolant flows once D-pad left counts as a long press.
     const cooling = usesRightBumper() ? pad !== null && isDown(pad, Btn.B) : this.since.get(Btn.Left) === -1;
     const flush = key('KeyF') || cooling;
-    return { player: { controls, fire, flush }, pressed, tapped, held, move: this.repeat(move, now) };
+    return { player: { controls, fire, flush }, pressed, tapped, held, move: this.repeat(move, now), look };
   }
 
   private repeat(direction: Direction | null, now: number): Direction | null {

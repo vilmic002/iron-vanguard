@@ -3,6 +3,7 @@ import type { Vision } from '../gfx/Filter';
 import { LENS, ZOOM } from '../gfx/World';
 import { FLYOVER, INTRO, DROP, BOOT } from '../gfx/cinema';
 import { MONITORS } from '../gfx/Cockpit';
+import { DEVICES, MODULES, SHIELD } from '../sim/loadout';
 import { groupLabel, usesRightBumper } from '../input/layout';
 import type { Battle, BattleEvent } from '../sim/battle';
 import { SECTION_NAMES, type SectionId } from '../sim/chassis';
@@ -169,6 +170,14 @@ export class Hud {
     }
     const { battle } = s;
     const { player } = battle;
+    if (player.active > 0 && player.device !== 'flares') {
+      // A coloured rim shows from inside that the shield or the cloak works.
+      const g = c.createRadialGradient(w / 2, h / 2, h * 0.5, w / 2, h / 2, w * 0.56);
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(1, player.device === 'shield' ? `rgba(60,140,255,${0.14 + 0.3 * (player.shield / SHIELD)})` : 'rgba(120,190,200,.3)');
+      c.fillStyle = g;
+      c.fillRect(0, 0, w, h);
+    }
     c.globalAlpha = s.power;
     if (!player.shutdown && alive(player)) {
       this.markers(s);
@@ -180,7 +189,7 @@ export class Hud {
     this.radar(this.monitor('centre'), battle);
     this.status(this.monitor('right'), player);
     this.weapons(battle);
-    const modes = [s.cruise && 'CRUISE', s.vision === 1 && 'NIGHT VISION', s.vision === 2 && 'THERMAL'].filter((m) => m !== false);
+    const modes = [s.cruise && 'CRUISE', s.vision === 1 && 'NIGHT VISION', s.vision === 2 && 'THERMAL', player.active > 0 && ({ flares: 'FLARES', shield: 'SHIELD', cloak: 'CLOAKED' } as const)[player.device!]].filter((m) => m !== false);
     if (modes.length) this.text(modes.map((m) => t(m)).join('  ·  '), w / 2, h * 0.7, 9, AMBER, 'center');
     c.globalAlpha = 1;
     this.radio();
@@ -188,7 +197,7 @@ export class Hud {
     if (s.intro !== null) this.boot(s.intro - FLYOVER - DROP);
     if (s.speed) {
       const { fps, scale } = s.speed;
-      this.text(`${Math.round(fps)} fps · ${Math.round(scale * 100)} %`, w - this.inset.right - 10, this.inset.top + 32 + player.mounts.length * 12.5, 9.5, fps >= 50 ? GREEN : fps >= 30 ? AMBER : RED, 'right');
+      this.text(`${Math.round(fps)} fps · ${Math.round(scale * 100)} %`, w - this.inset.right - 10, this.inset.top + 32 + (player.mounts.length + (player.device ? 1 : 0)) * 12.5, 9.5, fps >= 50 ? GREEN : fps >= 30 ? AMBER : RED, 'right');
     }
     if (s.diagnostics) s.diagnostics.forEach((l, i) => this.text(l, this.inset.left + 8, h * 0.4 + i * 11, 9, '#fff'));
   }
@@ -399,7 +408,7 @@ export class Hud {
     const { player: u } = b;
     const w = 176;
     const step = 12.5;
-    const r = { x: this.w - this.inset.right - w - 8, y: this.inset.top + 7, w, h: 14 + u.mounts.length * step };
+    const r = { x: this.w - this.inset.right - w - 8, y: this.inset.top + 7, w, h: 14 + (u.mounts.length + (u.device ? 1 : 0)) * step };
     this.panel(r);
     this.text('WEAPON', r.x + 42, r.y + 6.5, 8.5, '#d8ffe0');
     this.text('RANGE', r.x + w - 5, r.y + 6.5, 8.5, '#d8ffe0', 'right');
@@ -419,6 +428,19 @@ export class Hud {
       this.text(ok ? `${m.spec.range}` : 'LOST', r.x + w - 5, y, 9, ok ? (near ? color : RED) : color, 'right');
       if (!ok) this.line(color, 1, r.x + 41, y, r.x + w - 34, y);
     });
+    if (!u.device) return;
+    const y = r.y + 13 + step * (u.mounts.length + 0.5);
+    const { time, reload } = DEVICES[u.device];
+    const on = u.active > 0;
+    const level = on ? u.active / time : u.charge;
+    const color = on ? BLUE : u.charge < 1 ? AMBER : GREEN;
+    this.text('Y', r.x + 13, y, 9, color, 'center', true);
+    c.fillStyle = FAINT;
+    c.fillRect(r.x + 26, y - 4, 10, 8);
+    c.fillStyle = color;
+    c.fillRect(r.x + 26, y + 4 - 8 * level, 10, 8 * level);
+    this.text(MODULES[u.device].name, r.x + 42, y, 9.5, color);
+    this.text(on ? `${Math.ceil(u.active)} s` : u.charge < 1 ? `${Math.ceil((1 - u.charge) * reload)} s` : 'READY', r.x + w - 5, y, 9, color, 'right');
   }
 
   /** Name, condition and current order of the wingman. Returns the place below. */
@@ -550,7 +572,7 @@ export class Hud {
       // The assist is holding on: shots go to the marked unit.
       for (const [i, j] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) this.line(AMBER, 1.5, x + i * 27, y + j * 19, x + i * 27, y + j * 27, x + i * 19, y + j * 27);
     }
-    this.text(b.aimDistance >= 995 ? '---' : `${Math.round(b.aimDistance)} m`, x, y - R - 13, 9.5, color, 'center');
+    this.text(b.aimDistance >= 1445 ? '---' : `${Math.round(b.aimDistance)} m`, x, y - R - 13, 9.5, color, 'center');
     const { aimedBuilding: house } = b;
     if (aimed) this.text(aimed.name, x, y + R + 12, 11, RED, 'center', true);
     else if (house && !house.dead) this.text(`${t(house.name)} ${Math.ceil((house.hp / house.maxHp) * 100)} %`, x, y + R + 12, 10, house.team === 1 ? AMBER : DIM, 'center');
