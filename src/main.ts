@@ -1,6 +1,6 @@
 declare const __VERSION__: string;
 import './ui/style.css';
-import { setRightBumper, usesRightBumper } from './input/layout';
+import { setRightBumper, tabButtons, usesRightBumper } from './input/layout';
 import { WebGLRenderer } from 'three';
 import { Sound } from './audio/Sound';
 import { BOOT, DROP, FLYOVER, INTRO, TOUCHDOWN, drop, flyover, orbit, type Shot } from './gfx/cinema';
@@ -276,8 +276,8 @@ function buttons({ pressed, tapped, held, move, player }: InputFrame): void {
     if (pressed.has(Btn.A)) menus.confirm();
     else if (pressed.has(Btn.B)) menus.back();
     else if (pressed.has(Btn.X)) menus.extra();
-    else if (pressed.has(Btn.LB)) menus.shoulder(-1);
-    else if (pressed.has(Btn.RT) || (usesRightBumper() && pressed.has(Btn.RB))) menus.shoulder(1);
+    else if (pressed.has(tabButtons()[0])) menus.shoulder(-1);
+    else if (pressed.has(tabButtons()[1])) menus.shoulder(1);
     else if (pressed.has(Btn.Menu) && s) resume();
     return;
   }

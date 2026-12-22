@@ -8,7 +8,7 @@ import {
 import { t } from '../i18n';
 import { controllerPicture } from './controller';
 import { MISSIONS, MISSION_IDS, type MissionId } from '../sim/missions';
-import { groupLabel } from '../input/layout';
+import { groupLabel, usesRightBumper } from '../input/layout';
 import type { WeaponLine } from '../sim/battle';
 import { WEAPONS, type SlotType } from '../sim/weapons';
 import type { Direction } from '../input/InputManager';
@@ -470,6 +470,6 @@ export class Menus {
       return t('Damage {0} · heat {1} · {2} s · {3} m · X: trigger, 1×1 one by one', `${w.salvo > 1 ? `${w.salvo}× ` : ''}${w.damage}`, w.heat, w.cooldown, w.range);
     }
     if (this.tab === 2) return index >= 4 && MODULE_IDS[index - 4] ? t(MODULES[MODULE_IDS[index - 4]!].text) : t('Free: {0} t', freeTons(l).toFixed(1));
-    return t('LB and RT switch tabs');
+    return t(usesRightBumper() ? 'LB and RB switch tabs' : 'LT and RT switch tabs');
   }
 }
