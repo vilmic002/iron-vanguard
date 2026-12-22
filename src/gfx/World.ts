@@ -3,24 +3,34 @@ import {
   InstancedMesh, Mesh, MeshStandardMaterial, Object3D, PCFShadowMap, PerspectiveCamera, Scene,
   ACESFilmicToneMapping, Vector3, WebGLRenderer,
 } from 'three';
-import type { MechState } from '../sim/mech';
+import type { BattleEvent, Projectile } from '../sim/battle';
+import { cameraPose, distance2d, type CameraMode } from '../sim/geometry';
+import { STRIDE, type MechState } from '../sim/mech';
 import type { Terrain } from '../sim/terrain';
-import { EYE_HEIGHT, MechModel } from './MechModel';
+import { Effects } from './Effects';
+import { MechModel } from './MechModel';
 
 const SKY = 0xd9a877;
 const SUN = new Vector3(-60, 75, -35);
 /** Rendering at the full 3x of an iPhone costs a lot and is barely visible. */
 const MAX_PIXEL_RATIO = 2;
 
-export type CameraMode = 'chase' | 'cockpit';
+export interface UnitView {
+  id: number;
+  player: boolean;
+  mech: MechState;
+  deadFor: number | null;
+}
 
 export class World {
   readonly renderer: WebGLRenderer;
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(62, 1, 0.3, 700);
-  cameraMode: CameraMode = 'chase';
   private readonly sun = new DirectionalLight(0xffe2b8, 3.4);
-  private models: MechModel[] = [];
+  private readonly models = new Map<number, MechModel>();
+  private readonly effects = new Effects(this.scene);
+  /** Camera shake strength, 0..1. */
+  private shake = 0;
 
   constructor(canvas: HTMLCanvasElement, private readonly terrain: Terrain) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -51,38 +61,60 @@ export class World {
     this.camera.updateProjectionMatrix();
   }
 
-  render(mechs: readonly MechState[]): void {
-    while (this.models.length < mechs.length) {
-      const model = this.models.length === 0
-        ? new MechModel(0x66754a, 0xc9892b)
-        : new MechModel(0x7d3f34, 0x3a3f46);
-      this.models.push(model);
-      this.scene.add(model.root);
+  handle(events: readonly BattleEvent[], player: MechState): void {
+    this.effects.handle(events);
+    for (const e of events) {
+      if (e.type === 'impact' && e.target?.player) this.kick(e.weapon === 'cannon' ? 0.6 : 0.25);
+      else if (e.type === 'fire' && e.unit.player) this.kick(e.weapon === 'cannon' ? 0.4 : e.weapon === 'missiles' ? 0.12 : 0);
+      else if (e.type === 'destroyed') this.kick(e.unit.player ? 1 : 25 / (25 + distance2d(e.unit.mech, player)));
     }
-    while (this.models.length > mechs.length) this.scene.remove(this.models.pop()!.root);
-    mechs.forEach((m, i) => this.models[i]!.update(m));
+  }
 
-    const player = mechs[0]!;
-    this.models[0]!.root.visible = this.cameraMode === 'chase';
-    this.placeCamera(player);
+  private kick(strength: number): void {
+    this.shake = Math.min(1, this.shake + strength);
+  }
+
+  render(units: readonly UnitView[], projectiles: readonly Projectile[], mode: CameraMode, dt: number): void {
+    const present = new Set(units.map((u) => u.id));
+    for (const [id, model] of this.models) {
+      if (present.has(id)) continue;
+      this.scene.remove(model.root);
+      this.models.delete(id);
+    }
+    for (const u of units) {
+      let model = this.models.get(u.id);
+      if (!model) {
+        model = u.player ? new MechModel(0x66754a, 0xc9892b) : new MechModel(0x7d3f34, 0x3a3f46);
+        this.models.set(u.id, model);
+        this.scene.add(model.root);
+      }
+      model.update(u.mech, u.deadFor);
+      model.root.visible = !(u.player && mode === 'cockpit');
+      if (u.deadFor !== null) this.effects.smoulder(u.mech, dt);
+    }
+    this.effects.update(projectiles, dt);
+
+    const player = units.find((u) => u.player)!.mech;
+    this.placeCamera(player, mode, dt);
     this.sun.target.position.set(player.x, player.y, player.z);
     this.sun.position.copy(this.sun.target.position).add(SUN);
     this.renderer.render(this.scene, this.camera);
   }
 
-  private placeCamera(p: MechState): void {
-    const yaw = p.heading + p.torsoYaw;
-    const eye = p.y + EYE_HEIGHT;
-    this.camera.rotation.set(p.torsoPitch, yaw, 0, 'YXZ');
-    if (this.cameraMode === 'cockpit') {
-      this.camera.position.set(p.x - Math.sin(yaw) * 1.8, eye, p.z - Math.cos(yaw) * 1.8);
-      return;
-    }
-    const back = 17 * Math.cos(p.torsoPitch);
-    const x = p.x + Math.sin(yaw) * back + Math.cos(yaw) * 3.5;
-    const z = p.z + Math.cos(yaw) * back - Math.sin(yaw) * 3.5;
-    const y = eye + 3 - Math.sin(p.torsoPitch) * 17;
-    this.camera.position.set(x, Math.max(y, this.terrain.height(x, z) + 1.5), z);
+  private placeCamera(p: MechState, mode: CameraMode, dt: number): void {
+    const pose = cameraPose(p, mode, this.terrain);
+    // Every footfall drops the view a little; this is most of what makes the mech feel heavy.
+    const phase = (p.walked / STRIDE) * Math.PI * 2;
+    const stride = Math.min(1, Math.abs(p.speed) / 6);
+    const weight = mode === 'cockpit' ? 1 : 0.55;
+    const bob = -(Math.abs(Math.cos(phase)) ** 3) * 0.38 * stride * weight;
+    const sway = Math.sin(phase) * 0.012 * stride * weight;
+
+    this.shake = Math.max(0, this.shake - dt * 1.8);
+    const s = this.shake * this.shake;
+    const jitter = () => (Math.random() * 2 - 1) * s;
+    this.camera.position.set(pose.x + jitter() * 0.5, pose.y + bob + jitter() * 0.5, pose.z + jitter() * 0.5);
+    this.camera.rotation.set(pose.pitch + jitter() * 0.012, pose.yaw + jitter() * 0.012, sway + jitter() * 0.03, 'YXZ');
   }
 
   private buildGround(): Mesh {

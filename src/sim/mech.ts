@@ -25,13 +25,14 @@ export interface MechState {
 }
 
 export const MECH = {
-  maxSpeed: 18,
-  reverseSpeed: 9,
-  acceleration: 9,
-  braking: 16,
-  turnRate: 1.0,
-  torsoRate: 1.9,
-  pitchRate: 1.1,
+  /** 50 km/h, reached in four seconds. */
+  maxSpeed: 13.9,
+  reverseSpeed: 7,
+  acceleration: 3.5,
+  braking: 6.5,
+  turnRate: (35 * Math.PI) / 180,
+  torsoRate: (70 * Math.PI) / 180,
+  pitchRate: (45 * Math.PI) / 180,
   torsoYawLimit: (110 * Math.PI) / 180,
   torsoPitchUp: (28 * Math.PI) / 180,
   torsoPitchDown: (22 * Math.PI) / 180,
@@ -42,6 +43,12 @@ export const MECH = {
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const approach = (v: number, target: number, step: number) =>
   v < target ? Math.min(target, v + step) : Math.max(target, v - step);
+
+/** Height of the hip joint and of the pilot's eyes above the ground. */
+export const HIP_HEIGHT = 5.2;
+export const EYE_HEIGHT = HIP_HEIGHT + 2.7;
+/** Distance covered by two steps. */
+export const STRIDE = 10;
 
 export const NO_CONTROLS: MechControls = {
   throttle: 0, turn: 0, torsoYaw: 0, torsoPitch: 0, centerTorso: false,

@@ -1,54 +1,56 @@
 import './ui/style.css';
-import { World } from './gfx/World';
+import { Sound } from './audio/Sound';
+import { World, type UnitView } from './gfx/World';
 import { InputManager, type Action } from './input/InputManager';
-import { NO_CONTROLS, createMech, stepMech, type MechControls, type MechState } from './sim/mech';
+import { Battle, NO_INPUT, type BattleEvent, type Projectile } from './sim/battle';
+import { along } from './sim/geometry';
+import type { MechState } from './sim/mech';
 import { Terrain } from './sim/terrain';
+import { WEAPONS } from './sim/weapons';
 import { FrameStats } from './ui/FrameStats';
-import { Hud } from './ui/Hud';
+import { Hud, type Screen } from './ui/Hud';
 import { applyFullScreenHeight } from './ui/viewport';
 
 const STEP = 1 / 60;
-const MAX_MECHS = 24;
+/** Time to watch the last explosion before the result appears. */
+const END_DELAY = 2.5;
 
 applyFullScreenHeight();
 const terrain = new Terrain();
 const world = new World(document.querySelector<HTMLCanvasElement>('#view')!, terrain);
 const input = new InputManager();
+const sound = new Sound();
 const stats = new FrameStats();
-const mechs: MechState[] = [createMech(terrain)];
-/** Copies from the previous simulation step, for smooth motion between steps. */
-let before: MechState[] = [];
+const hud = new Hud(document.querySelector<HTMLElement>('#ui')!);
 
-function setMechCount(count: number): void {
-  const target = Math.max(1, Math.min(MAX_MECHS, count));
-  while (mechs.length > target) mechs.pop();
-  while (mechs.length < target) {
-    const angle = mechs.length * 2.4;
-    const radius = 14 + mechs.length * 1.6;
-    mechs.push(createMech(terrain, Math.sin(angle) * radius, -20 + Math.cos(angle) * radius, angle));
-  }
-  before = mechs.map((m) => ({ ...m }));
+let battle = new Battle(terrain, Date.now());
+let screenState: Screen = 'title';
+let endTimer = 0;
+/** Mech states at the previous simulation step, for smooth motion between steps. */
+let before = new Map<number, MechState>();
+
+function newBattle(): void {
+  const { cameraMode } = battle;
+  battle = new Battle(terrain, Date.now());
+  battle.cameraMode = cameraMode;
+  before = new Map();
+  endTimer = 0;
+  screenState = 'playing';
   stats.reset();
 }
 
-function toggleCamera(): void {
-  world.cameraMode = world.cameraMode === 'chase' ? 'cockpit' : 'chase';
-}
-
-const hud = new Hud(document.querySelector<HTMLElement>('#ui')!, {
-  onMechs: (delta) => setMechCount(mechs.length + delta),
-  onCamera: toggleCamera,
-});
-
 const actions: Record<Action, () => void> = {
-  camera: toggleCamera,
-  diagnostics: () => hud.toggle(),
-  moreMechs: () => setMechCount(mechs.length + 1),
-  fewerMechs: () => setMechCount(mechs.length - 1),
+  camera: () => (battle.cameraMode = battle.cameraMode === 'chase' ? 'cockpit' : 'chase'),
+  diagnostics: () => hud.toggleDiagnostics(),
+  pause: () => {
+    if (screenState === 'playing') screenState = 'paused';
+    else if (screenState === 'paused') screenState = 'playing';
+  },
+  confirm: () => {
+    if (screenState === 'paused') screenState = 'playing';
+    else if (screenState !== 'playing') newBattle();
+  },
 };
-
-/** Extra mechs walk in circles so that the load test includes animation. */
-const patrol: MechControls = { ...NO_CONTROLS, throttle: 0.5, turn: 0.4 };
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 function interpolate(a: MechState, b: MechState, t: number): MechState {
@@ -77,25 +79,50 @@ function frame(now: number): void {
   // A long gap means the app was in the background, not that rendering was slow.
   if (elapsed > 1000) stats.reset();
   else if (elapsed > 0) stats.add(elapsed);
-  accumulator += Math.min(elapsed / 1000, 0.1);
+  const dt = Math.min(elapsed / 1000, 0.1);
 
-  const { controls, actions: pressed } = input.poll();
+  const { player, actions: pressed } = input.poll();
   for (const action of pressed) actions[action]();
 
+  // The world stands still behind the title and pause screens.
+  const running = screenState === 'playing' || screenState === 'ended';
+  const events: BattleEvent[] = [];
+  if (running) accumulator += dt;
   while (accumulator >= STEP) {
-    before = mechs.map((m) => ({ ...m }));
-    mechs.forEach((m, i) => stepMech(m, i === 0 ? controls : patrol, terrain, STEP));
+    before = new Map(battle.units.map((u) => [u.id, { ...u.mech }]));
+    battle.step(screenState === 'playing' ? player : NO_INPUT, STEP);
+    events.push(...battle.takeEvents());
     accumulator -= STEP;
   }
+  if (screenState === 'playing' && battle.phase !== 'fighting') {
+    endTimer += dt;
+    if (endTimer > END_DELAY) screenState = 'ended';
+  }
+
   // Resizing clears the canvas, so do it right before drawing.
   if (needsResize) {
     needsResize = false;
     world.resize();
   }
   const t = accumulator / STEP;
-  world.render(mechs.map((m, i) => interpolate(before[i]!, m, t)));
+  const units: UnitView[] = battle.units.map((u) => ({
+    id: u.id,
+    player: u.player,
+    mech: interpolate(before.get(u.id) ?? u.mech, u.mech, t),
+    deadFor: u.deadFor,
+  }));
+  const projectiles: Projectile[] = battle.projectiles.map((p) => ({
+    ...p,
+    position: along(p.position, p.dir, -WEAPONS[p.weapon].speed * STEP * (1 - t)),
+  }));
+  world.handle(events, battle.player.mech);
+  // A destroyed player is always shown from outside.
+  const view = battle.player.deadFor === null ? battle.cameraMode : 'chase';
+  world.render(units, projectiles, view, running ? dt : 0);
+  sound.handle(events, battle.player.mech);
+  sound.update(battle, screenState === 'playing', dt);
 
-  const refreshText = now - lastText > 250;
+  const refreshText = now - lastText > 200;
   if (refreshText) {
     lastText = now;
     summary = stats.summary();
@@ -104,19 +131,18 @@ function frame(now: number): void {
   }
   const { render } = world.renderer.info;
   const canvas = world.renderer.domElement;
+  hud.handle(events, battle);
   hud.update({
+    battle,
     input,
-    player: mechs[0]!,
-    mechCount: mechs.length,
+    screen: screenState,
+    soundOn: sound.running,
     frame: summary,
     drawCalls: render.calls,
     triangles: render.triangles,
     resolution: `${canvas.width}×${canvas.height}`,
-  }, refreshText);
+  }, dt, refreshText);
 }
-
-// Four mechs is the size of a player lance and a sensible first load.
-setMechCount(4);
 requestAnimationFrame(frame);
 
 new ResizeObserver(() => (needsResize = true)).observe(world.renderer.domElement);
@@ -128,12 +154,25 @@ async function keepAwake(): Promise<void> {
     // Refused in Low Power Mode or before the first interaction; the next call retries.
   }
 }
+
+const pauseIfPlaying = () => {
+  if (screenState === 'playing') screenState = 'paused';
+};
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') void keepAwake();
+  else pauseIfPlaying();
 });
 window.addEventListener('gamepadconnected', () => void keepAwake());
-window.addEventListener('pointerup', () => void keepAwake(), { once: true });
+window.addEventListener('gamepaddisconnected', pauseIfPlaying);
+// Any touch or key may start or resume audio; iOS suspends it after calls and app switches.
+for (const type of ['pointerup', 'touchend', 'keydown'] as const) {
+  window.addEventListener(type, () => {
+    sound.unlock();
+    void keepAwake();
+  });
+}
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Service worker:', e));
 }
+if (import.meta.env.MODE === 'e2e') Object.assign(window, { battle: () => battle });

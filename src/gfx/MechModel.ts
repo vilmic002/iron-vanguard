@@ -2,12 +2,9 @@ import {
   BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, Group, Mesh, MeshStandardMaterial,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { MechState } from '../sim/mech';
+import { HIP_HEIGHT, STRIDE, type MechState } from '../sim/mech';
 
-const HIP_HEIGHT = 5.2;
 const THIGH = 2.5;
-const STRIDE = 7.5;
-export const EYE_HEIGHT = HIP_HEIGHT + 2.7;
 
 type Vec = readonly [number, number, number];
 
@@ -85,6 +82,8 @@ type Parts = ReturnType<typeof buildParts>;
 const cache = new Map<string, Parts>();
 const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.35, flatShading: true });
 
+const wreckMaterial = new MeshStandardMaterial({ color: 0x3a3430, vertexColors: true, roughness: 1, flatShading: true });
+
 export class MechModel {
   readonly root = new Group();
   private readonly hips: Mesh;
@@ -116,12 +115,21 @@ export class MechModel {
     });
   }
 
-  update(s: MechState): void {
+  /** `deadFor` is the time since destruction in seconds, or null for a working mech. */
+  update(s: MechState, deadFor: number | null = null): void {
     this.root.position.set(s.x, s.y, s.z);
     this.root.rotation.y = s.heading;
     this.torso.rotation.set(s.torsoPitch, s.torsoYaw, 0, 'YXZ');
 
-    const stride = Math.min(1, Math.abs(s.speed) / 5);
+    if (deadFor !== null) {
+      const fall = Math.min(1, deadFor / 1.3) ** 2;
+      this.root.rotation.order = 'YXZ';
+      this.root.rotation.x = fall * 1.45;
+      this.root.position.y += fall * 1.2;
+      if (deadFor > 0.1) this.root.traverse((o) => { if (o instanceof Mesh) o.material = wreckMaterial; });
+    }
+
+    const stride = Math.min(1, Math.abs(s.speed) / 4);
     const phase = (s.walked / STRIDE) * Math.PI * 2;
     this.hips.position.y = HIP_HEIGHT - 0.18 - stride * 0.22 * (1 - Math.abs(Math.sin(phase)));
     for (const { thigh, shin, offset } of this.legs) {

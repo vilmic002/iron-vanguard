@@ -1,24 +1,32 @@
+import type { PlayerInput } from '../sim/battle';
 import type { MechControls } from '../sim/mech';
+import type { WeaponId } from '../sim/weapons';
 import { Btn, aimCurve, applyDeadzone, isDown } from './gamepad';
 
-export type Action = 'camera' | 'diagnostics' | 'moreMechs' | 'fewerMechs';
+export type Action = 'camera' | 'pause' | 'confirm' | 'diagnostics';
 
 const PAD_ACTIONS: readonly [number, Action][] = [
   [Btn.Y, 'camera'],
-  [Btn.Menu, 'diagnostics'],
-  [Btn.Up, 'moreMechs'],
-  [Btn.Down, 'fewerMechs'],
+  [Btn.Menu, 'pause'],
+  [Btn.A, 'confirm'],
+  [Btn.View, 'diagnostics'],
 ];
+
+const TRIGGERS: Record<WeaponId, { button: number; key: string }> = {
+  laser: { button: Btn.RT, key: 'KeyJ' },
+  cannon: { button: Btn.LT, key: 'KeyK' },
+  missiles: { button: Btn.RB, key: 'KeyL' },
+};
 
 const KEY_ACTIONS: Record<string, Action> = {
   KeyC: 'camera',
+  Escape: 'pause',
+  Enter: 'confirm',
   KeyP: 'diagnostics',
-  Equal: 'moreMechs',
-  Minus: 'fewerMechs',
 };
 
 export interface InputFrame {
-  controls: MechControls;
+  player: PlayerInput;
   actions: Action[];
 }
 
@@ -89,7 +97,15 @@ export class InputManager {
       }
       this.previous = now;
     }
-    return { controls, actions };
+    const firing = (id: WeaponId) =>
+      this.keys.has(TRIGGERS[id].key) || (pad !== null && isDown(pad, TRIGGERS[id].button));
+    return {
+      player: {
+        controls,
+        fire: { laser: firing('laser'), cannon: firing('cannon'), missiles: firing('missiles') },
+      },
+      actions,
+    };
   }
 
   private pickPad(): Gamepad | null {

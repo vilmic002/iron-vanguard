@@ -24,6 +24,10 @@ Push do `main` spustí testy a zverejní hru na GitHub Pages.
 | Chôdza a otáčanie nôh | ľavá páčka | W S A D |
 | Torzo a mierenie | pravá páčka | šípky |
 | Vycentrovať torzo | R3 | X |
+| Laser | RT / R2 | J |
+| Kanón | LT / L2 | K |
+| Rakety | RB / R1 | L |
 | Kamera | Y / △ | C |
-| Diagnostika | Menu / Options | P |
-| Pridať, ubrať mecha (záťažový test) | D-pad ↑ ↓ | = − |
+| Štart, pokračovať | A / ✕ | Enter |
+| Pauza | Menu / Options | Esc |
+| Diagnostika a report | View / Create | P |

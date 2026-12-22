@@ -29,13 +29,13 @@ describe('gamepad', () => {
 describe('mech', () => {
   it('accelerates with inertia, forward along -Z', () => {
     expect(run({ throttle: 1 }, 0.5).speed).toBeLessThan(MECH.maxSpeed / 2);
-    const m = run({ throttle: 1 }, 2.5);
+    const m = run({ throttle: 1 }, 4.5);
     expect(m.speed).toBeCloseTo(MECH.maxSpeed);
-    expect(m.z).toBeLessThan(-15);
+    expect(m.z).toBeLessThan(-20);
   });
   it('turns right to +X', () => {
     const m = run({ turn: 1 }, 1);
-    expect(run({ throttle: 1 }, 1, m).x).toBeGreaterThan(1);
+    expect(run({ throttle: 1 }, 3, m).x).toBeGreaterThan(1);
   });
   it('twists the torso independently of the legs, up to its limit', () => {
     const m = run({ torsoYaw: 1 }, 5);
