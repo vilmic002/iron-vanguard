@@ -236,9 +236,15 @@ export class Menus {
 
   private brief(): string {
     const m = MISSIONS[this.mission];
-    const { save } = this.host;
+    const { save, settings } = this.host;
     const l = save.loadouts[save.current];
     const bad = problems(l);
+    // The training needs one for its last lesson.
+    const choice = m.wingman && this.mission !== 'training';
+    const wingman = choice ? this.row('Wingman', settings.wingman ? CHASSIS[m.wingman!].name : 'Stays home', () => {
+      settings.wingman = !settings.wingman;
+      this.host.store();
+    }, settings.wingman ? '' : 'you fight alone') : '';
     const start = this.button('Launch', () => (bad.length ? this.openLab() : this.host.launch(this.mission)), 'main');
     const level = this.row('Difficulty', DIFFICULTIES[save.difficulty]!.name, (by) => {
       save.difficulty = cycle(save.difficulty, by, DIFFICULTIES.length);
@@ -249,7 +255,7 @@ export class Menus {
       this.host.store();
     }, bad.length ? `<strong>${t(bad[0]!)}</strong>` : `${CHASSIS[save.current].tons} t`);
     return `<header><h2>${t(m.name)}</h2><span>${t(m.place)}</span></header><div class="sheet"><p>${t(m.brief)}</p><ul>${m.goals.map((g) => `<li>${t(g)}</li>`).join('')}</ul>`
-      + `<p class="small">Wingman: ${t(m.wingman ? CHASSIS[m.wingman].name : 'none')}</p>${level}${mech}</div>`
+      + `${choice ? '' : `<p class="small">Wingman: ${t(m.wingman ? CHASSIS[m.wingman].name : 'none')}</p>`}${level}${mech}${wingman}</div>`
       + `<div class="bottom">${this.button('Back', () => this.back())}${this.button('Edit mech', () => this.openLab())}${start}</div>`;
   }
 
@@ -280,7 +286,7 @@ export class Menus {
 
   private settings(): string {
     const { settings: s } = this.host;
-    const flag = (key: 'vibration' | 'invert' | 'rightBumper' | 'music' | 'voice' | 'crt' | 'intro', label: string, note = '') => this.row(label, s[key] ? 'On' : 'Off', () => {
+    const flag = (key: 'vibration' | 'invert' | 'rightBumper' | 'music' | 'voice' | 'crt' | 'fps' | 'intro', label: string, note = '') => this.row(label, s[key] ? 'On' : 'Off', () => {
       s[key] = !s[key];
       this.host.store();
     }, note);
@@ -289,6 +295,7 @@ export class Menus {
         s.quality = cycle(s.quality, by, QUALITIES.length);
         this.host.store();
       }, this.host.resolution())
+      + flag('fps', 'Show fps', 'and share of full resolution')
       + this.row('Language', s.language === 'sk' ? 'Slovenčina' : 'English', () => {
         s.language = s.language === 'sk' ? 'en' : 'sk';
         this.host.store();

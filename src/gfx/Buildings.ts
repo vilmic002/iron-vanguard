@@ -208,6 +208,9 @@ export class Buildings {
   private readonly rubble: InstancedMesh;
   private rubbleCount = 0;
 
+  /** Colours of windows and signs, which the thermal view turns down */
+  readonly lights: readonly Color[];
+
   constructor(arena: Arena, night: boolean) {
     const office = facadeSurface('office');
     const flat = facadeSurface('flat');
@@ -221,6 +224,7 @@ export class Buildings {
       metal: new MeshStandardMaterial({ map: metal.map, normalMap: metal.normal, vertexColors: true, roughness: 0.78, metalness: 0.15 }),
       glow: new MeshBasicMaterial({ vertexColors: true, color: night ? new Color(1.6, 1.6, 1.6) : new Color(0.8, 0.8, 0.8) }),
     };
+    this.lights = [materials.office, materials.flat].map((m) => (m as MeshStandardMaterial).emissive).concat((materials.glow as MeshBasicMaterial).color);
     const byKind = new Map<BuildingKind, Building[]>();
     for (const b of arena.buildings) byKind.set(b.kind, [...(byKind.get(b.kind) ?? []), b]);
     for (const [kind, list] of byKind) {

@@ -46,6 +46,9 @@ export class Scenery {
   private falling: Tree[] = [];
   private readonly weather: Points<BufferGeometry, ShaderMaterial> | null;
 
+  /** Colours of the street lamps */
+  readonly lights: Color[] = [];
+
   constructor(arena: Arena, look: BiomeLook, surface: Surface, keepClear: readonly Vec2[]) {
     const { terrain } = arena;
     const random = createRandom(terrain.seed * 91 + 3);
@@ -226,6 +229,7 @@ export class Scenery {
       for (const m of meshes) m.setMatrixAt(i, o.matrix);
     });
     for (const m of meshes) m.computeBoundingSphere();
+    this.lights.push(...meshes.slice(1).map((m) => (m.material as MeshBasicMaterial).color));
     this.group.add(...meshes);
   }
 

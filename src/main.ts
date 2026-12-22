@@ -54,6 +54,9 @@ const hangar = new Hangar(renderer, filter);
 const input = new InputManager();
 const sound = new Sound();
 const stats = new FrameStats();
+/** The last second, for the display */
+const recent = new FrameStats(1000);
+let shownFps = 0;
 /** The last battle since the resolution last changed */
 const settled = new FrameStats(60_000);
 /** The whole of the last battle */
@@ -141,7 +144,7 @@ async function launch(id: MissionId): Promise<void> {
     arena, loadout: structuredClone(loadout), start: mission.start, heading: mission.heading, script: mission.script(),
     enemyPower: DIFFICULTIES[save.difficulty]!.power, seed: Date.now() % 1e9, assist: settings.assist,
   });
-  const wing = wingmanLoadout(mission);
+  const wing = settings.wingman || id === 'training' ? wingmanLoadout(mission) : null;
   if (wing) {
     const u = battle.addMech(0, wing, { x: mission.start.x + 18, z: mission.start.z + 14 }, { skill: 0.5, name: 'Wingman' });
     u.ai!.leader = battle.player;
@@ -196,7 +199,7 @@ function close(abandoned: boolean): void {
   write(SAVE_KEY, save);
   const time = `${Math.floor(battle.time / 60)}:${String(Math.floor(battle.time % 60)).padStart(2, '0')}`;
   const line = t('{0}, {1}, {2} kills, mech condition {3} %, {4} shutdowns', t(abandoned ? 'abandoned' : settlement.won ? 'victory' : 'defeat'), time, battle.record.kills, Math.round(condition(battle.player) * 100), battle.record.shutdowns);
-  history.push(`${mission.name} (${DIFFICULTIES[save.difficulty]!.name}, ${CHASSIS[battle.player.chassis.id as keyof typeof CHASSIS].name}): ${line}; ${battle.accuracy()}`);
+  history.push(`${mission.name} (${DIFFICULTIES[save.difficulty]!.name}, ${CHASSIS[battle.player.chassis.id as keyof typeof CHASSIS].name}${mission.wingman && !battle.units.some((u) => u.team === 0 && !u.player) ? ', solo' : ''}): ${line}; ${battle.accuracy()}`);
   s.world.dispose();
   session = null;
   stage = 'menu';
@@ -217,7 +220,7 @@ function report(): string {
     `UA: ${navigator.userAgent}`,
     `Home screen app: ${matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone ? 'yes' : 'no'}`,
     `Last battle: ${whole.fps.toFixed(1)} fps, 1% low ${whole.low.toFixed(1)} (${whole.seconds.toFixed(0)} s), lowest resolution ${Math.round(lowest * 100)} %`,
-    `Steady: ${steady.fps.toFixed(1)} fps, 1% low ${steady.low.toFixed(1)} (last ${steady.seconds.toFixed(0)} s at ${settings.quality === 2 ? 70 : Math.round(scale * 100)} %)`,
+    `Steady: ${steady.fps.toFixed(1)} fps, 1% low ${steady.low.toFixed(1)} (last ${steady.seconds.toFixed(0)} s at ${Math.round(share() * 100)} %)`,
     `Scene: ${drawn.calls} draw calls, ${drawn.triangles} triangles, ${canvas.width}×${canvas.height}${settings.crt ? ', CRT' : ''}`,
     `Screen: ${screen.width}×${screen.height}, window ${innerWidth}×${innerHeight}`,
     `Controller: ${pad ? `${pad.id}, mapping ${pad.mapping || 'non-standard'}, ${pad.buttons.length} buttons, axes ${pad.axes.map((v) => v.toFixed(1)).join(' ')}` : 'not connected'}, pressed so far: ${[...input.seen].sort((x, y) => x - y).join(' ') || 'none'}`,
@@ -231,6 +234,7 @@ function report(): string {
 let needsResize = true;
 /** Share of the full resolution; lowered automatically when the device cannot keep up. */
 let scale = 1;
+const share = () => (settings.quality === 2 ? 0.7 : scale);
 let lowest = 1;
 let slow = 0;
 let insets = { left: 0, right: 0, top: 0, bottom: 0 };
@@ -238,7 +242,7 @@ let insets = { left: 0, right: 0, top: 0, bottom: 0 };
 function resize(): void {
   const { clientWidth: w, clientHeight: h } = renderer.domElement;
   if (w === 0 || h === 0) return;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * (settings.quality === 2 ? 0.7 : scale));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * share());
   renderer.setSize(w, h, false);
   session?.world.resize(w / h);
   const style = getComputedStyle(ui);
@@ -368,9 +372,13 @@ function frame(now: number): void {
   const elapsed = Math.max(0, now - last);
   last = now;
   // A long gap means the app was in the background, not that rendering was slow.
-  if (elapsed > 1000) stats.reset();
+  if (elapsed > 1000) {
+    stats.reset();
+    recent.reset();
+  }
   else if (elapsed > 0) {
     stats.add(elapsed);
+    recent.add(elapsed);
     if (stage === 'fight' && !session?.paused) {
       fight.add(elapsed);
       settled.add(elapsed);
@@ -384,6 +392,7 @@ function frame(now: number): void {
   if (now - lastText > 200) {
     lastText = now;
     frameInfo = stats.summary();
+    shownFps = recent.summary().fps;
     // Polled, because iOS does not reliably announce the final size after a rotation.
     applyFullScreenHeight();
   }
@@ -476,6 +485,7 @@ function play(s: Session, pad: PlayerInput, dt: number): void {
   hud.draw({
     battle, mission: MISSIONS[s.mission], project: (p, lens) => world.project(p, lens), intro: intro ? s.clock : null, outro: s.stage === 'outro' ? s.clock : null,
     power, zoom: world.zoomed, vision: world.vision, cruise: cruise !== null, paused: s.paused,
+    speed: settings.fps ? { fps: shownFps, scale: share() } : null,
     diagnostics: diagnostics ? [`${frameInfo.fps.toFixed(1)} fps, 1 % min ${frameInfo.low.toFixed(1)}`, `${drawn.calls} calls, ${drawn.triangles} △`, `${renderer.domElement.width}×${renderer.domElement.height}`] : null,
   }, step);
 }

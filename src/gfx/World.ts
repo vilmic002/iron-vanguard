@@ -307,11 +307,15 @@ export class World {
 
   private show(inside: boolean, player: UnitView, mode: CameraMode): void {
     this.renderer.toneMapping = ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = this.look.exposure * [1, this.look.night ? 4 : 0.75, this.look.night ? 0.8 : 0.3][this.vision]!;
+    this.renderer.toneMappingExposure = this.look.exposure * [1, this.look.night ? 4 : 0.75, this.look.night ? 1.5 : 0.3][this.vision]!;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
     this.filter.vision = this.vision;
     glowWarm(this.vision === 2 ? (this.look.night ? 1.6 : 4) : 0);
+    // Light is not heat: in the thermal view windows and lamps stay dark and only machines and fire stand out.
+    const lamps = this.vision === 2 ? [...this.buildings.lights, ...this.scenery.lights] : [];
+    const lit = lamps.map((l) => l.clone());
+    for (const l of lamps) l.multiplyScalar(0.03);
     this.filter.through(this.renderer, () => {
       if (inside) {
         this.cockpit.mask(this.renderer);
@@ -338,6 +342,7 @@ export class World {
       this.cockpit.render(this.renderer);
     } : undefined);
     glowWarm(0);
+    lamps.forEach((l, i) => l.copy(lit[i]!));
   }
 
   private moveSun(at: MechState): void {

@@ -41,6 +41,8 @@ export interface HudState {
   cruise: boolean;
   paused: boolean;
   diagnostics: string[] | null;
+  /** Frames per second and share of the full resolution, if shown */
+  speed: { fps: number; scale: number } | null;
 }
 
 /** Outline of each part of a mech in a box 20 wide and 24 high. */
@@ -184,6 +186,10 @@ export class Hud {
     this.radio();
     this.warnings(battle);
     if (s.intro !== null) this.boot(s.intro - FLYOVER - DROP);
+    if (s.speed) {
+      const { fps, scale } = s.speed;
+      this.text(`${Math.round(fps)} fps · ${Math.round(scale * 100)} %`, w - this.inset.right - 10, this.inset.top + 32 + player.mounts.length * 12.5, 9.5, fps >= 50 ? GREEN : fps >= 30 ? AMBER : RED, 'right');
+    }
     if (s.diagnostics) s.diagnostics.forEach((l, i) => this.text(l, this.inset.left + 8, h * 0.4 + i * 11, 9, '#fff'));
   }
 
