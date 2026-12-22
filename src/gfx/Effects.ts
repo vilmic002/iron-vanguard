@@ -272,7 +272,7 @@ export class Effects {
           break;
         }
         case 'disabled': {
-          if (e.cause !== 'pilot') break;
+          if (e.cause === 'surrender') break;
           const { y, z } = e.unit.chassis.eye;
           const at = torsoPoint(e.unit, { x: 0, y, z });
           this.explosion(at, 0.8);

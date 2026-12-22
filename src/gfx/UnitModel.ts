@@ -188,7 +188,7 @@ export class UnitModel {
       if (!(o instanceof Mesh) || o === still.glow || o === still.bubble) return;
       const arm = still.arms.find((a) => a.mesh === o);
       const leg = still.legs.find((l) => l.thigh === o || l.shin === o || l.foot === o);
-      pieces.push({ mesh: o, section: arm ? (arm.side < 0 ? 'la' : 'ra') : leg ? (leg.side < 0 ? 'll' : 'rl') : 'torso' });
+      pieces.push({ mesh: o, section: this.chassis.kind === 'turret' && o.parent === still.top ? 'head' : arm ? (arm.side < 0 ? 'la' : 'ra') : leg ? (leg.side < 0 ? 'll' : 'rl') : 'torso' });
     });
     return (this.outline = silhouette(this.chassis, still.root.matrixWorld, pieces));
   }
@@ -285,6 +285,17 @@ export class UnitModel {
     } else top.rotation.x += nod;
     const dead = unit?.deadFor ?? null;
     if (dead === null) return;
+    if (unit!.disabled) {
+      // The guns of a tower are gone: its burnt head hangs down.
+      if (!this.burnt) {
+        this.glow.visible = false;
+        for (const o of top.children) if (o instanceof Mesh && o !== this.glow) o.material = shared().burnt;
+      }
+      const sink = Math.min(1, dead * 1.6) ** 2;
+      top.rotation.x += (-0.42 - top.rotation.x) * sink;
+      top.rotation.z = 0.14 * sink;
+      return;
+    }
     this.burn();
     if (chassis.kind === 'air') return;
     const t = Math.min(1, dead * 2.2);

@@ -125,6 +125,8 @@ export function createMechUnit(
 export const VEHICLE_WEAPONS: Record<VehicleId, WeaponId[]> = {
   tank: ['cannonL', 'rockets6'], truck: ['guided10'], scout: ['gun'], turret: ['laserL', 'rockets6'], flak: ['cannonL', 'cannonL', 'guided10'], heli: ['gun', 'rockets6'], apc: ['gun'],
 };
+/** Head with the guns on top of a tower; `ct` is its base. Without the head it stands there harmless, without the base all of it falls. */
+const TOWER_HEAD: Partial<Record<VehicleId, [armor: number, core: number]>> = { turret: [22, 10], flak: [23, 11] };
 const VEHICLE_ARMOR: Record<VehicleId, [armor: number, core: number]> = { tank: [15, 8], truck: [10, 7], scout: [4, 4], apc: [9, 7], turret: [34, 14], flak: [28, 12], heli: [7, 6] };
 
 export function createVehicle(id: number, team: Team, kind: VehicleId, arena: Arena, at: Vec2, heading: number): Unit {
@@ -132,7 +134,7 @@ export function createVehicle(id: number, team: Team, kind: VehicleId, arena: Ar
   return {
     ...base(id, team, chassis, createMech(arena, at.x, at.z, heading)),
     name: chassis.name, loadout: null, modules: kind === 'flak' ? ['interceptor'] : [],
-    sections: { ct: section(...VEHICLE_ARMOR[kind]) },
+    sections: { ct: section(...VEHICLE_ARMOR[kind]), ...(TOWER_HEAD[kind] && { head: section(...TOWER_HEAD[kind]) }) },
     mounts: chassis.hardpoints.map((slot, i) => mount(slot, VEHICLE_WEAPONS[kind][i]!)),
     mobility: { chassis, maxSpeed: chassis.speed, jetTime: 0, jetThrust: 0 },
     heatCap: 60, cooling: 6, coolant: 0,
@@ -192,8 +194,9 @@ export const muzzle = (u: Unit, m: Mount) =>
 /** Section hit by a shot that struck the unit at the given point. */
 /** `exact` is for aimed shots, which hit the head whenever they go there. */
 export function hitSection(u: Unit, at: Vec3, random: () => number, exact = false): SectionId {
-  if (u.chassis.kind !== 'mech') return 'ct';
   const m = u.mech;
+  // The head of a tower begins where it turns.
+  if (u.chassis.kind !== 'mech') return sectionAlive(u, 'head') && at.y - m.y > u.chassis.hip ? 'head' : 'ct';
   const share = clamp((at.y - m.y) / (u.chassis.height - lowered(u)), 0, 1);
   // Of a fallen one only the body is left to hit.
   const h = u.fallen === null ? share : 0.45 + share * 0.55;

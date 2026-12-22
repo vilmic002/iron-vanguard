@@ -157,12 +157,12 @@ export const VEHICLES: Record<VehicleId, Chassis> = {
     ...vehicle, id: 'flak', name: 'AA tower', role: 'Air defence', kind: 'turret', tons: 30,
     hip: 4.4, eye: { y: 1, z: 0 }, radius: 2.8, height: 7.4, speed: 0, turnRate: 0, torsoRate: deg(110),
     pitchUp: deg(75), pitchDown: deg(15),
-    hardpoints: [hp('t1', 'ct', 'ballistic', 2, 1.15, 1.2, -1), hp('t2', 'ct', 'ballistic', 2, -1.15, 1.2, -1), hp('t3', 'ct', 'missile', 2, 0, 2.6, -0.3)],
+    hardpoints: [hp('t1', 'head', 'ballistic', 2, 1.15, 1.2, -1), hp('t2', 'head', 'ballistic', 2, -1.15, 1.2, -1), hp('t3', 'head', 'missile', 2, 0, 2.6, -0.3)],
   },
   turret: {
     ...vehicle, id: 'turret', name: 'Turret', role: 'Defence', kind: 'turret', tons: 30,
     hip: 6, eye: { y: 1, z: 0 }, radius: 2.6, height: 8.6, speed: 0, turnRate: 0, torsoRate: deg(70),
     pitchUp: deg(50), pitchDown: deg(30),
-    hardpoints: [hp('t1', 'ct', 'energy', 3, 0.8, 1.2, -1.2), hp('t2', 'ct', 'missile', 2, -0.9, 1.3, -0.8)],
+    hardpoints: [hp('t1', 'head', 'energy', 3, 0.8, 1.2, -1.2), hp('t2', 'head', 'missile', 2, -0.9, 1.3, -0.8)],
   },
 };

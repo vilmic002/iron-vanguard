@@ -104,6 +104,27 @@ describe('a mech that is put out of action', () => {
     expect(distance2d(u.mech, at)).toBeLessThan(0.01);
   });
 
+  it('a tower loses its guns with the head and falls with the base', () => {
+    for (const kind of ['turret', 'flak'] as const) {
+      const b = start();
+      const u = b.addVehicle(1, kind, { x: 0, z: 0 });
+      const at = (y: number) => hitSection(u, { x: u.mech.x, y: u.mech.y + y, z: u.mech.z }, () => 0.9);
+      expect([at(u.chassis.hip - 0.5), at(u.chassis.hip + 0.5)]).toEqual(['ct', 'head']);
+      expect(run(b, NO_INPUT, 8).some((e) => e.type === 'fire' && e.unit === u)).toBe(true);
+      lose(b, u, 'head');
+      expect(b.takeEvents()).toContainEqual(expect.objectContaining({ type: 'disabled', cause: 'guns' }));
+      expect([alive(u), u.disabled, b.hostiles().length, b.record.kills, at(u.chassis.hip + 0.5)]).toEqual([false, true, 0, 1, 'ct']);
+      expect(run(b, NO_INPUT, 50).some((e) => e.type === 'fire' && e.unit === u)).toBe(false);
+      expect(b.units).toContain(u);
+      lose(b, u, 'ct');
+      expect([u.disabled, b.record.kills]).toEqual([false, 1]);
+
+      const other = b.addVehicle(1, kind, { x: 40, z: 0 });
+      lose(b, other, 'ct');
+      expect([alive(other), other.disabled, b.record.kills]).toEqual([false, false, 2]);
+    }
+  });
+
   it('keeps only the latest abandoned machines', () => {
     const b = start();
     const all = Array.from({ length: 8 }, (_, i) => b.addMech(1, defaultLoadout('rys'), { x: i * 25 - 90, z: -100 }, { sight: 0 }));

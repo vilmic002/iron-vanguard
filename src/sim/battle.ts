@@ -39,7 +39,7 @@ export type BattleEvent =
   | { type: 'intercept'; at: Vec3; unit: Unit }
   | { type: 'section'; unit: Unit; section: SectionId }
   | { type: 'shutdown' | 'restart' | 'destroyed' | 'flush'; unit: Unit }
-  | { type: 'disabled'; unit: Unit; cause: 'pilot' | 'surrender' }
+  | { type: 'disabled'; unit: Unit; cause: 'pilot' | 'guns' | 'surrender' }
   | { type: 'toppled'; unit: Unit }
   | { type: 'device' | 'deviceOver' | 'absorbed'; unit: Unit }
   | { type: 'collapse'; building: Building }
@@ -123,7 +123,7 @@ const LUNGE = { time: 0.32, speed: 34, reach: 14 } as const;
 const CYCLE = 2.5;
 /** Seconds after which a fallen pilot gives up: without anybody to shoot at, and without anything to shoot with */
 const GIVE_UP = { alone: 20, unarmed: 3 } as const;
-/** Abandoned machines that stay on the map; beyond that the oldest are cleared away. */
+/** Abandoned mechs that stay on the map; beyond that the oldest are cleared away. */
 const ABANDONED = 6;
 const COOLING: Record<string, number> = { desert: 0.85, arctic: 1.3, city: 1, moon: 0.8, mesa: 1, forest: 1.05 };
 
@@ -852,8 +852,8 @@ export class Battle {
     this.stepStealth(dt);
     this.stepKit(dt);
     this.contacts.step(this, dt);
-    const newest = this.units.filter((u) => u.disabled).sort((a, b) => a.deadFor! - b.deadFor!).slice(0, ABANDONED);
-    this.units = this.units.filter((u) => u.player || (u.deadFor ?? 0) < 45 || (u.deadFor! < 900 && newest.includes(u)));
+    const newest = this.units.filter((u) => u.disabled && u.chassis.kind === 'mech').sort((a, b) => a.deadFor! - b.deadFor!).slice(0, ABANDONED);
+    this.units = this.units.filter((u) => u.player || (u.deadFor ?? 0) < 45 || (u.deadFor! < 900 && u.disabled && (u.chassis.kind === 'turret' || newest.includes(u))));
   }
 
   /** Carriers let their squad out when they meet somebody or have arrived. */
@@ -1066,7 +1066,7 @@ export class Battle {
       this.aimed = null;
     }
     this.hold(origin, dir);
-    this.aimedPart = this.precise && this.aimed?.chassis.kind === 'mech' ? hitSection(this.aimed, this.player.aim, this.random, true) : null;
+    this.aimedPart = this.precise && this.aimed?.sections.head ? hitSection(this.aimed, this.player.aim, this.random, true) : null;
     if (this.precise) return;
     const cone = ASSIST_CONE[this.assist] ?? 0;
     if (cone === 0) return;
@@ -1473,7 +1473,7 @@ export class Battle {
     // Losing the head or the legs is not the end of the machine. For the player it is the end of the mission.
     if (id !== 'ct' && !u.player && u.hologram === null) {
       if (id !== 'head') this.topple(u, by);
-      else if (alive(u)) this.disable(u, by, 'pilot');
+      else if (alive(u)) this.disable(u, by, u.chassis.kind === 'turret' ? 'guns' : 'pilot');
       return;
     }
     if (u.player) this.record.fatal = { part: legless ? 'Both legs' : SECTION_NAMES[id], by: by.name, weapon: weapon ? WEAPONS[weapon].name : 'Small arms' };
@@ -1507,7 +1507,7 @@ export class Battle {
   }
 
   /** The machine is out of the fight, but it stays there in one piece. */
-  private disable(u: Unit, by: Unit, cause: 'pilot' | 'surrender'): void {
+  private disable(u: Unit, by: Unit, cause: 'pilot' | 'guns' | 'surrender'): void {
     u.disabled = true;
     u.active = 0;
     u.mech.thrusting = false;
