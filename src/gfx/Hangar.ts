@@ -13,7 +13,7 @@ import { armorSurface } from './textures';
 import { UnitModel } from './UnitModel';
 
 const STILL: MechState = {
-  x: 0, y: 0, z: 0, heading: 0, torsoYaw: 0, torsoPitch: 0, speed: 0, cycle: 0, vx: 0, vy: 0, vz: 0, airborne: false, fuel: 1, thrusting: false,
+  x: 0, y: 0, z: 0, heading: 0, torsoYaw: 0, torsoPitch: 0, speed: 0, cycle: 0, vx: 0, vy: 0, vz: 0, airborne: false, fuel: 1, thrusting: false, crouch: 0,
 };
 
 /** Repair bay behind the menus, with the selected mech on a turntable. */

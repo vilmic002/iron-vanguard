@@ -1,6 +1,6 @@
 import type { PlayerInput } from '../sim/battle';
 import type { MechControls } from '../sim/mech';
-import { Btn, aimCurve, applyDeadzone, isDown } from './gamepad';
+import { Btn, aimCurve, applyDeadzone, depth, isDown } from './gamepad';
 import { triggers, usesRightBumper } from './layout';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
@@ -13,7 +13,7 @@ const KEY_BUTTONS: Record<string, number> = {
   KeyN: Btn.View, Digit1: Btn.Up, Digit2: Btn.Down, Digit3: Btn.Left, Digit4: Btn.Right, KeyQ: Btn.LB, KeyE: Btn.RB,
 };
 /** Keys that act as a long press. */
-const KEY_HOLDS: Record<string, number> = { KeyG: Btn.X, KeyV: Btn.L3, KeyP: Btn.View, KeyB: Btn.Y, KeyN: Btn.Right };
+const KEY_HOLDS: Record<string, number> = { KeyG: Btn.X, KeyV: Btn.L3, KeyP: Btn.View, KeyB: Btn.Y, KeyR: Btn.Up, KeyH: Btn.Right, KeyY: Btn.R3 };
 const HOLD = 420;
 const ARROWS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 const PAD_ARROWS: readonly [number, Direction][] = [[Btn.Up, 'up'], [Btn.Down, 'down'], [Btn.Left, 'left'], [Btn.Right, 'right']];
@@ -127,7 +127,7 @@ export class InputManager {
     }
 
     const buttons = triggers();
-    const fire = TRIGGER_KEYS.map((k, i) => key(k) || (pad !== null && isDown(pad, buttons[i]!))) as [boolean, boolean, boolean, boolean];
+    const fire = TRIGGER_KEYS.map((k, i) => (key(k) ? 1 : pad ? depth(pad, buttons[i]!) : 0)) as [number, number, number, number];
     // Without the right bumper B fires, and coolant flows once D-pad left counts as a long press.
     const cooling = usesRightBumper() ? pad !== null && isDown(pad, Btn.B) : this.since.get(Btn.Left) === -1;
     const flush = key('KeyF') || cooling;
@@ -146,6 +146,11 @@ export class InputManager {
     if (now < this.repeating.next) return null;
     this.repeating.next = now + REPEAT_EVERY;
     return direction;
+  }
+
+  /** How deep both triggers are pulled right now. */
+  get triggers(): readonly [left: number, right: number] {
+    return this.pad ? [depth(this.pad, Btn.LT), depth(this.pad, Btn.RT)] : [0, 0];
   }
 
   /** Buttons that are down right now, for the picture of the controller. */

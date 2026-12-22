@@ -1,6 +1,6 @@
 import type { Arena } from './arena';
 import type { Chassis } from './chassis';
-import type { MechState } from './mech';
+import { DUCK, type MechState } from './mech';
 import type { Vec3 } from './vec';
 
 export type CameraMode = 'cockpit' | 'chase';
@@ -20,12 +20,12 @@ export function cameraPose(m: MechState, c: Chassis, mode: CameraMode, arena: Ar
   if (mode === 'cockpit') {
     const y = c.eye.y * Math.cos(pitch) - c.eye.z * Math.sin(pitch);
     const z = c.eye.y * Math.sin(pitch) + c.eye.z * Math.cos(pitch);
-    return { x: m.x + z * Math.sin(yaw), y: m.y + c.hip + y, z: m.z + z * Math.cos(yaw), yaw, pitch };
+    return { x: m.x + z * Math.sin(yaw), y: m.y + c.hip * (1 - m.crouch * DUCK) + y, z: m.z + z * Math.cos(yaw), yaw, pitch };
   }
   const distance = c.height * CHASE;
   const side = c.height * 0.36;
   let back = distance * Math.cos(pitch);
-  const top = m.y + c.height * 1.2;
+  const top = m.y + c.height * 1.2 - m.crouch * DUCK * c.hip;
   // Pull the camera in when a building is behind the mech.
   while (back > 4 && arena.obstacle(m.x + Math.sin(yaw) * back, m.z + Math.cos(yaw) * back, top, 1.5)) back -= 1.5;
   const x = m.x + Math.sin(yaw) * back + Math.cos(yaw) * side;

@@ -3,7 +3,7 @@ import './ui/style.css';
 import { setRightBumper, usesRightBumper } from './input/layout';
 import { WebGLRenderer } from 'three';
 import { Sound } from './audio/Sound';
-import { BOOT, DROP, FLYOVER, INTRO, TOUCHDOWN, drop, flyover, orbit, type Shot } from './gfx/cinema';
+import { BOOT, DROP, FLYOVER, INTRO, TOUCHDOWN, drop, flyover, orbit, type Shot, overhead } from './gfx/cinema';
 import { Filter, type Vision } from './gfx/Filter';
 import { Hangar } from './gfx/Hangar';
 import { World, type UnitView } from './gfx/World';
@@ -15,8 +15,9 @@ import { DIFFICULTIES, parseSave, settle } from './sim/campaign';
 import { CHASSIS } from './sim/chassis';
 import type { MechState } from './sim/mech';
 import type { Loadout } from './sim/loadout';
+import { BOMBS, SUPPORT_CHARGES, type SupportId } from './sim/abilities';
 import { MISSIONS, createArena, wingmanLoadout, type MissionId } from './sim/missions';
-import { along } from './sim/vec';
+import { along, bearing, distance2d, type Vec2 } from './sim/vec';
 import { alive, condition } from './sim/unit';
 import { FrameStats } from './ui/FrameStats';
 import { Hud } from './ui/Hud';
@@ -69,12 +70,36 @@ const save = parseSave(read(SAVE_KEY));
 const settings = parseSettings(read(SETTINGS_KEY));
 
 type Stage = 'menu' | 'loading' | 'intro' | 'fight' | 'outro';
+interface Aim {
+  x: number;
+  z: number;
+  kind: SupportId;
+  /** Direction in which the drone looks, and how close it is, 0..1 */
+  view: number;
+  near: number;
+  open: number;
+  /** Where the line of bombs begins while it is being drawn */
+  from: Vec2 | null;
+}
+/** The line of bombs: its middle and its direction. */
+function run({ x, z, view, from }: Aim): { x: number; z: number; line: number } {
+  if (!from) return { x, z, line: view };
+  const line = distance2d(from, { x, z }) > 7 ? bearing(from, { x, z }) : view;
+  const half = ((BOMBS.count - 1) / 2) * BOMBS.spacing;
+  return { x: from.x - Math.sin(line) * half, z: from.z - Math.cos(line) * half, line };
+}
 interface Session {
   battle: Battle;
   world: World;
   mission: MissionId;
   stage: 'intro' | 'fight' | 'outro';
   paused: boolean;
+  /** The tactical map is open; the battle waits meanwhile. */
+  map: boolean;
+  /** Support is being aimed with the picture of a drone. */
+  aim: Aim | null;
+  /** The triggers count again once they have been let go. */
+  hush: boolean;
   /** Seconds in the current stage. */
   clock: number;
   /** States at the previous simulation step, for smooth motion between steps. */
@@ -82,7 +107,6 @@ interface Session {
 }
 let session: Session | null = null;
 let stage: Stage = 'menu';
-let diagnostics = false;
 /** Last results for the report. */
 const history: string[] = [];
 
@@ -152,8 +176,8 @@ async function launch(id: MissionId, trial?: Loadout): Promise<void> {
     u.ai!.leader = battle.player;
     u.mech.heading = mission.heading;
   }
-  const world = new World(renderer, arena, mission, loadout.chassis, filter);
-  session = { battle, world, mission: id, stage: settings.intro && id !== 'range' ? 'intro' : 'fight', paused: false, clock: 0, before: new Map() };
+  const world = new World(renderer, arena, mission, loadout.chassis, filter, hud.screens);
+  session = { battle, world, mission: id, stage: settings.intro && id !== 'range' ? 'intro' : 'fight', paused: false, map: false, aim: null, hush: false, clock: 0, before: new Map() };
   world.resize(renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight));
   hud.reset();
   await world.prepare();
@@ -299,11 +323,14 @@ function buttons({ pressed, tapped, held, move, player }: InputFrame): void {
     else for (const b of pressed) menus.other(b);
     return;
   }
+  if (s.map) {
+    if (pressed.has(Btn.View) || pressed.has(Btn.B) || pressed.has(Btn.A) || pressed.has(Btn.Menu)) s.map = false;
+    return;
+  }
   if (pressed.has(Btn.Menu)) {
     pause();
     return;
   }
-  if (held.has(Btn.View)) diagnostics = !diagnostics;
   if (stage === 'intro') {
     if (pressed.has(Btn.A)) skip();
     return;
@@ -313,6 +340,41 @@ function buttons({ pressed, tapped, held, move, player }: InputFrame): void {
     return;
   }
   const { battle } = s;
+  if (s.aim) {
+    const { aim } = s;
+    const kinds = supports(battle);
+    const step = Number(pressed.has(Btn.Right)) - Number(pressed.has(Btn.Left));
+    if (step) {
+      aim.kind = kinds[(kinds.indexOf(aim.kind) + step + kinds.length) % kinds.length]!;
+      sound.click('move');
+    }
+    if (pressed.has(Btn.X)) {
+      // From one known enemy to the next
+      const near = battle.contacts.list.filter((c) => distance2d(c, battle.player.mech) < SUPPORT_CHARGES.range).sort((a, b) => a.unit.id - b.unit.id);
+      const next = near[(near.findIndex((c) => distance2d(c, aim) < 4) + 1) % near.length];
+      if (next) Object.assign(aim, { x: next.x, z: next.z });
+      sound.click(next ? 'move' : 'no');
+    }
+    const drawing = aim.kind === 'strike';
+    if (drawing && pressed.has(Btn.RT)) aim.from = { x: aim.x, z: aim.z };
+    const drawn = aim.from !== null && !input.down.has(Btn.RT);
+    const call = pressed.has(Btn.A) || drawn || (!drawing && pressed.has(Btn.RT));
+    const at = run(aim);
+    if (call ? battle.callSupport(aim.kind, at, at.line) : pressed.has(Btn.B) || pressed.has(Btn.Down) || pressed.has(Btn.Y)) {
+      s.aim = null;
+      s.hush = true;
+    } else if (call) aim.from = null;
+    return;
+  }
+  if (held.has(Btn.Down)) {
+    openSupport(s);
+    return;
+  }
+  if (held.has(Btn.View)) {
+    s.map = true;
+    sound.click('ok');
+    return;
+  }
   if (tapped.has(Btn.Y)) battle.cameraMode = battle.cameraMode === 'chase' ? 'cockpit' : 'chase';
   if (held.has(Btn.Y)) battle.activate();
   if (tapped.has(Btn.X)) battle.selectTarget();
@@ -329,12 +391,34 @@ function buttons({ pressed, tapped, held, move, player }: InputFrame): void {
     s.world.vision = ((s.world.vision + 1) % 3) as Vision;
     sound.click('ok');
   }
-  if (pressed.has(Btn.Up)) battle.command('attack');
-  if (pressed.has(Btn.Down)) battle.command('follow');
+  // In the sniper mode the right stick button switches between following the target and free aim.
+  if (s.world.zoom && pressed.has(Btn.R3)) {
+    battle.tracking = !battle.tracking;
+    sound.click('ok');
+  }
+  if (tapped.has(Btn.Up)) battle.mark();
+  if (held.has(Btn.Up)) battle.scan();
+  if (tapped.has(Btn.Down)) battle.toggleSilent();
   // Without the right bumper a long press releases coolant.
-  if ((usesRightBumper() ? pressed : tapped).has(Btn.Left)) battle.command('hold');
-  if (tapped.has(Btn.Right)) battle.command('free');
-  if (held.has(Btn.Right)) battle.toggleSilent();
+  if ((usesRightBumper() ? pressed : tapped).has(Btn.Left)) battle.orderNext();
+  if (tapped.has(Btn.Right)) battle.flare();
+  if (held.has(Btn.Right)) battle.special();
+}
+
+const supports = (battle: Battle): SupportId[] => (battle.player.chassis.id === 'kondor' ? ['strike', 'mines', 'shells'] : ['strike', 'mines']);
+
+/** Look down from the sky at the target, or at the ground ahead. */
+function openSupport(s: Session): void {
+  const { battle, world } = s;
+  const { player } = battle;
+  if (battle.phase !== 'fighting' || player.shutdown || !alive(player)) return;
+  const view = player.mech.heading + player.mech.torsoYaw;
+  const { target } = player;
+  const near = target && battle.contacts.live(target) && distance2d(target.mech, player.mech) < SUPPORT_CHARGES.range;
+  const at = near ? target.mech : { x: player.mech.x - Math.sin(view) * 130, z: player.mech.z - Math.cos(view) * 130 };
+  world.zoom = 0;
+  s.aim = { x: at.x, z: at.z, kind: 'strike', view, near: 0.35, open: 0, from: null };
+  sound.click('ok');
 }
 
 /** Jump over the camera shots straight into the cockpit. */
@@ -433,8 +517,9 @@ function frame(now: number): void {
 
 function play(s: Session, pad: PlayerInput, dt: number): void {
   const { battle, world } = s;
-  const running = !s.paused;
-  const step = running ? dt : 0;
+  const running = !s.paused && !s.map;
+  // Time runs slowly while support is being aimed.
+  const step = running ? dt * (s.aim ? 0.3 : 1) : 0;
   s.clock += step;
   let control = NO_INPUT;
   if (s.stage === 'fight') {
@@ -443,12 +528,34 @@ function play(s: Session, pad: PlayerInput, dt: number): void {
     // A clear pull against the direction of travel, or a full push, ends the cruise control.
     const { throttle } = pad.controls;
     if (cruise !== null && (throttle * cruise < -0.09 || Math.abs(throttle) > 0.97)) cruise = null;
-    control = { ...pad, controls: { ...pad.controls, throttle: cruise ?? throttle, torsoYaw: pad.controls.torsoYaw * slowed, torsoPitch: pad.controls.torsoPitch * slowed } };
+    control = { ...pad, controls: { ...pad.controls, throttle: cruise ?? throttle, centerTorso: pad.controls.centerTorso && !world.zoom, torsoYaw: pad.controls.torsoYaw * slowed, torsoPitch: pad.controls.torsoPitch * slowed } };
+  }
+
+  if (s.hush && !pad.fire.some(Number)) s.hush = false;
+  if (s.hush || s.aim) control = { ...control, fire: NO_INPUT.fire };
+  if (s.aim && running) {
+    const { aim } = s;
+    control = { ...control, controls: NO_INPUT.controls };
+    aim.view -= pad.controls.turn * dt * 1.9;
+    aim.near = Math.max(0, Math.min(1, aim.near + pad.controls.throttle * dt * 0.9));
+    const pace = 135 - aim.near * 70;
+    const [right, up] = [pad.controls.torsoYaw * pace * dt, pad.controls.torsoPitch * pace * dt * (input.invert ? -1 : 1)];
+    const [sin, cos] = [Math.sin(aim.view), Math.cos(aim.view)];
+    let [x, z] = [aim.x + right * cos - up * sin, aim.z - right * sin - up * cos];
+    // Within reach and on the map
+    const { mech } = battle.player;
+    const far = Math.max(1, Math.hypot(x - mech.x, z - mech.z) / SUPPORT_CHARGES.range);
+    [x, z] = [mech.x + (x - mech.x) / far, mech.z + (z - mech.z) / far];
+    const edge = battle.arena.edge - 4;
+    aim.x = Math.max(-edge, Math.min(edge, x));
+    aim.z = Math.max(-edge, Math.min(edge, z));
+    aim.open += dt * 2.6;
+    if (battle.phase !== 'fighting' || battle.player.shutdown) s.aim = null;
   }
 
   battle.precise = world.zoom > 0;
   const events: BattleEvent[] = [];
-  if (running && s.stage !== 'intro') accumulator += dt;
+  if (running && s.stage !== 'intro') accumulator += step;
   while (accumulator >= STEP) {
     s.before = new Map(battle.units.map((u) => [u.id, { ...u.mech }]));
     battle.step(control, STEP);
@@ -479,6 +586,8 @@ function play(s: Session, pad: PlayerInput, dt: number): void {
     }
   }
 
+  if (s.aim && s.stage === 'fight') shot = overhead(battle.arena, s.aim, s.aim.view, s.aim.near, s.aim.open);
+
   const part = accumulator / STEP;
   const intro = s.stage === 'intro';
   const views: UnitView[] = battle.units.map((unit) => ({ unit, mech: intro ? unit.mech : interpolate(s.before.get(unit.id) ?? unit.mech, unit.mech, part) }));
@@ -491,9 +600,8 @@ function play(s: Session, pad: PlayerInput, dt: number): void {
     throttle: control.controls.throttle, turn: control.controls.turn + control.controls.torsoYaw, pitch: control.controls.torsoPitch,
     hot: player.heat > player.heatCap * 0.8 || player.shutdown, power,
   }, shot, step);
-  const cabin = !shot && battle.cameraMode === 'cockpit' ? world.cabin : { x: 0, y: 0, angle: 0 };
-  hud.cabin = cabin;
-  if (hud.picture && !shot && player.target && alive(player.target)) world.picture(player.target, player, hud.swayed(hud.picture));
+  const inside = !shot && battle.cameraMode === 'cockpit';
+  world.picture(!shot && player.target && alive(player.target) ? player.target : null, player, hud.picture, inside);
 
   sound.handle(events, player.mech);
   if (running) shake(events, battle);
@@ -502,17 +610,17 @@ function play(s: Session, pad: PlayerInput, dt: number): void {
   hud.handle(events, player);
   hud.draw({
     battle, mission: MISSIONS[s.mission], project: (p, lens) => world.project(p, lens), intro: intro ? s.clock : null, outro: s.stage === 'outro' ? s.clock : null,
-    power, zoom: world.zoomed ? world.zoom : 0, vision: world.vision, cruise: cruise !== null, paused: s.paused,
+    power, inside, zoom: world.zoomed ? world.zoom : 0, vision: world.vision, cruise: cruise !== null, paused: s.paused, hints: settings.hints, map: s.map && s.stage === 'fight', aim: s.stage === 'fight' && s.aim ? { ...run(s.aim), kind: s.aim.kind, drawing: s.aim.from !== null, cursor: s.aim, view: s.aim.view } : null, supports: supports(battle),
     speed: settings.fps ? { fps: shownFps, scale: share() } : null,
-    diagnostics: diagnostics ? [`${frameInfo.fps.toFixed(1)} fps, 1 % min ${frameInfo.low.toFixed(1)}`, `${drawn.calls} calls, ${drawn.triangles} △`, `${renderer.domElement.width}×${renderer.domElement.height}`] : null,
   }, step);
+  world.refresh(hud.fresh);
 }
 
 /** Vibration of the controller. */
 function shake(events: readonly BattleEvent[], { player }: Battle): void {
   for (const e of events) {
     if (e.type === 'impact' && e.target === player) input.rumble(0.25 + e.spec.damage * 0.04, 130);
-    else if (e.type === 'fire' && e.unit === player) input.rumble(e.spec.shot === 'shell' || e.spec.shot === 'slug' ? 0.2 + e.spec.damage * 0.03 : e.spec.shot === 'bullet' ? 0.15 : 0.25, 80);
+    else if (e.type === 'fire' && e.unit === player) input.rumble(e.spec.flow ? 0.12 + 0.35 * (e.spec.level ?? 1) : e.spec.variable ? 0.2 + 0.5 * (e.spec.level ?? 1) : e.spec.shot === 'shell' || e.spec.shot === 'slug' ? 0.2 + e.spec.damage * 0.03 : e.spec.shot === 'bullet' ? 0.15 : 0.25, 80);
     else if (e.type === 'land' && e.unit === player) input.rumble(Math.min(1, e.speed * 0.08), 220);
     else if (e.type === 'step' && e.unit === player) input.rumble(0.04 + player.chassis.tons * 0.0012, 45);
     else if (e.type === 'destroyed') input.rumble(e.unit === player ? 1 : 0.4, 350);

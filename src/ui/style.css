@@ -98,6 +98,8 @@ table { border-spacing: 0; } th { text-align: left; font-weight: 400; color: #8f
 .lab .name { position: absolute; left: 0; top: 36px; display: flex; flex-direction: column; text-shadow: 0 1px 6px #000; pointer-events: none; }
 .lab .name b { font-size: 22px; line-height: 1.1; color: #fff; letter-spacing: 2px; }
 .lab .name span { color: #ffc04a; font-size: 11px; }
+.lab .name small { max-width: 230px; color: #b9c8c0; font-size: 9.5px; line-height: 1.35; margin-top: 3px; }
+.lab .name small b { font-size: 9.5px; letter-spacing: 0; color: #7cc8ff; }
 .lab .turn { position: absolute; left: 0; bottom: 128px; width: 33.5%; display: flex; justify-content: space-between; pointer-events: none; }
 .lab .turn i { width: 46px; height: 46px; display: grid; place-items: center; font-style: normal; font-size: 17px; color: #ffc04a; background: rgba(6,13,10,.6); border: 1px solid #2f4a3b; border-radius: 50%; pointer-events: auto; touch-action: none; }
 .lab .turn i:active { background: #3a3212; }

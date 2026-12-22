@@ -1,7 +1,9 @@
 import { createAi, think, velocity } from './ai';
 import { MAX_SLOPE, type Arena, type Building } from './arena';
 import { CHASE, cameraPose, type CameraMode } from './camera';
-import { VEHICLES, type SectionId, type VehicleId } from './chassis';
+import { VEHICLES, type ChassisId, type SectionId, type VehicleId } from './chassis';
+import { BARRAGE, BOMBS, BULWARK, EMP_RANGE, FLARES, MINES, REPAIR, SMOKE, SPECIALS, SPRINT, SUPPORT, SUPPORT_CHARGES, type SupportId } from './abilities';
+import { Contacts, SCAN } from './contacts';
 import { CLOAK_START, DEVICES, SHIELD, type Loadout } from './loadout';
 import { NO_CONTROLS, stepAircraft, stepMech, type MechControls } from './mech';
 import {
@@ -10,7 +12,7 @@ import {
 } from './unit';
 import { footfall, loudness, radarContact, signature, stateOf, suspect, type Radar, type WatchState } from './stealth';
 import { along, bearing, clamp, createRandom, direction, distance2d, towards, type Random, type Vec2, type Vec3, wrapAngle } from './vec';
-import { WEAPONS, WEAPON_IDS, type WeaponId, type WeaponSpec } from './weapons';
+import { WEAPONS, WEAPON_IDS, strength, type WeaponId, type WeaponSpec } from './weapons';
 
 export interface Projectile extends Vec3 {
   id: number;
@@ -39,15 +41,23 @@ export type BattleEvent =
   | { type: 'radio'; text: string; from: 'command' | 'wing' }
   | { type: 'order'; order: Order }
   | { type: 'denied'; text: string }
+  | { type: 'notice'; text: string }
+  | { type: 'swing'; unit: Unit; weapon: WeaponId; spec: WeaponSpec; side: number }
+  | { type: 'special' | 'specialOver' | 'flares' | 'scan' | 'staggered' | 'hologramOver'; unit: Unit }
+  | { type: 'marked'; unit: Unit; on: boolean }
+  | { type: 'support'; kind: SupportId; at: Vec3; yaw: number }
+  | { type: 'mine'; at: Vec3 }
+  | { type: 'pulse'; at: Vec3; radius: number }
   | { type: 'objective' }
   | { type: 'silent'; on: boolean }
   | { type: 'spotted' | 'alarm' }
   | { type: 'won' | 'lost' };
 
+type Pull = number | boolean;
 export interface PlayerInput {
   controls: MechControls;
-  /** Trigger state of weapon groups 1 to 4. */
-  fire: readonly [boolean, boolean, boolean, boolean];
+  /** How deep the triggers of weapon groups 1 to 4 are pulled, 0..1; plain buttons are on or off. */
+  fire: readonly [Pull, Pull, Pull, Pull];
   flush: boolean;
 }
 export const NO_INPUT: PlayerInput = { controls: NO_CONTROLS, fire: [false, false, false, false], flush: false };
@@ -91,6 +101,13 @@ const LOCK_RANGE = 850;
 const RESTART = 0.45;
 /** Angle around a target in which the aim assist works. */
 const ASSIST_CONE = [0, 0.028, 0.06] as const;
+/** Time in which the depth of a trigger is measured before a shot of variable strength */
+const MEASURE = 0.11;
+/** Enemies walk and turn more slowly than the same mech of the player, so that they can be hit by hand. */
+const PACE = { mech: 0.62, tank: 0.8, turret: 1, air: 0.68 } as const;
+const LUNGE = { time: 0.32, speed: 34, reach: 14 } as const;
+/** A target stays in the same order for the button X for this long. */
+const CYCLE = 2.5;
 /** Pause between weapons of one group in chain fire. */
 const CHAIN_GAP = 0.32;
 const COOLING: Record<string, number> = { desert: 0.85, arctic: 1.3, city: 1, moon: 0.8, mesa: 1 };
@@ -129,6 +146,23 @@ export class Battle {
   /** Seconds left of the alarm, and how often it has been raised. */
   alarm = 0;
   alarms = 0;
+  /** What the player's side knows about the enemy */
+  readonly contacts = new Contacts();
+  /** Sniper mode: follow the target by itself, and keep aiming at the same place on it. */
+  tracking = true;
+  /** Unit that the sniper mode follows, and the place on it relative to its middle */
+  private held: { unit: Unit; x: number; y: number; z: number } | null = null;
+  /** Built-in abilities of the player: flares left, readiness 0..1 of scan and special, seconds the special still works. */
+  readonly kit = { flares: FLARES.count as number, flareTimer: 0, flaring: 0, scan: 1, special: 1, working: 0, support: SUPPORT_CHARGES.count as number, supportTimer: 0 };
+  /** Mines on the ground; they wait until an enemy comes near. */
+  mines: { x: number; y: number; z: number; age: number }[] = [];
+  /** Bombs and mines on their way: when and where each of them falls */
+  private drops: { kind: SupportId; at: Vec2; time: number }[] = [];
+  private barrage: { target: Unit | null; at: Vec3; shells: number; timer: number } | null = null;
+  /** Order of the targets for the button X */
+  private cycle: { list: Unit[]; index: number; until: number } = { list: [], index: 0, until: 0 };
+  /** For each weapon group: seconds the trigger has been held, and how deep at most in the beginning */
+  private readonly pulls = [0, 1, 2, 3].map(() => ({ time: 0, peak: 0 }));
   private seen = false;
   private events: BattleEvent[] = [];
   private nextId = 1;
@@ -145,6 +179,7 @@ export class Battle {
     this.coolingFactor = COOLING[o.arena.terrain.biome]!;
     this.player = createMechUnit(this.nextId++, 0, o.loadout, o.arena, o.start, o.heading, this.coolingFactor);
     this.player.player = true;
+    if (this.player.modules.includes('flares')) this.kit.flares = FLARES.pack;
     this.units.push(this.player);
     this.script.start(this);
   }
@@ -171,7 +206,10 @@ export class Battle {
     u.tag = o.tag ?? '';
     if (o.name) u.name = o.name;
     // Enemies return to their place when they lose sight of everyone.
-    if (team === 1) u.ai!.post = { x: u.mech.x, z: u.mech.z };
+    if (team === 1) {
+      u.ai!.post = { x: u.mech.x, z: u.mech.z };
+      u.mobility.maxSpeed *= PACE[u.chassis.kind];
+    }
     this.units.push(u);
     return u;
   }
@@ -222,7 +260,7 @@ export class Battle {
   }
 
   get wingmen(): Unit[] {
-    return this.units.filter((u) => u.team === 0 && !u.player && alive(u));
+    return this.units.filter((u) => u.team === 0 && !u.player && u.hologram === null && alive(u));
   }
 
   // ---- Stealth ----------------------------------------------------------------------------
@@ -313,27 +351,303 @@ export class Battle {
     }[order], 'wing');
   }
 
-  /** Target under the reticle, else the one closest to it; repeated use goes through the rest. */
+  /** The order that one more press would give. */
+  get nextOrder(): Order | null {
+    const w = this.wingmen[0];
+    if (!w) return null;
+    const { target } = this.player;
+    if (target && (w.ai!.order !== 'attack' || w.target !== target)) return 'attack';
+    return ({ attack: 'follow', follow: 'hold', hold: 'free', free: 'follow' } as const)[w.ai!.order];
+  }
+
+  orderNext(): void {
+    const order = this.nextOrder;
+    if (order) this.command(order);
+  }
+
+  /** Angle between the middle of the screen and a unit. */
+  private offAxis(u: Unit): number {
+    const pose = cameraPose(this.player.mech, this.player.chassis, this.cameraMode, this.arena);
+    const { dir } = towards(pose, centre(u));
+    const look = direction(pose.yaw, pose.pitch);
+    return Math.acos(clamp(dir.x * look.x + dir.y * look.y + dir.z * look.z, -1, 1));
+  }
+
+  /**
+   * The enemy under the reticle, else the one nearest to it. Pressed again within a moment it goes on to the next one
+   * in an order that stays the same meanwhile: from the middle of the view outwards, then whoever is behind by distance.
+   */
   selectTarget(): void {
     const { player } = this;
-    if (this.aimed && this.aimed !== player.target) {
+    const going = this.time < this.cycle.until;
+    if (!going && this.aimed && this.aimed !== player.target) {
+      this.contacts.report(this.aimed, true);
       this.setTarget(this.aimed);
       return;
     }
-    const yaw = player.mech.heading + player.mech.torsoYaw;
-    const range = this.radarRange;
-    const list = this.hostiles()
-      .filter((u) => distance2d(u.mech, player.mech) < range)
-      .map((u) => {
-        const angle = Math.atan2(player.mech.x - u.mech.x, player.mech.z - u.mech.z) - yaw;
-        return { u, off: Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle))) };
-      })
-      .sort((a, b) => a.off - b.off);
-    const current = list.findIndex((e) => e.u === player.target);
-    this.setTarget(list[(current + 1) % Math.max(1, list.length)]?.u ?? null);
+    if (!going) {
+      const list = this.contacts.list.map(({ unit: u }) => ({ u, off: this.offAxis(u), far: distance2d(u.mech, player.mech) }))
+        .sort((a, b) => (a.off < 0.6 ? a.off : 1 + a.far) - (b.off < 0.6 ? b.off : 1 + b.far)).map((e) => e.u);
+      this.cycle = { list, index: list[0] === player.target ? 0 : -1, until: 0 };
+    }
+    const { list } = this.cycle;
+    for (let i = 0; i < list.length; i++) {
+      this.cycle.index = (this.cycle.index + 1) % list.length;
+      if (this.contacts.get(list[this.cycle.index]!)) break;
+    }
+    const next = list[this.cycle.index];
+    if (!next) {
+      this.setTarget(null);
+      this.events.push({ type: 'denied', text: 'No enemy in sight.' });
+      return;
+    }
+    this.cycle.until = this.time + CYCLE;
+    this.setTarget(next);
   }
 
-  /** Switch on the flares or the shield, and the cloak on or off. */
+  /** Place of the target in the order of the button X, for the display while it is being used. */
+  get cycled(): { index: number; count: number } | null {
+    return this.time < this.cycle.until ? { index: this.cycle.index + 1, count: this.cycle.list.length } : null;
+  }
+
+  /** The most dangerous enemy: whoever attacks the player first, then whoever is nearest. */
+  selectNearest(): void {
+    const { mech } = this.player;
+    const danger = (u: Unit) => distance2d(u.mech, mech) * (u.target === this.player ? 0.5 : 1);
+    this.setTarget(this.contacts.list.map((c) => c.unit).sort((a, b) => danger(a) - danger(b))[0] ?? null);
+  }
+
+  /** Tag the enemy nearest to the reticle for good, or take the tag away again. */
+  mark(): void {
+    const pose = cameraPose(this.player.mech, this.player.chassis, this.cameraMode, this.arena);
+    const cone = this.precise ? 0.03 : 0.09;
+    const found = this.aimed ?? this.hostiles()
+      .map((u) => ({ u, off: this.offAxis(u) - Math.atan2(u.chassis.radius, distance2d(u.mech, pose)) }))
+      .filter(({ u, off }) => off < cone && (this.contacts.get(u) !== null || this.arena.clear(pose, centre(u))))
+      .sort((a, b) => a.off - b.off)[0]?.u;
+    if (!found) {
+      this.events.push({ type: 'denied', text: 'Nobody there to mark.' });
+      return;
+    }
+    const on = !this.contacts.get(found)?.marked;
+    this.contacts.mark(found, on);
+    this.events.push({ type: 'marked', unit: found, on });
+  }
+
+  /** Looking at somebody through the scope for a moment is enough to tag them. */
+  private spot(dt: number): void {
+    const { aimed } = this;
+    if (!this.precise || !aimed || this.spotted.unit !== aimed) this.spotted = { unit: aimed, time: 0 };
+    else if ((this.spotted.time += dt) > 0.7 && !this.contacts.get(aimed)?.marked && this.spotted.time - dt <= 0.7) {
+      this.contacts.mark(aimed);
+      this.events.push({ type: 'marked', unit: aimed, on: true });
+    }
+  }
+  private spotted: { unit: Unit | null; time: number } = { unit: null, time: 0 };
+
+  /** One pulse that finds every enemy around, but guards nearby notice it. */
+  scan(): void {
+    if (!this.ready()) return;
+    if (this.kit.scan < 1) return this.recharging();
+    this.kit.scan = 0;
+    this.contacts.scanning = SCAN.time;
+    this.disturb(this.player.mech, 420, 0.45);
+    this.events.push({ type: 'scan', unit: this.player });
+  }
+
+  /** Hot decoys: every missile and every lock on the player is lost. */
+  flare(): void {
+    const { kit } = this;
+    if (!this.ready()) return;
+    if (kit.flares === 0) return this.recharging();
+    kit.flares--;
+    kit.flaring = FLARES.time;
+    this.events.push({ type: 'flares', unit: this.player });
+  }
+
+  /** The ability that only this type of mech has. */
+  special(): void {
+    const { player, kit } = this;
+    if (!this.ready()) return;
+    if (kit.special < 1) return this.recharging();
+    const id = player.chassis.id as ChassisId;
+    if (id === 'kondor') {
+      const t = player.target && this.contacts.get(player.target) ? player.target : null;
+      this.shell(t ? { ...t.mech } : { ...player.aim }, t);
+      return;
+    }
+    if (id === 'lelek') this.project();
+    kit.special = 0;
+    kit.working = SPECIALS[id].time;
+    this.events.push({ type: 'special', unit: player });
+  }
+
+  /** Artillery on a place, or on a unit while it moves. */
+  private shell(at: Vec3, target: Unit | null): boolean {
+    const { player, kit } = this;
+    if (kit.special < 1) this.recharging();
+    else if (distance2d(at, player.mech) > BARRAGE.range) this.events.push({ type: 'denied', text: 'Too far for the artillery.' });
+    else {
+      this.barrage = { target, at, shells: BARRAGE.shells, timer: BARRAGE.delay };
+      kit.special = 0;
+      kit.working = SPECIALS.kondor.time;
+      this.events.push({ type: 'special', unit: player });
+      return true;
+    }
+    return false;
+  }
+
+  /** Whether this kind of support can be called right now. */
+  supportReady(kind: SupportId): boolean {
+    return kind === 'shells' ? this.kit.special === 1 : this.kit.support > 0;
+  }
+
+  /** Call help from above to a place; bombs fall along the line in direction `yaw`. */
+  callSupport(kind: SupportId, place: Vec2, yaw: number): boolean {
+    const { kit, player } = this;
+    if (!this.ready()) return false;
+    const at = { x: place.x, y: this.arena.ground(place.x, place.z, 999), z: place.z };
+    if (kind === 'shells') return this.shell(at, null);
+    if (kit.support === 0) {
+      this.recharging();
+      return false;
+    }
+    if (distance2d(at, player.mech) > SUPPORT_CHARGES.range + 1) return false;
+    kit.support--;
+    const { delay } = SUPPORT[kind];
+    if (kind === 'strike') {
+      for (let i = 0; i < BOMBS.count; i++) {
+        const along = (i - (BOMBS.count - 1) / 2) * BOMBS.spacing;
+        this.drops.push({ kind, at: { x: at.x - Math.sin(yaw) * along, z: at.z - Math.cos(yaw) * along }, time: delay + i * BOMBS.gap });
+      }
+    } else {
+      for (let i = 0; i < MINES.count; i++) {
+        const [a, r] = [i * 2.4, MINES.radius * Math.sqrt((i + 0.4) / MINES.count)];
+        this.drops.push({ kind, at: { x: at.x + Math.cos(a) * r, z: at.z + Math.sin(a) * r }, time: delay + i * 0.05 });
+      }
+    }
+    this.events.push({ type: 'support', kind, at, yaw });
+    return true;
+  }
+
+  /** Known enemies that this kind of support would hit there. */
+  inSupport(kind: SupportId, at: Vec2, yaw: number): Unit[] {
+    const half = kind === 'strike' ? ((BOMBS.count - 1) / 2) * BOMBS.spacing : 0;
+    const reach = kind === 'strike' ? BOMBS.blast * 0.75 : kind === 'mines' ? MINES.radius + 2 : BARRAGE.spread + 6;
+    return this.contacts.list.filter((c) => {
+      if (kind === 'mines' && c.unit.chassis.kind === 'air') return false;
+      const [dx, dz] = [c.x - at.x, c.z - at.z];
+      const along = clamp(-dx * Math.sin(yaw) - dz * Math.cos(yaw), -half, half);
+      return Math.hypot(dx + Math.sin(yaw) * along, dz + Math.cos(yaw) * along) < reach + c.unit.chassis.radius;
+    }).map((c) => c.unit);
+  }
+
+  private stepSupport(dt: number): void {
+    const { kit } = this;
+    if (kit.support < SUPPORT_CHARGES.count && (kit.supportTimer += dt) >= SUPPORT_CHARGES.reload) {
+      kit.support++;
+      kit.supportTimer = 0;
+    }
+    for (const d of this.drops) {
+      d.time -= dt;
+      if (d.time > 0) continue;
+      const { x, z } = d.at;
+      const y = this.arena.ground(x, z, 999);
+      if (d.kind === 'mines') this.mines.push({ x, y, z, age: 0 });
+      else this.fall({ x, y, z }, { ...WEAPONS.mortar, damage: BOMBS.damage, blast: BOMBS.blast }, 60);
+    }
+    this.drops = this.drops.filter((d) => d.time > 0);
+    for (const m of this.mines) {
+      m.age += dt;
+      if (m.age < 1.2) continue;
+      const near = this.units.some((u) => u.team === 1 && alive(u) && u.chassis.kind !== 'air' && Math.abs(u.mech.y - m.y) < 4 && distance2d(u.mech, m) < MINES.trigger + u.chassis.radius);
+      if (!near) continue;
+      m.age = Infinity;
+      this.events.push({ type: 'mine', at: { ...m } });
+      this.impact('mortar', { ...WEAPONS.mortar, damage: MINES.damage, blast: MINES.blast }, { x: m.x, y: m.y + 0.5, z: m.z }, this.player, null, null);
+    }
+    this.mines = this.mines.filter((m) => m.age < MINES.time);
+  }
+
+  /** A bomb or a shell that comes down from the sky. */
+  private fall(at: Vec3, spec: WeaponSpec, height: number): void {
+    this.projectiles.push({
+      ...at, y: at.y + height, id: this.nextId++, spec: { ...spec, speed: 140, range: 600 }, weapon: 'mortar', owner: this.player, dir: { x: 0, y: -1, z: 0 }, travelled: 0, target: null, aim: null, lob: null,
+    });
+  }
+
+  private ready(): boolean {
+    return this.phase === 'fighting' && !this.player.shutdown && alive(this.player);
+  }
+
+  private recharging(): void {
+    this.events.push({ type: 'denied', text: 'Still recharging.' });
+  }
+
+  /** Send a picture of the player's mech ahead. */
+  private project(): void {
+    const { mech, loadout } = this.player;
+    const u = createMechUnit(this.nextId++, 0, loadout!, this.arena, mech, mech.heading + mech.torsoYaw, this.coolingFactor);
+    u.hologram = SPECIALS.lelek.time;
+    u.mounts = [];
+    u.device = null;
+    u.name = 'Hologram';
+    for (const s of Object.values(u.sections)) Object.assign(s, { armor: 0, core: s.maxCore * 0.8 });
+    this.units.push(u);
+  }
+
+  private stepKit(dt: number): void {
+    const { player, kit } = this;
+    kit.scan = Math.min(1, kit.scan + dt / SCAN.reload);
+    const most = player.modules.includes('flares') ? FLARES.pack : FLARES.count;
+    if (kit.flares < most && (kit.flareTimer += dt) >= (most === FLARES.pack ? FLARES.packReload : FLARES.reload)) {
+      kit.flares++;
+      kit.flareTimer = 0;
+    }
+    if (kit.flaring > 0) {
+      kit.flaring = Math.max(0, kit.flaring - dt);
+      this.deflect(player);
+    }
+    if (kit.working > 0) {
+      kit.working = Math.max(0, kit.working - dt);
+      if (kit.working === 0) this.events.push({ type: 'specialOver', unit: player });
+    } else kit.special = Math.min(1, kit.special + dt / SPECIALS[player.chassis.id as ChassisId].reload);
+    this.stepBarrage(dt);
+    this.stepSupport(dt);
+    for (const c of this.arena.clouds) c.left -= dt;
+    this.arena.clouds = this.arena.clouds.filter((c) => c.left > 0);
+  }
+
+  private stepBarrage(dt: number): void {
+    const { barrage } = this;
+    if (!barrage) return;
+    if (barrage.target && alive(barrage.target)) {
+      const v = velocity(barrage.target);
+      const { x, y, z } = barrage.target.mech;
+      // Where the target will be when a shell lands
+      barrage.at = { x: x + v.x * 1.2, y, z: z + v.z * 1.2 };
+    }
+    barrage.timer -= dt;
+    while (barrage.timer <= 0 && barrage.shells > 0) {
+      barrage.timer += BARRAGE.gap;
+      barrage.shells--;
+      const [a, r] = [this.random() * 6.28, Math.sqrt(this.random()) * BARRAGE.spread];
+      this.fall({ x: barrage.at.x + Math.cos(a) * r, y: barrage.at.y, z: barrage.at.z + Math.sin(a) * r }, { ...WEAPONS.mortar, damage: 9, blast: 15 }, BARRAGE.height);
+    }
+    if (barrage.shells === 0) this.barrage = null;
+  }
+
+  /** Missiles on their way to a unit lose it, and nobody keeps a lock on it. */
+  private deflect(u: Unit): void {
+    for (const p of this.projectiles) {
+      if (p.target !== u) continue;
+      p.target = null;
+      p.aim = { x: u.mech.x + (this.random() - 0.5) * 60, y: u.mech.y + 18 + this.random() * 20, z: u.mech.z + (this.random() - 0.5) * 60 };
+    }
+    for (const other of this.units) if (other.target === u) other.lock = 0;
+  }
+
+  /** Use the equipment: most of it works for a while and recharges, the cloak is switched on and off. */
   activate(u: Unit = this.player): void {
     if (!u.device || u.shutdown || !alive(u) || this.phase !== 'fighting') return;
     if (u.device === 'cloak') {
@@ -354,8 +668,29 @@ export class Battle {
     if (u.device === 'shield') {
       u.shield = SHIELD;
       u.heat = Math.min(u.heatCap * 0.98, u.heat + 8);
-    }
+    } else if (u.device === 'smoke') this.arena.clouds.push({ x: u.mech.x, z: u.mech.z, radius: SMOKE.radius, left: SMOKE.time });
+    else if (u.device === 'emp') this.shock(u);
     this.events.push({ type: 'device', unit: u });
+  }
+
+  /** Every enemy around shuts down, and missiles fall apart. */
+  private shock(u: Unit): void {
+    const at = centre(u);
+    this.events.push({ type: 'pulse', at, radius: EMP_RANGE });
+    u.heat = Math.min(u.heatCap * 0.98, u.heat + 10);
+    for (const other of this.units) {
+      if (other.team === u.team || !alive(other) || distance2d(other.mech, u.mech) > EMP_RANGE) continue;
+      if (other.ai) other.ai.alerted = true;
+      other.heat = other.heatCap;
+      this.overheat(other);
+    }
+    this.projectiles = this.projectiles.filter((p) => p.owner.team === u.team || p.spec.type !== 'missile' || towards(p, at).distance > EMP_RANGE);
+  }
+
+  /** Drones weld armor back on, always where it is thinnest. */
+  private repair(u: Unit, amount: number): void {
+    const worst = Object.values(u.sections).filter((s) => s.core > 0 && s.armor < s.maxArmor * REPAIR.most).sort((a, b) => a.armor / a.maxArmor - b.armor / b.maxArmor)[0];
+    if (worst) worst.armor = Math.min(worst.maxArmor * REPAIR.most, worst.armor + amount);
   }
 
   private uncloak(u: Unit): void {
@@ -374,20 +709,7 @@ export class Battle {
     u.active = u.shutdown ? 0 : Math.max(0, u.active - dt * drain);
     if (u.device === 'cloak' && !u.shutdown) u.charge = u.active / DEVICES.cloak.time;
     if (u.active === 0) this.events.push({ type: 'deviceOver', unit: u });
-    if (u.device !== 'flares') return;
-    // Missiles go for the hot flares, which fall behind.
-    for (const p of this.projectiles) {
-      if (p.target !== u) continue;
-      p.target = null;
-      p.aim = { x: u.mech.x + (this.random() - 0.5) * 60, y: u.mech.y + 18 + this.random() * 20, z: u.mech.z + (this.random() - 0.5) * 60 };
-    }
-    for (const other of this.units) if (other.target === u) other.lock = 0;
-  }
-
-  /** The enemy closest to the player, for a surprise from behind. */
-  selectNearest(): void {
-    const { mech } = this.player;
-    this.setTarget(this.hostiles().filter((u) => distance2d(u.mech, mech) < this.radarRange).sort((a, b) => distance2d(a.mech, mech) - distance2d(b.mech, mech))[0] ?? null);
+    if (u.device === 'repair' && u.active > 0) this.repair(u, REPAIR.perSecond * dt);
   }
 
   /** Distance of the nearest guided missile that is flying at the player, or null. */
@@ -397,7 +719,7 @@ export class Battle {
     return near < Infinity ? near : null;
   }
 
-  private setTarget(u: Unit | null): void {
+  setTarget(u: Unit | null): void {
     this.player.target = u;
     this.player.lock = 0;
   }
@@ -428,7 +750,16 @@ export class Battle {
         }
         continue;
       }
+      if (u.hologram !== null) {
+        u.hologram -= dt;
+        this.move(u, { ...NO_CONTROLS, throttle: 0.6 }, dt);
+        if (u.hologram <= 0) this.vanish(u);
+        continue;
+      }
       this.cool(u, dt);
+      u.stagger = Math.max(0, u.stagger - dt);
+      u.lunge = Math.max(0, u.lunge - dt);
+      u.mech.crouch = clamp(u.mech.crouch + (u.silent && !u.mech.airborne ? dt : -dt) * 2.5, 0, 1);
       // An order to attack ends with the target.
       if (u.ai?.order === 'attack' && u.ai.leader && !(u.target && alive(u.target))) u.ai.order = 'follow';
       if (u.player) this.stepPlayer(u, input, dt);
@@ -440,15 +771,24 @@ export class Battle {
     this.separate();
     this.stepProjectiles(dt);
     this.stepStealth(dt);
+    this.stepKit(dt);
+    this.contacts.step(this, dt);
     this.units = this.units.filter((u) => u.player || (u.deadFor ?? 0) < 45);
   }
 
   private stepPlayer(u: Unit, input: PlayerInput, dt: number): void {
     const active = this.phase === 'fighting' && !u.shutdown;
-    this.move(u, active ? this.assistControls(u, input.controls) : NO_CONTROLS, dt);
-    if (u.target && !alive(u.target)) this.setTarget(null);
+    const controls = active ? this.assistControls(u, input.controls) : NO_CONTROLS;
+    if (this.held && active) this.keepAim(u, controls, dt);
+    else this.move(u, controls, dt);
+    // Whoever has not been noticed for a while cannot stay selected.
+    if (u.target && (!alive(u.target) || (!u.ai && !this.contacts.get(u.target)))) this.setTarget(null);
     this.aimPlayer();
-    if (!u.target && this.aimed) this.setTarget(this.aimed);
+    this.spot(dt);
+    if (!u.target && this.aimed) {
+      this.contacts.report(this.aimed, true);
+      this.setTarget(this.aimed);
+    }
     if (this.phase === 'fighting' && input.flush && u.coolant > 0 && u.heat > 0) {
       u.coolant = Math.max(0, u.coolant - dt * 0.3);
       u.heat = Math.max(0, u.heat - dt * 24);
@@ -457,16 +797,69 @@ export class Battle {
     if (!active) return;
     for (let i = 0; i < 4; i++) {
       this.chainTimer[i]! -= dt;
-      if (!input.fire[i]) continue;
+      const depth = Number(input.fire[i]);
+      const pull = this.pulls[i]!;
+      if (depth > 0) {
+        pull.time += dt;
+        if (pull.time < MEASURE) pull.peak = Math.max(pull.peak, depth);
+        else if (pull.time < MEASURE + dt * 1.5) pull.peak = Math.max(pull.peak, depth);
+        else pull.peak = depth;
+      }
+      // A short tap fires as well, with the strength it had.
+      const tapped = depth === 0 && pull.time > 0 && pull.time < MEASURE;
+      if (depth === 0) pull.time = 0;
+      const measured = tapped || pull.time >= MEASURE;
+      const peak = pull.peak;
+      if (depth === 0) pull.peak = 0;
+      if (depth === 0 && !tapped) continue;
       for (const m of u.mounts) {
+        const { spec } = m;
+        if (spec.variable ? !measured : tapped) continue;
+        m.level = spec.variable || spec.flow ? strength(spec.variable ? peak : depth) : 1;
         if (m.group !== i + 1 || m.cooldown > 0 || !mountAlive(u, m)) continue;
         // Machine guns keep firing all the time.
-        const single = this.player.loadout!.chain?.includes(m.group) && m.spec.shot !== 'bullet';
+        const single = this.player.loadout!.chain?.includes(m.group) && m.spec.shot !== 'bullet' && !m.spec.flow;
         if (single && this.chainTimer[i]! > 0) continue;
         this.trigger(u, m);
         if (single) this.chainTimer[i] = CHAIN_GAP;
       }
     }
+  }
+
+  /** Move while the sight stays on the same place of the target; the stick shifts that place. */
+  private keepAim(u: Unit, controls: MechControls, dt: number): void {
+    const { unit, x, y, z } = this.held!;
+    const m = u.mech;
+    const { torsoRate, yawLimit, pitchUp, pitchDown } = u.chassis;
+    this.move(u, { ...controls, torsoYaw: 0, torsoPitch: 0, centerTorso: false }, dt);
+    const c = centre(unit);
+    const pose = cameraPose(m, u.chassis, this.cameraMode, this.arena);
+    const { dir } = towards(pose, { x: c.x + x, y: c.y + y, z: c.z + z });
+    const most = torsoRate * dt;
+    const yaw = clamp(wrapAngle(Math.atan2(-dir.x, -dir.z) - pose.yaw), -most, most) - controls.torsoYaw * most;
+    const pitch = clamp(Math.asin(dir.y) - pose.pitch, -most, most) + controls.torsoPitch * most * 0.6;
+    m.torsoYaw = clamp(m.torsoYaw + yaw, -yawLimit, yawLimit);
+    m.torsoPitch = clamp(m.torsoPitch + pitch, -pitchDown, pitchUp);
+  }
+
+  /** Take hold of whoever is under the sight, or let go of who is not near it any more. */
+  private hold(origin: Vec3, dir: Vec3): void {
+    const old = this.held?.unit;
+    this.held = null;
+    if (!this.precise || !this.tracking || !alive(this.player)) return;
+    const unit = this.aimed ?? old;
+    if (!unit || !alive(unit)) return;
+    const c = centre(unit);
+    const { distance } = towards(origin, c);
+    const at = along(origin, dir, distance);
+    const [x, y, z] = [at.x - c.x, at.y - c.y, at.z - c.z];
+    if (Math.hypot(x, y, z) > unit.chassis.height * 0.9 + 1 || !this.arena.clear(origin, c)) return;
+    this.held = { unit, x, y, z };
+  }
+
+  /** Unit that the sniper mode is following. */
+  get followed(): Unit | null {
+    return this.held?.unit ?? null;
   }
 
   /** Slows the torso down over a target and pulls it gently along. */
@@ -494,7 +887,7 @@ export class Battle {
   }
 
   private stepAi(u: Unit, dt: number): void {
-    if (u.shutdown || this.phase === 'lost') {
+    if (u.shutdown || u.stagger > 0 || this.phase === 'lost') {
       this.move(u, NO_CONTROLS, dt);
       return;
     }
@@ -508,7 +901,22 @@ export class Battle {
     const m = u.mech;
     const before = Math.floor(m.cycle * 2);
     const limping = u.chassis.kind === 'mech' && (!sectionAlive(u, 'll') || !sectionAlive(u, 'rl'));
-    const mobility = limping ? { ...u.mobility, maxSpeed: u.mobility.maxSpeed * 0.45 } : u.silent ? { ...u.mobility, maxSpeed: u.mobility.maxSpeed * 0.45 } : u.mobility;
+    const helped = u.player && this.kit.working > 0 ? (u.chassis.id === 'rys' ? SPRINT : u.chassis.id === 'kolos' ? BULWARK.speed : 1) : 1;
+    const factor = (limping || u.silent ? 0.45 : 1) * helped;
+    const mobility = factor === 1 ? u.mobility : { ...u.mobility, maxSpeed: u.mobility.maxSpeed * factor };
+    if (u.lunge > 0 && !m.airborne) {
+      // Straight at the enemy, and not past it
+      const foe = this.inReach(u, 22);
+      if (!foe || distance2d(foe.mech, m) - foe.chassis.radius - u.chassis.radius < 3 || u.lunge <= dt * 1.5) {
+        u.lunge = 0;
+        m.speed = Math.min(m.speed, 4 + Math.max(0, controls.throttle) * mobility.maxSpeed);
+      } else {
+        // Legs and torso both turn towards it.
+        m.heading += clamp(wrapAngle(bearing(m, foe.mech) - m.heading), -dt * 3, dt * 3);
+        controls = { ...controls, throttle: 1 };
+        m.speed = LUNGE.speed;
+      }
+    }
     if (u.chassis.kind === 'air') {
       stepAircraft(m, controls, mobility, this.arena, dt);
       return;
@@ -554,6 +962,7 @@ export class Battle {
     this.aimDistance = distance + (this.cameraMode === 'chase' ? 5 : 3);
     this.player.aim = along(origin, dir, distance);
     this.assisted = null;
+    this.hold(origin, dir);
     this.aimedPart = this.precise && this.aimed?.chassis.kind === 'mech' ? hitSection(this.aimed, this.player.aim, this.random, true) : null;
     if (this.precise) return;
     const cone = ASSIST_CONE[this.assist] ?? 0;
@@ -592,8 +1001,11 @@ export class Battle {
 
   private trigger(u: Unit, m: Mount): void {
     if (m.cooldown > 0 || m.pending > 0 || u.shutdown || !mountAlive(u, m)) return;
-    m.cooldown = m.spec.cooldown + (m.spec.salvo - 1) * m.spec.interval;
-    m.pending = m.spec.salvo;
+    const { spec } = m;
+    // A light blow is over sooner than a heavy one.
+    m.cooldown = (spec.cooldown + (spec.salvo - 1) * spec.interval) * (spec.variable ? 0.45 + 0.55 * m.level : 1);
+    m.pending = spec.salvo;
+    m.warm = Math.min(1, m.warm + 0.045);
     // Firing gives a cloaked mech away.
     if (cloaked(u)) this.uncloak(u);
     if (u.team === 0) {
@@ -601,7 +1013,19 @@ export class Battle {
       this.disturb(u.mech, loudness(m.spec), 0.5);
     }
     m.timer = 0;
-    u.heat += m.spec.heat;
+    if (spec.melee && !spec.flow) {
+      // The arm swings first; whoever is just out of reach is met by a leap.
+      m.timer = spec.shot === 'hammer' ? 0.32 : 0.17;
+      const foe = this.inReach(u, spec.range + LUNGE.reach);
+      if (foe && !this.inReach(u, spec.range - 2) && Math.abs(u.mech.torsoYaw) < 0.8) {
+        u.lunge = LUNGE.time;
+        m.timer = LUNGE.time + 0.03;
+      }
+      this.events.push({ type: 'swing', unit: u, weapon: m.id, spec: { ...spec, level: m.level }, side: Math.sign(m.slot.at.x) });
+    }
+    u.heat += spec.heat * m.level;
+    // Other teams learn where a shot came from.
+    if (u.team === 1 && distance2d(u.mech, this.player.mech) < 1100) this.contacts.report(u, false);
     if (u.player) this.record.shots[m.id] = (this.record.shots[m.id] ?? 0) + m.spec.salvo;
     this.overheat(u);
   }
@@ -616,7 +1040,8 @@ export class Battle {
 
   private stepMounts(u: Unit, dt: number): void {
     for (const m of u.mounts) {
-      m.cooldown = Math.max(0, m.cooldown - dt);
+      m.cooldown = Math.max(0, m.cooldown - dt * (u.player && u.chassis.id === 'sakal' && this.kit.working > 0 && !m.spec.flow ? 2 : 1));
+      if (m.cooldown === 0) m.warm = Math.max(0, m.warm - dt * 0.8);
       if (m.pending <= 0) continue;
       if (!mountAlive(u, m)) {
         m.pending = 0;
@@ -631,19 +1056,103 @@ export class Battle {
     }
   }
 
+  /** The nearest enemy in front of the torso whose surface is within reach. */
+  private inReach(u: Unit, range: number): Unit | null {
+    const gap = (o: Unit) => distance2d(o.mech, u.mech) - o.chassis.radius;
+    return this.units.filter((o) => o.team !== u.team && alive(o) && o.hologram === null && Math.abs(o.mech.y - u.mech.y) < 9 && gap(o) < range
+      && Math.abs(wrapAngle(bearing(u.mech, o.mech) - u.mech.heading - u.mech.torsoYaw)) < 0.8).sort((a, b) => gap(a) - gap(b))[0] ?? null;
+  }
+
+  /** A blow with a blade, a saw or a hammer. */
+  private strike(u: Unit, m: Mount): void {
+    const { spec, level } = m;
+    // A running saw pulls the mech along with a target that backs away.
+    if (spec.flow && !this.inReach(u, spec.range - 3) && this.inReach(u, spec.range + 5)) u.lunge = 0.12;
+    const from = muzzle(u, m);
+    const target = this.inReach(u, spec.range);
+    const yaw = u.mech.heading + u.mech.torsoYaw;
+    if (!target) {
+      // Walls can be cut as well.
+      const eye = { x: u.mech.x, y: u.mech.y + u.chassis.hip, z: u.mech.z };
+      const wall = this.arena.ray(eye, direction(yaw, 0), spec.range + 3);
+      const to = along(eye, direction(yaw, 0), wall?.distance ?? spec.range);
+      this.events.push({ type: 'fire', weapon: m.id, spec: { ...spec, level }, unit: u, from, to });
+      if (wall?.building) this.impact(m.id, { ...spec, damage: spec.damage * level * 2 }, to, u, null, wall.building);
+      return;
+    }
+    const d = distance2d(u.mech, target.mech);
+    const height = clamp(u.mech.y + u.chassis.hip * 1.25 + Math.tan(u.mech.torsoPitch) * d, target.mech.y + 1, target.mech.y + target.chassis.height * 0.95);
+    // The blow lands where the torso points, on the side turned to the attacker.
+    const face = d - target.chassis.radius;
+    const at = { x: u.mech.x - Math.sin(yaw) * face, y: height, z: u.mech.z - Math.cos(yaw) * face };
+    const unaware = this.guarded && u.team === 0 && target.target === null && target.chassis.kind !== 'turret';
+    this.events.push({ type: 'fire', weapon: m.id, spec: { ...spec, level }, unit: u, from, to: at });
+    if (unaware && !spec.flow) this.events.push({ type: 'notice', text: 'SURPRISE BLOW' });
+    this.impact(m.id, { ...spec, level, damage: spec.damage * level * (unaware ? 2.5 : 1) }, at, u, target, null);
+    if (spec.shot !== 'hammer' || !alive(target) || target.chassis.kind === 'turret') return;
+    target.stagger = 2.4 * level;
+    this.events.push({ type: 'staggered', unit: target });
+    const { dir } = towards({ ...u.mech, y: 0 }, { ...target.mech, y: 0 });
+    for (let i = 0; i < 12; i++) this.shift(target, dir.x * 0.6 * level, dir.z * 0.6 * level);
+  }
+
+  /** Enemies that a swarm shares out among its missiles: the marked ones in front, else the target. */
+  private swarmed(u: Unit, range: number): Unit[] {
+    const reach = (t: Unit) => distance2d(t.mech, u.mech) < range && Math.abs(wrapAngle(bearing(u.mech, t.mech) - u.mech.heading - u.mech.torsoYaw)) < 0.9;
+    const marked = u.team === 0 ? this.contacts.list.filter((c) => c.marked).map((c) => c.unit).filter(reach) : [];
+    return marked.length ? marked : u.target && alive(u.target) && reach(u.target) ? [u.target] : [];
+  }
+
+  /** Hits everybody in line until something solid stops it. */
+  private pierce(u: Unit, m: Mount, spec: WeaponSpec, from: Vec3, dir: Vec3): void {
+    let start = from;
+    let left = spec.range;
+    const struck: { at: Vec3; unit: Unit }[] = [];
+    let end = along(from, dir, left);
+    let wall: Building | null = null;
+    while (left > 0 && struck.length < 5) {
+      const hit = this.trace(start, dir, left, u);
+      if (!hit) break;
+      const at = along(start, dir, hit.distance);
+      if (!hit.unit) {
+        end = at;
+        wall = hit.building;
+        break;
+      }
+      struck.push({ at, unit: hit.unit });
+      const past = hit.distance + hit.unit.chassis.radius * 2 + 2;
+      start = along(start, dir, past);
+      left -= past;
+    }
+    this.events.push({ type: 'fire', weapon: m.id, spec, unit: u, from, to: end });
+    for (const s of struck) this.impact(m.id, spec, s.at, u, s.unit, null);
+    if (wall) this.impact(m.id, spec, end, u, null, wall);
+  }
+
   private shoot(u: Unit, m: Mount): void {
-    const { spec } = m;
+    if (m.spec.melee) return this.strike(u, m);
+    let { spec } = m;
+    if (spec.variable || spec.flow) spec = { ...spec, level: m.level, damage: spec.damage * m.level * (spec.shot === 'beam' ? 0.6 + 0.9 * m.warm : 1) };
+    if (spec.shot === 'beam') spec.ray = m.warm;
+    if (spec.shot === 'prism') spec = { ...spec, ray: m.pending };
     const from = muzzle(u, m);
     const lobbed = spec.shot === 'mortar';
     // A mortar round takes the long way, up and down again.
     // It reaches a selected target behind a hill as long as the torso faces it.
     const { target: marked } = u;
     const over = lobbed && marked && alive(marked) && Math.abs(wrapAngle(bearing(u.mech, marked.mech) - u.mech.heading - u.mech.torsoYaw)) < 0.2;
-    const goal = over ? this.leadPoint(from, marked, spec.speed * 0.8) : u.player && this.assisted ? this.leadPoint(from, this.assisted, spec.shot === 'guided' ? 0 : lobbed ? spec.speed * 0.8 : spec.speed) : u.aim;
+    const goal = over ? this.leadPoint(from, marked, spec.speed * 0.8) : u.player && this.assisted ? this.leadPoint(from, this.assisted, spec.shot === 'guided' || spec.shot === 'swarm' ? 0 : lobbed ? spec.speed * 0.8 : spec.speed) : u.player ? this.ahead(from, spec.speed) : u.aim;
     const aim = towards(from, goal).dir;
     const wobble = () => (this.random() * 2 - 1) * spec.spread;
-    const lift = spec.shot === 'guided' ? 0.38 : 0;
-    const dir = towards({ x: 0, y: 0, z: 0 }, { x: aim.x + wobble(), y: aim.y + wobble() + lift, z: aim.z + wobble() }).dir;
+    const lift = spec.shot === 'guided' ? 0.38 : spec.shot === 'swarm' ? 0.5 : 0;
+    let dir = towards({ x: 0, y: 0, z: 0 }, { x: aim.x + wobble(), y: aim.y + wobble() + lift, z: aim.z + wobble() }).dir;
+    if (spec.shot === 'prism') {
+      // Seven rays side by side
+      const turn = (spec.ray! - 3) * 0.021;
+      const [s, c] = [Math.sin(turn), Math.cos(turn)];
+      dir = { x: dir.x * c + dir.z * s, y: dir.y, z: dir.z * c - dir.x * s };
+    }
+    if (spec.pierce) return this.pierce(u, m, spec, from, dir);
 
     if (lobbed) {
       const length = clamp(distance2d(from, goal), 30, spec.range);
@@ -657,9 +1166,10 @@ export class Battle {
     }
     if (spec.speed > 0) {
       const locked = spec.shot === 'guided' && u.lock >= 1;
+      const swarm = spec.shot === 'swarm' ? this.swarmed(u, spec.range) : [];
       this.projectiles.push({
         ...from, id: this.nextId++, spec, weapon: m.id, owner: u, dir, travelled: 0,
-        target: locked ? u.target : null, aim: spec.shot === 'guided' ? { ...u.aim } : null, lob: null,
+        target: locked ? u.target : swarm.length ? swarm[m.pending % swarm.length]! : null, aim: spec.shot === 'guided' || spec.shot === 'swarm' ? { ...u.aim } : null, lob: null,
       });
       this.events.push({ type: 'fire', weapon: m.id, spec, unit: u, from, to: along(from, dir, 10) });
       return;
@@ -668,6 +1178,15 @@ export class Battle {
     const to = along(from, dir, hit?.distance ?? spec.range);
     this.events.push({ type: 'fire', weapon: m.id, spec, unit: u, from, to });
     if (hit) this.impact(m.id, spec, to, u, hit.unit, hit.building);
+  }
+
+  /** In the sniper mode that follows its target, projectiles are aimed ahead of it. */
+  private ahead(from: Vec3, speed: number): Vec3 {
+    const { held, player } = this;
+    if (!held || speed <= 0 || this.aimed !== held.unit) return player.aim;
+    const v = velocity(held.unit);
+    const time = towards(from, player.aim).distance / speed;
+    return { x: player.aim.x + v.x * time, y: player.aim.y + v.y * time, z: player.aim.z + v.z * time };
   }
 
   private trace(from: Vec3, dir: Vec3, length: number, owner: Unit): { distance: number; unit: Unit | null; building: Building | null } | null {
@@ -747,7 +1266,9 @@ export class Battle {
 
   private impact(weapon: WeaponId, spec: WeaponSpec, at: Vec3, owner: Unit, target: Unit | null, building: Building | null): void {
     const damage = spec.damage * owner.power;
-    const section = target ? hitSection(target, at, this.random, owner.player && this.precise) : null;
+    let section = target ? hitSection(target, at, this.random, owner.player && this.precise) : null;
+    // A blade goes on into the body where an arm is gone.
+    if (section && spec.melee && target!.sections[section]!.core <= 0) section = 'ct';
     const armor = section ? target!.sections[section]!.armor : 0;
     this.events.push({ type: 'impact', weapon, spec, at, owner, target, building, section, breach: armor > 0 && armor <= damage });
     if (this.phase !== 'fighting') return;
@@ -806,6 +1327,7 @@ export class Battle {
   private damageUnit(u: Unit, id: SectionId, damage: number, by: Unit): void {
     const s = u.sections[id]!;
     if (s.core <= 0) return;
+    if (u.player && u.chassis.id === 'kolos' && this.kit.working > 0) damage *= BULWARK.damage;
     if (u.device === 'shield' && u.active > 0 && u.shield > 0) {
       const taken = Math.min(u.shield, damage);
       u.shield -= taken;
@@ -834,7 +1356,14 @@ export class Battle {
     if (id === 'ct' || id === 'head' || legless) this.destroy(u, by);
   }
 
+  private vanish(u: Unit): void {
+    // Longer than any wreck lies around
+    u.deadFor = 99;
+    this.events.push({ type: 'hologramOver', unit: u });
+  }
+
   private destroy(u: Unit, by: Unit): void {
+    if (u.hologram !== null) return this.vanish(u);
     u.deadFor = 0;
     u.mech.vy = 0;
     this.events.push({ type: 'destroyed', unit: u });
@@ -848,7 +1377,7 @@ export class Battle {
 
   /** Push overlapping units apart. */
   private separate(): void {
-    const list = this.units.filter((u) => alive(u));
+    const list = this.units.filter((u) => alive(u) && u.hologram === null);
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
         const a = list[i]!;

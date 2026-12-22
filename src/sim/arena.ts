@@ -70,6 +70,8 @@ export class Arena {
   readonly edge: number;
   /** Metres per second squared. */
   readonly gravity: number;
+  /** Smoke that nobody sees through, with seconds left. */
+  clouds: { x: number; z: number; radius: number; left: number }[] = [];
   private readonly navSize: number;
   private open: Uint8Array | null = null;
   private fields = new Map<string, { at: number; cell: number; dist: Uint16Array }>();
@@ -132,12 +134,23 @@ export class Arena {
     return best === null ? null : { distance: best, building };
   }
 
+  /** Whether one place can be seen from another. */
   clear(from: Vec3, to: Vec3): boolean {
+    if (this.clouds.length && this.smoked(from, to)) return false;
     const x = to.x - from.x;
     const y = to.y - from.y;
     const z = to.z - from.z;
     const l = Math.hypot(x, y, z);
     return l < 1 || this.ray(from, { x: x / l, y: y / l, z: z / l }, l) === null;
+  }
+
+  private smoked(from: Vec2, to: Vec2): boolean {
+    const [dx, dz] = [to.x - from.x, to.z - from.z];
+    const l = dx * dx + dz * dz || 1;
+    return this.clouds.some((c) => {
+      const t = clamp(((c.x - from.x) * dx + (c.z - from.z) * dz) / l, 0, 1);
+      return Math.hypot(from.x + dx * t - c.x, from.z + dz * t - c.z) < c.radius;
+    });
   }
 
   private rayTerrain(o: Vec3, d: Vec3, max: number): number | null {

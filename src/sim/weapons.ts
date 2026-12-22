@@ -1,5 +1,6 @@
 export type SlotType = 'energy' | 'ballistic' | 'missile';
-export type ShotKind = 'laser' | 'pulse' | 'bullet' | 'shell' | 'slug' | 'plasma' | 'rocket' | 'guided' | 'scatter' | 'arc' | 'mortar';
+export type ShotKind = 'laser' | 'pulse' | 'bullet' | 'shell' | 'slug' | 'plasma' | 'rocket' | 'guided' | 'scatter' | 'arc' | 'mortar'
+  | 'beam' | 'prism' | 'flame' | 'swarm' | 'lance' | 'blade' | 'saw' | 'hammer';
 
 export interface WeaponSpec {
   name: string;
@@ -28,7 +29,21 @@ export interface WeaponSpec {
   quiet?: boolean;
   /** Radius in which enemies around the hit are damaged too. */
   blast?: number;
+  /** Swung by an arm at whoever stands in front; `range` is measured from the surface of the target. */
+  melee?: boolean;
+  /** Works as long as the trigger is held, the stronger the deeper it is pulled. */
+  flow?: boolean;
+  /** How deep the trigger is pulled when it fires decides how strong the shot or the blow is. */
+  variable?: boolean;
+  /** Goes through its target and hits whoever stands behind it. */
+  pierce?: boolean;
+  /** Set on a single shot: its strength, 0..1, and which ray of a fan it is. */
+  level?: number;
+  ray?: number;
 }
+
+/** Strength of a shot or a blow for the depth of the trigger, 0..1. Buttons that are not analogue give full strength. */
+export const strength = (depth: number) => (depth >= 0.85 ? 1 : 0.4 + 0.6 * (depth / 0.85));
 
 const define = <T extends Record<string, WeaponSpec>>(t: T) => t;
 
@@ -37,7 +52,11 @@ export const WEAPONS = define({
   laserM: { name: 'Medium laser', short: 'LASER M', type: 'energy', size: 1, tons: 2, damage: 7.5, heat: 5.5, cooldown: 2.6, range: 380, speed: 0, salvo: 1, interval: 0, spread: 0, shot: 'laser' },
   pulse: { name: 'Pulse laser', short: 'PULSE', type: 'energy', size: 2, tons: 4, damage: 4, heat: 8, cooldown: 2.6, range: 320, speed: 0, salvo: 3, interval: 0.12, spread: 0, shot: 'pulse' },
   laserL: { name: 'Large laser', short: 'LASER L', type: 'energy', size: 2, tons: 5, damage: 14, heat: 11, cooldown: 3.8, range: 650, speed: 0, salvo: 1, interval: 0, spread: 0, shot: 'laser' },
-  plasma: { name: 'Particle cannon', short: 'PARTICLE', type: 'energy', size: 3, tons: 7, damage: 22, heat: 16, cooldown: 5, range: 750, speed: 420, salvo: 1, interval: 0, spread: 0, shot: 'plasma' },
+  flame: { name: 'Flamethrower', short: 'FLAME', type: 'energy', size: 1, tons: 1.5, damage: 0.75, heat: 0.75, cooldown: 0.1, range: 75, speed: 0, salvo: 1, interval: 0, spread: 0.07, shot: 'flame', burn: 1.6, flow: true },
+  beam: { name: 'Cutting beam', short: 'CUTTER', type: 'energy', size: 2, tons: 5, damage: 0.85, heat: 0.95, cooldown: 0.1, range: 420, speed: 0, salvo: 1, interval: 0, spread: 0, shot: 'beam', flow: true },
+  prism: { name: 'Prism laser', short: 'PRISM', type: 'energy', size: 3, tons: 6, damage: 4.2, heat: 13, cooldown: 3.6, range: 340, speed: 0, salvo: 7, interval: 0.0001, spread: 0, shot: 'prism' },
+  saber: { name: 'Energy blade', short: 'BLADE', type: 'energy', size: 2, tons: 3, damage: 24, heat: 5, cooldown: 2.1, range: 12, speed: 0, salvo: 1, interval: 0, spread: 0, shot: 'blade', melee: true, variable: true, quiet: true },
+  plasma: { name: 'Particle cannon', short: 'PARTICLE', type: 'energy', size: 3, tons: 7, damage: 22, heat: 16, cooldown: 5, range: 750, speed: 420, salvo: 1, interval: 0, spread: 0, shot: 'plasma', variable: true },
   arc: { name: 'Arc projector', short: 'ARC', type: 'energy', size: 2, tons: 4, damage: 5, heat: 6, cooldown: 2.2, range: 170, speed: 0, salvo: 1, interval: 0, spread: 0, shot: 'arc', burn: 13 },
   gun: { name: 'Rotary machine gun', short: 'MACH. GUN', type: 'ballistic', size: 1, tons: 1.5, damage: 0.65, heat: 0.12, cooldown: 0.09, range: 220, speed: 0, salvo: 1, interval: 0, spread: 0.012, shot: 'bullet' },
   gunH: { name: 'Heavy machine gun', short: 'HEAVY MG', type: 'ballistic', size: 2, tons: 3.5, damage: 1.55, heat: 0.3, cooldown: 0.14, range: 330, speed: 0, salvo: 1, interval: 0, spread: 0.008, shot: 'bullet' },
@@ -47,8 +66,12 @@ export const WEAPONS = define({
   gauss: { name: 'Gauss cannon', short: 'GAUSS', type: 'ballistic', size: 3, tons: 13, damage: 27, heat: 1.5, cooldown: 6, range: 900, speed: 900, salvo: 1, interval: 0, spread: 0, shot: 'slug' },
   rifle: { name: 'Silenced rifle', short: 'SILENCED', type: 'ballistic', size: 2, tons: 5, damage: 17, heat: 4, cooldown: 6, range: 1000, speed: 1200, salvo: 1, interval: 0, spread: 0, shot: 'slug', quiet: true },
   sniper: { name: 'Sniper cannon', short: 'SNIPER', type: 'ballistic', size: 3, tons: 15, damage: 42, heat: 9, cooldown: 9, range: 1400, speed: 1500, salvo: 1, interval: 0, spread: 0, shot: 'slug' },
+  lance: { name: 'Rail lance', short: 'LANCE', type: 'ballistic', size: 3, tons: 12, damage: 25, heat: 7, cooldown: 5, range: 1000, speed: 0, salvo: 1, interval: 0, spread: 0, shot: 'lance', pierce: true, variable: true },
+  saw: { name: 'Chainsaw', short: 'CHAINSAW', type: 'ballistic', size: 2, tons: 4, damage: 2.1, heat: 0.35, cooldown: 0.1, range: 10, speed: 0, salvo: 1, interval: 0, spread: 0, shot: 'saw', melee: true, flow: true },
+  hammer: { name: 'Power hammer', short: 'HAMMER', type: 'ballistic', size: 3, tons: 7, damage: 38, heat: 4, cooldown: 3.6, range: 11, speed: 0, salvo: 1, interval: 0, spread: 0, shot: 'hammer', melee: true, variable: true },
   rockets6: { name: 'Short-range rockets 6', short: 'ROCKETS 6', type: 'missile', size: 1, tons: 3, damage: 3.2, heat: 5, cooldown: 3.8, range: 330, speed: 235, salvo: 6, interval: 0.05, spread: 0.012, shot: 'rocket' },
   mortar: { name: 'Siege mortar', short: 'MORTAR', type: 'missile', size: 2, tons: 6, damage: 7, heat: 6, cooldown: 6, range: 600, speed: 105, salvo: 3, interval: 0.25, spread: 0.02, shot: 'mortar', blast: 13 },
+  swarm: { name: 'Swarm missiles', short: 'SWARM', type: 'missile', size: 2, tons: 5, damage: 2.3, heat: 7, cooldown: 5.5, range: 620, speed: 120, salvo: 12, interval: 0.06, spread: 0.3, shot: 'swarm' },
   guided10: { name: 'Guided missiles 10', short: 'GUIDED 10', type: 'missile', size: 2, tons: 5, damage: 2, heat: 6, cooldown: 5, range: 850, speed: 150, salvo: 10, interval: 0.07, spread: 0.08, shot: 'guided' },
   guided20: { name: 'Guided missiles 20', short: 'GUIDED 20', type: 'missile', size: 3, tons: 10, damage: 2, heat: 11, cooldown: 6.4, range: 850, speed: 150, salvo: 20, interval: 0.05, spread: 0.1, shot: 'guided' },
 });

@@ -27,7 +27,7 @@ it('without the right bumper all four groups fire from other buttons', () => {
   });
   down.clear();
   down.add(Btn.RB);
-  expect(input.poll(20).player.fire).toEqual([false, false, false, false]);
+  expect(input.poll(20).player.fire).toEqual([0, 0, 0, 0]);
   expect(([1, 2, 3, 4] as const).map(groupLabel)).toEqual(['RT', 'LT', 'LB', 'B']);
 });
 
@@ -55,6 +55,6 @@ it('the setting brings the right bumper back', () => {
   down.add(Btn.RB);
   down.add(Btn.B);
   const { fire, flush } = input.poll(10).player;
-  expect(fire).toEqual([false, false, true, false]);
+  expect(fire).toEqual([0, 0, 1, 0]);
   expect(flush).toBe(true);
 });

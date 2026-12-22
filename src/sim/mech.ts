@@ -29,6 +29,8 @@ export interface MechState extends Vec3 {
   /** Jump jet fuel, 0..1. */
   fuel: number;
   thrusting: boolean;
+  /** How far it ducks while sneaking, 0..1 */
+  crouch: number;
 }
 
 /** What limits the movement of one particular unit. */
@@ -51,7 +53,7 @@ export const strideAt = (c: Chassis, speed: number) => c.stride * (0.55 + 0.45 *
 export function createMech(arena: Arena, x: number, z: number, heading = 0): MechState {
   return {
     x, y: arena.terrain.height(x, z), z, heading, torsoYaw: 0, torsoPitch: 0, speed: 0, cycle: 0,
-    vx: 0, vy: 0, vz: 0, airborne: false, fuel: 1, thrusting: false,
+    vx: 0, vy: 0, vz: 0, airborne: false, fuel: 1, thrusting: false, crouch: 0,
   };
 }
 
@@ -80,6 +82,9 @@ export function stepMech(m: MechState, c: MechControls, u: Mobility, arena: Aren
   walk(m, c, u, arena, dt);
   return 0;
 }
+
+/** How much lower a sneaking mech stands, as a share of the height of its hips */
+export const DUCK = 0.24;
 
 const FLIGHT = 24;
 

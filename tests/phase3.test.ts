@@ -33,6 +33,7 @@ describe('third round of changes', () => {
     const { mech } = b.player;
     b.addVehicle(1, 'scout', { x: mech.x + 90, z: mech.z });
     const near = b.addVehicle(1, 'scout', { x: mech.x - 45, z: mech.z });
+    b.step(NO_INPUT, 1 / 60);
     b.selectNearest();
     expect(b.player.target).toBe(near);
   });

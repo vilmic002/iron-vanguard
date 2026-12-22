@@ -1,21 +1,28 @@
 import {
-  AdditiveBlending, CanvasTexture, Color, DirectionalLight, Euler, Group, HemisphereLight, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  PerspectiveCamera, PlaneGeometry, PointLight, Quaternion, Scene, Vector3, type Camera, type Texture, type WebGLRenderer,
+  AdditiveBlending, CanvasTexture, Color, DirectionalLight, Euler, Group, HemisphereLight, LinearFilter, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  PerspectiveCamera, PlaneGeometry, PointLight, Quaternion, SRGBColorSpace, Scene, Vector3, type Camera, type Texture, type WebGLRenderer,
 } from 'three';
 import type { ChassisId } from '../sim/chassis';
-import { createRandom } from '../sim/vec';
+import { clamp, createRandom } from '../sim/vec';
+import type { WeaponSpec } from '../sim/weapons';
 import type { BiomeLook } from './biomes';
 import { ShapeBuilder } from './shapes';
 import { armorSurface } from './textures';
+import { swingAngle, type Swing } from './UnitModel';
 
 type V3 = readonly [number, number, number];
 
-/** Monitors as fractions of the screen; the HUD draws its instruments on them. */
+/** Screens of the cockpit as fractions of the view. The HUD paints their pictures. */
 export const MONITORS = {
-  left: { x: 0.05, y: 0.72, w: 0.215, h: 0.255 },
-  centre: { x: 0.385, y: 0.72, w: 0.23, h: 0.255 },
-  right: { x: 0.735, y: 0.72, w: 0.215, h: 0.255 },
+  left: { x: 0.07, y: 0.715, w: 0.215, h: 0.26 },
+  centre: { x: 0.385, y: 0.715, w: 0.23, h: 0.26 },
+  right: { x: 0.715, y: 0.715, w: 0.215, h: 0.26 },
+  tasks: { x: 0.07, y: 0.03, w: 0.215, h: 0.23 },
+  weapons: { x: 0.715, y: 0.03, w: 0.215, h: 0.25 },
 } as const;
+export type MonitorId = keyof typeof MONITORS;
+/** The upper screens hang nearer to the pilot, in front of the canopy frame. */
+const NEAR = 0.9;
 
 /** Half of the visible width and height at one metre, before scaling to the real screen. */
 const HALF_W = 1;
@@ -82,9 +89,29 @@ function hand(side: number): ShapeBuilder {
   b.box(0.075, 0.12, 0.05, [side * 0.012, 0.105, 0.035], { color: GLOVE, bevel: 0.018 })
     .box(0.028, 0.07, 0.034, [-side * 0.03, 0.18, 0.02], { color: GLOVE, rot: [0.5, 0, side * 0.35], bevel: 0.01 })
     .box(0.066, 0.045, 0.02, [side * 0.012, 0.115, 0.064], { color: 0x6a5a3a, bevel: 0.006 });
-  strut(b, [side * 0.014, 0.08, 0.05], [side * 0.05, -0.03, 0.2], 0.07, 0.065, GLOVE);
-  strut(b, [side * 0.045, -0.015, 0.18], [side * 0.14, -0.24, 0.5], 0.095, 0.09, SLEEVE);
+  strut(b, [side * 0.014, 0.08, 0.05], [side * 0.03, -0.05, 0.2], 0.07, 0.065, GLOVE);
+  strut(b, [side * 0.028, -0.035, 0.18], [side * 0.03, -0.3, 0.46], 0.095, 0.09, SLEEVE);
   return b;
+}
+
+/** The fighting arm as the pilot sees it, with its weapon pointing away from the shoulder. */
+function fighter(shot: WeaponSpec['shot']): { metal: ShapeBuilder; glow: ShapeBuilder } {
+  const b = new ShapeBuilder(0.8);
+  const g = new ShapeBuilder();
+  strut(b, [0, -0.1, 0.55], [0, 0, -0.35], 0.2, 0.22, STEEL);
+  b.box(0.26, 0.26, 0.3, [0, 0, -0.38], { color: DARK, bevel: 0.03 }).box(0.3, 0.1, 0.42, [0, 0.12, -0.1], { color: 0xb08a28, bevel: 0.02 });
+  if (shot === 'blade') {
+    b.box(0.12, 0.3, 0.1, [0, 0, -0.58], { color: BLACK, bevel: 0.02 });
+    g.box(0.03, 0.15, 1.9, [0, 0, -1.55], { color: 0x48c0ff, bevel: 0.01 }).box(0.018, 0.07, 2, [0, 0, -1.6], { color: 0xffffff, bevel: 0.006 });
+  } else if (shot === 'saw') {
+    b.box(0.05, 0.26, 1.5, [0, 0, -1.25], { color: 0x9a9a94, bevel: 0.02 });
+    for (let i = 0; i < 12; i++) for (const s of [-1, 1]) b.box(0.075, 0.08, 0.08, [0, s * 0.15, -0.6 - i * 0.12], { color: i % 2 ? 0xd8d8d0 : BLACK, rot: [0.7, 0, 0], bevel: 0.01 });
+  } else {
+    b.box(0.09, 0.09, 1.1, [0, 0, -0.95], { color: 0x9a9a94, bevel: 0.02 }).box(0.5, 0.78, 0.44, [0, 0, -1.6], { color: DARK, bevel: 0.05 }).box(0.53, 0.1, 0.47, [0, 0.24, -1.6], { color: 0xb08a28, bevel: 0.02 })
+      .box(0.53, 0.1, 0.47, [0, -0.24, -1.6], { color: 0xb08a28, bevel: 0.02 });
+    g.box(0.515, 0.05, 0.455, [0, 0, -1.6], { color: 0xff8030 });
+  }
+  return { metal: b, glow: g };
 }
 
 function crackTexture(): Texture {
@@ -117,8 +144,8 @@ const depthOnly = new MeshBasicMaterial({ colorWrite: false });
 
 /**
  * The pilot's place: canopy frame, dashboard with three monitors, and hands on the controls. Drawn in
- * a pass of its own over the world. Modelled for a 2:1 screen and stretched to the real one, so that
- * the monitors stay exactly under the instruments of the HUD.
+ * a pass of its own over the world. Modelled for a 2:1 screen and stretched to the real one. The
+ * instruments are pictures on the screens, so they move with the cabin.
  */
 export class Cockpit {
   private readonly scene = new Scene();
@@ -126,7 +153,9 @@ export class Cockpit {
   private readonly shell = new Group();
   private readonly sticks: Group[] = [];
   private readonly glass: Mesh<PlaneGeometry, MeshBasicMaterial>;
-  private readonly screens: MeshBasicMaterial;
+  private readonly screens = {} as Record<MonitorId, MeshBasicMaterial>;
+  /** Live picture of the target on the left monitor */
+  private readonly portrait: Mesh<PlaneGeometry, MeshBasicMaterial>;
   private readonly lamps: MeshBasicMaterial;
   private readonly alarm = new PointLight(0xff2010, 0, 4, 1.5);
   private readonly flash = new PointLight(0xffc080, 0, 5, 1.2);
@@ -134,30 +163,42 @@ export class Cockpit {
   private readonly sun: DirectionalLight;
   private readonly sunDir: Vector3;
   private time = 0;
+  private readonly steel: MeshStandardMaterial;
+  private readonly fighters = new Map<string, { group: Group; side: number; swing: Swing | null; sawing: number; out: number }>();
 
-  constructor(chassis: ChassisId, look: BiomeLook, environment: Texture) {
+  constructor(chassis: ChassisId, look: BiomeLook, environment: Texture, pictures: Record<MonitorId, HTMLCanvasElement>, portrait: Texture) {
     const b = new ShapeBuilder(0.8);
     const lamps = new ShapeBuilder();
-    const screens = new ShapeBuilder();
     canopy(b, chassis);
 
     // Dashboard: a long sill that rises to the consoles at the sides.
     b.box(2.6, 0.2, 0.5, [0, -0.61, -1.06], { color: DARK, top: [1, 0.6], bevel: 0.03 })
       .box(0.62, 0.045, 0.3, [0, -0.475, -1.13], { color: BLACK, rot: [0.2, 0, 0], bevel: 0.015 });
-    for (const m of Object.values(MONITORS)) {
-      const x = ((m.x + m.w / 2) * 2 - 1) * HALF_W;
-      const y = (1 - (m.y + m.h / 2) * 2) * HALF_H;
-      const [w, h] = [m.w * 2 * HALF_W, m.h * 2 * HALF_H];
-      const side = Math.sign(x);
-      const [t, z] = [0.022, -1.0];
+    for (const [id, m] of Object.entries(MONITORS) as [MonitorId, (typeof MONITORS)[MonitorId]][]) {
+      const upper = m.y < 0.5;
+      const near = upper ? NEAR : 1;
+      const x = ((m.x + m.w / 2) * 2 - 1) * HALF_W * near;
+      const y = (1 - (m.y + m.h / 2) * 2) * HALF_H * near;
+      const [w, h] = [m.w * 2 * HALF_W * near, m.h * 2 * HALF_H * near];
+      const side = upper ? 0 : Math.sign(x);
+      const [t, z] = [upper ? 0.013 : 0.022, -near];
+      const texture = new CanvasTexture(pictures[id]);
+      texture.colorSpace = SRGBColorSpace;
+      texture.generateMipmaps = false;
+      texture.minFilter = LinearFilter;
+      const screen = (this.screens[id] = new MeshBasicMaterial({ map: texture, toneMapped: false }));
+      const glass = new Mesh(new PlaneGeometry(w, h), screen);
+      glass.position.set(x, y, z + 0.002);
+      this.shell.add(glass);
+      // Arms that carry the upper screens
+      if (upper) for (const s of [-0.3, 0.3]) strut(b, [x + s * w, y, z - 0.05], [x + s * w + Math.sign(x) * 0.03, 0.62, z - 0.09], 0.022, 0.03, DARK);
       b.box(w + t * 2, t, 0.07, [x, y + h / 2 + t / 2, z], { color: STEEL, bevel: 0.006 }).box(w + t * 2, t, 0.07, [x, y - h / 2 - t / 2, z], { color: STEEL, bevel: 0.006 })
         .box(t, h, 0.07, [x + w / 2 + t / 2, y, z], { color: STEEL, bevel: 0.006 }).box(t, h, 0.07, [x - w / 2 - t / 2, y, z], { color: STEEL, bevel: 0.006 })
-        .box(w + 0.02, h + 0.02, 0.12, [x, y, z - 0.09], { color: DARK, bevel: 0.01 })
-        .box(w + 0.1, 0.02, 0.17, [x, y + h / 2 + t + 0.014, z - 0.02], { color: DARK, bevel: 0.006 });
+        .box(w + 0.02, h + 0.02, 0.12, [x, y, z - 0.09], { color: DARK, bevel: 0.01 });
+      if (!upper) b.box(w + 0.1, 0.02, 0.17, [x, y + h / 2 + t + 0.014, z - 0.02], { color: DARK, bevel: 0.006 });
       for (const [cx, cy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
         b.cylinder(0.007, 0.01, [x + cx * (w / 2 + t / 2), y + cy * (h / 2 + t / 2), z + 0.036], { color: 0xb0b0a8, sides: 6, rot: [Math.PI / 2, 0, 0] });
       }
-      screens.box(w, h, 0.004, [x, y, z - 0.022], { color: 0x04120b, bevel: 0.001 });
       if (side !== 0) {
         // Switches on top of the side consoles
         for (let i = 0; i < 6; i++) {
@@ -176,13 +217,15 @@ export class Cockpit {
 
     const { map, normal } = armorSurface('plain');
     const metal = new MeshStandardMaterial({ map, normalMap: normal, vertexColors: true, roughness: 0.62, metalness: 0.35 });
+    this.steel = metal;
     const cloth = new MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
-    this.screens = new MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+    this.portrait = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: portrait }));
+    this.portrait.visible = false;
     this.lamps = new MeshBasicMaterial({ vertexColors: true, toneMapped: false });
-    this.shell.add(new Mesh(b.build(), metal), new Mesh(screens.build(), this.screens), new Mesh(lamps.build(), this.lamps));
+    this.shell.add(new Mesh(b.build(), metal), this.portrait, new Mesh(lamps.build(), this.lamps));
     for (const side of [-1, 1]) {
       const stick = new Group();
-      stick.position.set(side * 0.335, -0.5, -0.86);
+      stick.position.set(side * 0.29, -0.5, -0.86);
       stick.add(new Mesh(hand(side).build(), cloth));
       this.sticks.push(stick);
       this.shell.add(stick);
@@ -203,6 +246,40 @@ export class Cockpit {
     this.scene.add(this.shell, this.sun, this.sun.target, new HemisphereLight(look.skyLight, look.groundLight, look.ambient * 0.8), this.alarm, this.flash, this.panel);
   }
 
+  /** The arm on one side strikes, or holds a running saw out. */
+  swing(side: number, w: WeaponSpec): void {
+    const key = `${side}${w.shot}`;
+    let f = this.fighters.get(key);
+    if (!f) {
+      const { metal, glow } = fighter(w.shot);
+      const group = new Group();
+      group.add(new Mesh(metal.build(), this.steel), new Mesh(glow.build(), new MeshBasicMaterial({ vertexColors: true, color: new Color(2, 2, 2) })));
+      group.visible = false;
+      this.scene.add(group);
+      f = { group, side, swing: null, sawing: 0, out: 0 };
+      this.fighters.set(key, f);
+    }
+    if (w.shot === 'saw') f.sawing = 0.25;
+    else f.swing = { age: 0, heavy: w.shot === 'hammer', level: w.level ?? 1 };
+  }
+
+  private strike(dt: number): void {
+    for (const f of this.fighters.values()) {
+      if (f.swing && (f.swing.age += dt) > (f.swing.heavy ? 0.85 : 0.6)) f.swing = null;
+      f.sawing = Math.max(0, f.sawing - dt);
+      f.out = clamp(f.out + (f.swing || f.sawing > 0 ? dt * 9 : -dt * 4), 0, 1);
+      f.group.visible = f.out > 0.01;
+      if (!f.group.visible) continue;
+      const { side } = f;
+      // From high outside down across the view
+      const lift = f.swing ? swingAngle(f.swing) : 0;
+      const hum = f.sawing > 0 ? Math.sin(this.time * 90) * 0.006 : 0;
+      const wide = this.shell.scale.x;
+      f.group.position.set(side * (0.62 + Math.max(0, lift) * 0.1) * wide + hum, -0.42 - (1 - f.out) * 0.9 + Math.max(0, lift) * 0.24, -0.75);
+      f.group.rotation.set(0.24 + lift * 0.75 + hum, side * (0.34 + Math.max(0, lift) * 0.12 - Math.max(0, -lift) * 0.5), side * -0.35 * lift, 'YXZ');
+    }
+  }
+
   set aspect(a: number) {
     this.shell.scale.x = a / 2;
   }
@@ -210,6 +287,7 @@ export class Cockpit {
   /** `power` from 0 to 1 lights the instruments; `damage` from 0 to 1 cracks the glass. */
   update(world: Camera, s: { sway: number; shift: number; bump: number; jitter: number; turn: number; pitch: number; throttle: number; hot: boolean; power: number; damage: number; flash: number }, dt: number): void {
     this.time += dt;
+    this.strike(dt);
     this.shell.position.set(s.shift - s.sway * 1.1 + s.jitter, s.bump + s.jitter, 0);
     this.shell.rotation.z = s.sway * -0.6;
     this.sticks[0]!.rotation.set(-s.throttle * 0.2, 0, -s.turn * 0.12);
@@ -219,16 +297,26 @@ export class Cockpit {
     this.alarm.intensity = s.hot ? blink * 1.6 : 0;
     this.flash.intensity += (s.flash * 9 - this.flash.intensity) * Math.min(1, dt * 24);
     this.panel.intensity = s.power * 0.4;
-    this.screens.color.setScalar(0.25 + s.power * 1.4);
+    for (const m of Object.values(this.screens)) m.color.setScalar(0.12 + s.power * 0.98);
     this.lamps.color = new Color(1.3, 1.3, 1.3).multiplyScalar(0.08 + s.power * 0.92);
     this.glass.material.opacity = Math.min(0.75, s.damage);
     this.glass.visible = s.damage > 0.02;
   }
 
-  /** How far the monitors have moved from their places: a shift in fractions of the screen and a turn around its middle. */
-  get offset(): { x: number; y: number; angle: number } {
-    const { position: p, rotation: r } = this.shell;
-    return { x: p.x / (2 * HALF_W * this.shell.scale.x), y: -p.y / (2 * HALF_H), angle: -r.z };
+  /** The pictures on these screens have been painted anew. */
+  refresh(ids: Iterable<MonitorId>): void {
+    for (const id of ids) this.screens[id].map!.needsUpdate = true;
+  }
+
+  /** Where on the left monitor the live picture of the target stands, in fractions of that monitor. */
+  frame(r: { x: number; y: number; w: number; h: number } | null, brightness = 1): void {
+    this.portrait.visible = r !== null;
+    if (!r) return;
+    const m = MONITORS.left;
+    const [x, y] = [m.x + (r.x + r.w / 2) * m.w, m.y + (r.y + r.h / 2) * m.h];
+    this.portrait.position.set((x * 2 - 1) * HALF_W, (1 - y * 2) * HALF_H, -0.995);
+    this.portrait.scale.set(r.w * m.w * 2 * HALF_W, r.h * m.h * 2 * HALF_H, 1);
+    this.portrait.material.color.setScalar(brightness);
   }
 
   /** Only the depth of the cabin, as near as possible: the world behind the panels is then never computed. */
@@ -257,5 +345,6 @@ export class Cockpit {
       o.material.dispose();
     });
     this.glass.material.map!.dispose();
+    for (const m of Object.values(this.screens)) m.map!.dispose();
   }
 }

@@ -34,3 +34,10 @@ export function isDown(pad: PadLike, index: number): boolean {
   const b = pad.buttons[index];
   return b !== undefined && (b.pressed || b.value > 0.3);
 }
+
+/** How deep a trigger is pulled, 0..1. Buttons that only know on and off give 1. */
+export function depth(pad: PadLike, index: number): number {
+  const b = pad.buttons[index];
+  if (!b) return 0;
+  return b.value > 0.12 ? Math.min(1, b.value) : b.pressed ? 1 : 0;
+}

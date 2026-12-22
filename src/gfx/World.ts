@@ -1,7 +1,8 @@
 import {
-  ACESFilmicToneMapping, Color, DirectionalLight, Fog, HemisphereLight, Mesh, PCFShadowMap, PMREMGenerator, PerspectiveCamera, Scene,
-  ShaderChunk, Vector2, Vector3, WebGLRenderer, type Material, type Object3D, type Texture, WebGLRenderTarget,
+  ACESFilmicToneMapping, Color, DirectionalLight, Fog, Group, HalfFloatType, HemisphereLight, Mesh, MeshStandardMaterial, PCFShadowMap, PMREMGenerator, PerspectiveCamera, Scene,
+  ShaderChunk, Vector2, Vector3, WebGLRenderer, type BufferGeometry, type Material, type Object3D, type Texture, WebGLRenderTarget,
 } from 'three';
+import { SUPPORT } from '../sim/abilities';
 import type { Arena } from '../sim/arena';
 import type { Battle, BattleEvent, Projectile } from '../sim/battle';
 import { CHASE, cameraPose, type CameraMode } from '../sim/camera';
@@ -13,13 +14,14 @@ import { clamp, distance2d, towards, wrapAngle, type Vec3 } from '../sim/vec';
 import { BIOMES, type BiomeLook } from './biomes';
 import { Buildings } from './Buildings';
 import type { Filter, Vision } from './Filter';
-import { Cockpit } from './Cockpit';
+import { Cockpit, MONITORS, type MonitorId } from './Cockpit';
 import type { Shot } from './cinema';
 import { Dropship } from './Dropship';
 import { Effects } from './Effects';
 import { buildGround } from './Ground';
 import { BOSS_PAINT, ENEMY_PAINT, PAINTS } from './mechShapes';
 import { Scenery } from './Scenery';
+import { ShapeBuilder } from './shapes';
 import { Sky } from './Sky';
 import { cloudTexture, groundSurfaces, spriteTexture } from './textures';
 import { Spring, UnitModel, dip, glowWarm } from './UnitModel';
@@ -66,6 +68,21 @@ export function dispose(root: Object3D): void {
 ShaderChunk.lights_fragment_begin = ShaderChunk.lights_fragment_begin.replace(
   /(getPointLightInfo\([^;]*;[\s\S]*?)(RE_Direct\([^;]*;)/, '$1if ( directLight.visible ) { $2 }');
 
+/** An attack aircraft; its shape is shared by all of them. */
+let planeShape: BufferGeometry | null = null;
+function plane(): Group {
+  planeShape ??= new ShapeBuilder(0.8)
+    .box(1.9, 1.7, 13, [0, 0, 0], { color: 0x5a625c, front: [0.35, 0.4] }).box(15, 0.3, 4, [0, 0.1, 1.2], { color: 0x4a524c, front: [0.55, 1] }).box(6, 0.25, 2.2, [0, 0.4, 6], { color: 0x4a524c, front: [0.6, 1] })
+    .box(0.25, 3, 2.6, [-1.5, 1.7, 5.6], { color: 0x5a625c, top: [1, 0.5] }).box(0.25, 3, 2.6, [1.5, 1.7, 5.6], { color: 0x5a625c, top: [1, 0.5] }).box(1.1, 0.8, 3, [0, 1.05, -2.6], { color: 0x182028, top: [0.6, 0.6] })
+    .axle(0.4, 2.6, [-3.6, -0.5, 0.6], { color: 0x8a5a30 }).axle(0.4, 2.6, [3.6, -0.5, 0.6], { color: 0x8a5a30 }).build();
+  const g = new Group();
+  const mesh = new Mesh(planeShape, new MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.3 }));
+  mesh.castShadow = true;
+  mesh.userData.shared = true;
+  g.add(mesh);
+  return g;
+}
+
 /** The battlefield as the player sees it. One instance per battle. */
 export class World {
   readonly scene = new Scene();
@@ -75,6 +92,8 @@ export class World {
   private readonly lens = new PerspectiveCamera(8, 2, 0.4, 1700);
   /** How far the window is open, 0..1 */
   private open = 0;
+  /** Live picture of the target on its monitor in the cockpit */
+  private readonly screen = new WebGLRenderTarget(288, 224, { samples: 4, type: HalfFloatType });
   private readonly portrait = new PerspectiveCamera(40, 1, 0.5, 80);
   private readonly parts: { mesh: Mesh; v: Vector3; spin: Vector3; age: number; rest: boolean }[] = [];
   private readonly look: BiomeLook;
@@ -96,8 +115,10 @@ export class World {
   private readonly point = new Vector3();
   private shake = 0;
   private time = 0;
+  /** Aircraft that bring support: where they pass, and when they are above the place. */
+  private readonly planes: { mesh: Group; at: Vec3; yaw: number; time: number }[] = [];
 
-  constructor(private readonly renderer: WebGLRenderer, private readonly arena: Arena, mission: MissionDef, chassis: ChassisId, private readonly filter: Filter) {
+  constructor(private readonly renderer: WebGLRenderer, private readonly arena: Arena, mission: MissionDef, chassis: ChassisId, private readonly filter: Filter, pictures: Record<MonitorId, HTMLCanvasElement>) {
     const look = (this.look = BIOMES[arena.terrain.biome]);
     clouds ??= cloudTexture();
     sprites ??= spriteTexture();
@@ -122,7 +143,7 @@ export class World {
     this.buildings = new Buildings(arena, look.night);
     this.effects = new Effects(sprites, { near: look.fogNear, far: look.fogFar }, look.dust);
     this.scenery = new Scenery(arena, look, surfaces.rock, [mission.start, ...mission.flats]);
-    this.cockpit = new Cockpit(chassis, look, this.environment.texture);
+    this.cockpit = new Cockpit(chassis, look, this.environment.texture, pictures, this.screen.texture);
     this.scene.add(this.sky.mesh, buildGround(arena.terrain, surfaces), this.buildings.group, this.scenery.group, this.effects.group, this.camera);
   }
 
@@ -143,6 +164,19 @@ export class World {
   handle(events: readonly BattleEvent[], player: Unit): void {
     this.effects.handle(events);
     for (const e of events) {
+      const saw = e.type === 'fire' && e.spec.shot === 'saw';
+      if (e.type === 'swing' || saw) {
+        const { mech } = e.unit;
+        const yaw = mech.heading + mech.torsoYaw;
+        const side = e.type === 'swing' ? e.side : Math.sign((e.from.x - mech.x) * Math.cos(yaw) - (e.from.z - mech.z) * Math.sin(yaw));
+        this.models.get(e.unit.id)?.swing(side, e.spec);
+        if (e.unit === player) this.cockpit.swing(side, e.spec);
+      }
+      if (e.type === 'support') {
+        const mesh = plane();
+        this.scene.add(mesh);
+        this.planes.push({ mesh, at: e.at, yaw: e.yaw, time: -SUPPORT[e.kind].delay - 0.4 });
+      }
       if (e.type === 'fire') this.models.get(e.unit.id)?.recoil(e.spec, e.from);
       else if (e.type === 'section') this.tear(e.unit, e.section);
       else if (e.type === 'impact' && e.target) this.models.get(e.target.id)?.flinch(e.spec.damage, e.at);
@@ -158,7 +192,9 @@ export class World {
       }
       else if (e.type === 'fire' && e.unit === player) this.kick(e.spec.shot === 'shell' ? e.spec.size * 0.11 : e.spec.shot === 'slug' ? 0.4 : e.spec.shot === 'plasma' ? 0.25 : e.spec.type === 'missile' ? 0.05 : 0);
       if (e.type === 'fire' && e.unit === player && e.spec.speed > 0) this.jolt.pitch.velocity += (e.spec.shot === 'shell' || e.spec.shot === 'slug' ? e.spec.damage * 0.011 : 0.02) * (70 / (player.chassis.tons + 20));
-      if (e.type === 'fire' && e.unit === player) this.flash = Math.max(this.flash, e.spec.type === 'missile' ? 0.3 : e.spec.shot === 'bullet' ? 0.35 : 0.8);
+      if (e.type === 'fire' && e.unit === player && !e.spec.melee) this.flash = Math.max(this.flash, e.spec.type === 'missile' ? 0.3 : e.spec.shot === 'bullet' ? 0.35 : 0.8);
+      if (e.type === 'impact' && e.owner === player && e.spec.melee) this.kick(e.spec.shot === 'saw' ? 0.09 : 0.25 + 0.45 * (e.spec.level ?? 1));
+      if (e.type === 'pulse') this.kick(0.6);
       if (e.type === 'land' && e.unit === player) this.jolt.pitch.velocity -= Math.min(0.9, e.speed * 0.05);
       if (e.type === 'land' && e.unit === player) this.kick(Math.min(0.8, e.speed * 0.035));
       else if (e.type === 'destroyed') this.kick(e.unit === player ? 1 : 22 / (22 + distance2d(e.unit.mech, player.mech)));
@@ -235,6 +271,16 @@ export class World {
     this.effects.units(battle.units, dt);
     this.effects.buildings(this.arena.buildings, dt);
     this.moveParts(dt);
+    this.effects.mines(battle.mines);
+    for (const p of this.planes) {
+      p.time += dt;
+      const far = p.time * 175;
+      p.mesh.position.set(p.at.x - Math.sin(p.yaw) * far, p.at.y + 58 + Math.max(0, p.time) ** 2 * 26, p.at.z - Math.cos(p.yaw) * far);
+      p.mesh.rotation.set(Math.max(0, p.time) * 0.28, p.yaw, 0, 'YXZ');
+      if (dt > 0) this.effects.thrust(p.mesh.position, 0.6);
+      if (p.time > 4) this.scene.remove(p.mesh);
+    }
+    while (this.planes[0] && this.planes[0].time > 4) this.planes.shift();
     this.effects.update(projectiles, dt);
     this.buildings.update(dt);
 
@@ -259,9 +305,9 @@ export class World {
     if (this.zoom) this.lens.fov = lensFov(this.zoom);
   }
 
-  /** Where the shaking of the cabin has taken a place on its instrument panel, as fractions of the screen. */
-  get cabin(): { x: number; y: number; angle: number } {
-    return this.cockpit.offset;
+  /** Screens of the cockpit that the HUD has painted anew. */
+  refresh(ids: Iterable<MonitorId>): void {
+    this.cockpit.refresh(ids);
   }
 
   /** Draw with another camera into a part of the picture; `r` in fractions of the screen. */
@@ -294,16 +340,18 @@ export class World {
     renderer.shadowMap.autoUpdate = true;
   }
 
-  /** Live picture of the target for the display, seen from the player's side. */
-  picture(unit: Unit, player: Unit, r: { x: number; y: number; w: number; h: number }): void {
-    const model = this.models.get(unit.id);
-    if (!model) return;
+  /** Live picture of the target, seen from the player's side: `r` is its place on the left monitor. */
+  picture(unit: Unit | null, player: Unit, r: { x: number; y: number; w: number; h: number } | null, inside: boolean): void {
+    const model = unit && this.models.get(unit.id);
+    this.cockpit.frame(model && inside ? r : null, this.look.night ? 2.6 : 1.15);
+    if (!model || !r) return;
+    const m = MONITORS.left;
     const { x, y, z } = model.root.position;
     const middle = { x, y: y + unit.chassis.height * 0.5, z };
     const { dir } = towards(middle, { x: player.mech.x, y: middle.y, z: player.mech.z });
     const distance = Math.max(unit.chassis.height, unit.chassis.radius * 2.6) * 1.75;
     const c = this.portrait;
-    c.aspect = (r.w * this.camera.aspect) / r.h;
+    c.aspect = (r.w * m.w * this.camera.aspect) / (r.h * m.h);
     c.position.set(x + dir.x * distance, middle.y + distance * 0.2, z + dir.z * distance);
     c.lookAt(middle.x, middle.y, middle.z);
     c.near = distance * 0.3;
@@ -313,7 +361,13 @@ export class World {
     const seen = mine?.root.visible ?? false;
     if (mine) mine.root.visible = false;
     this.renderer.toneMappingExposure = this.look.exposure * (this.look.night ? 2.6 : 1.15);
-    this.inset(c, r);
+    if (inside) {
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.setRenderTarget(this.screen);
+      this.renderer.render(this.scene, c);
+      this.renderer.setRenderTarget(null);
+      this.renderer.shadowMap.autoUpdate = true;
+    } else this.inset(c, { x: m.x + r.x * m.w, y: m.y + r.y * m.h, w: r.w * m.w, h: r.h * m.h });
     if (mine) mine.root.visible = seen;
   }
 
@@ -453,6 +507,7 @@ export class World {
     for (const m of this.models.values()) this.scene.remove(m.root);
     dispose(this.scene);
     this.environment.dispose();
+    this.screen.dispose();
     this.sun.shadow.map?.dispose();
   }
 }

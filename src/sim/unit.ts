@@ -2,7 +2,7 @@ import type { Arena } from './arena';
 import type { AiState } from './ai';
 import { CHASSIS, SECTIONS, VEHICLES, type Chassis, type Hardpoint, type SectionId, type VehicleId } from './chassis';
 import { defaultGroup, isDevice, mechStats, type DeviceId, type Group, type Loadout, type ModuleId } from './loadout';
-import { createMech, type MechState, type Mobility } from './mech';
+import { DUCK, createMech, type MechState, type Mobility } from './mech';
 import { clamp, type Vec2, type Vec3 } from './vec';
 import { WEAPONS, type WeaponId, type WeaponSpec } from './weapons';
 
@@ -22,6 +22,10 @@ export interface Mount {
   /** Shots of the current salvo still to be fired. */
   pending: number;
   timer: number;
+  /** Strength of the current shot, 0..1 */
+  level: number;
+  /** How hot a cutting beam has become, 0..1 */
+  warm: number;
 }
 
 export type Team = 0 | 1;
@@ -66,6 +70,11 @@ export interface Unit {
   /** Time until the interceptor can shoot again. */
   intercept: number;
   ai: AiState | null;
+  /** A picture made of light: seconds left, or null for a real unit */
+  hologram: number | null;
+  /** Seconds for which a blow leaves it helpless, and seconds left of a leap towards a blow */
+  stagger: number;
+  lunge: number;
 }
 
 const ARMOR_PER_TON = 30;
@@ -75,12 +84,12 @@ const CORE: Record<SectionId, number> = { head: 0.16, ct: 0.62, lt: 0.42, rt: 0.
 const section = (armor: number, core: number): Section => ({ armor, maxArmor: armor, core, maxCore: core });
 
 const mount = (slot: Hardpoint, id: WeaponId, group: Group): Mount =>
-  ({ slot, id, spec: WEAPONS[id], group, cooldown: 0, pending: 0, timer: 0 });
+  ({ slot, id, spec: WEAPONS[id], group, cooldown: 0, pending: 0, timer: 0, level: 1, warm: 0 });
 
 function base(id: number, team: Team, chassis: Chassis, mech: MechState) {
   return {
     id, team, player: false, chassis, mech, heat: 0, shutdown: false, target: null, lock: 0, power: 1, tag: '',
-    deadFor: null, intercept: 0, device: null, charge: 1, active: 0, shield: 0, silent: false, flare: 0, ai: null, aim: { x: mech.x, y: mech.y + 6, z: mech.z - 100 },
+    deadFor: null, intercept: 0, device: null, charge: 1, active: 0, shield: 0, silent: false, flare: 0, ai: null, hologram: null, stagger: 0, lunge: 0, aim: { x: mech.x, y: mech.y + 6, z: mech.z - 100 },
   };
 }
 
@@ -129,8 +138,10 @@ export const cloaked = (u: Unit) => u.device === 'cloak' && u.active > 0;
 export const cloakReach = (u: Unit) => 14 + 31 * Math.min(1, Math.abs(u.mech.speed) / 22) * (u.silent ? 0.6 : 1);
 export const sectionAlive = (u: Unit, s: SectionId) => (u.sections[s]?.core ?? 0) > 0;
 export const mountAlive = (u: Unit, m: Mount) => sectionAlive(u, m.slot.section);
+/** How much lower a sneaking unit stands, in metres */
+const lowered = (u: Unit) => u.mech.crouch * DUCK * u.chassis.hip;
 /** Point to aim at: the middle of the torso. */
-export const centre = (u: Unit): Vec3 => ({ x: u.mech.x, y: u.mech.y + u.chassis.height * 0.66, z: u.mech.z });
+export const centre = (u: Unit): Vec3 => ({ x: u.mech.x, y: u.mech.y + u.chassis.height * 0.66 - lowered(u), z: u.mech.z });
 
 /** Remaining armor and structure as a fraction. */
 export function condition(u: Unit): number {
@@ -153,7 +164,7 @@ export function torsoPoint(u: Unit, local: Vec3): Vec3 {
   const z = local.y * sp + local.z * cp;
   return {
     x: m.x + local.x * Math.cos(yaw) + z * Math.sin(yaw),
-    y: m.y + u.chassis.hip + y,
+    y: m.y + u.chassis.hip - lowered(u) + y,
     z: m.z - local.x * Math.sin(yaw) + z * Math.cos(yaw),
   };
 }
@@ -169,7 +180,7 @@ export const muzzle = (u: Unit, m: Mount) =>
 export function hitSection(u: Unit, at: Vec3, random: () => number, exact = false): SectionId {
   if (u.chassis.kind !== 'mech') return 'ct';
   const m = u.mech;
-  const h = clamp((at.y - m.y) / u.chassis.height, 0, 1);
+  const h = clamp((at.y - m.y) / (u.chassis.height - lowered(u)), 0, 1);
   const legs = h < 0.45;
   const yaw = m.heading + (legs ? 0 : m.torsoYaw);
   const side = ((at.x - m.x) * Math.cos(yaw) - (at.z - m.z) * Math.sin(yaw)) / u.chassis.radius;
@@ -208,7 +219,7 @@ export function rayUnit(o: Vec3, d: Vec3, max: number, u: Unit, pad = 0): number
     far = Math.min(far, (-b + root) / a);
   }
   const bottom = m.y - pad;
-  const top = m.y + u.chassis.height + pad;
+  const top = m.y + u.chassis.height - lowered(u) + pad;
   if (Math.abs(d.y) < 1e-9) return o.y >= bottom && o.y <= top && near <= far ? near : null;
   const t1 = (bottom - o.y) / d.y;
   const t2 = (top - o.y) / d.y;

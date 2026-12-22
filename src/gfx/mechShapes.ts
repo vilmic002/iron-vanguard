@@ -229,6 +229,42 @@ function weaponShape(b: ShapeBuilder, g: ShapeBuilder, w: WeaponSpec, at: { x: n
   const length = barrelLength(w);
   const k = 0.75 + w.size * 0.25;
   const { x, y, z } = at;
+  if (w.shot === 'blade') {
+    b.box(0.62, 0.62, 1.1, [x, y, z + 0.1], { color: p.second }).box(0.34, 0.86, 0.36, [x, y, z - 0.6], { color: DARK }).barrel(0.16, 0.7, [x, y, z - 0.5], { color: METAL });
+    g.box(0.1, 0.5, 5.2, [x, y, z - 3.6], { color: 0x58d0ff, top: [1, 0.96], bevel: 0.03 }).box(0.05, 0.22, 5.6, [x, y, z - 3.75], { color: 0xffffff, bevel: 0.02 });
+    b.box(0.13, 0.13, 4.6, [x, y - 0.3, z - 3], { color: METAL, bevel: 0.03 });
+    return;
+  }
+  if (w.shot === 'saw') {
+    b.box(0.8, 0.9, 1.4, [x, y, z], { color: p.second }).box(0.5, 0.36, 0.6, [x, y + 0.6, z - 0.2], { color: 0xd8a020 }).barrel(0.09, 0.9, [x + 0.3, y + 0.5, z + 0.5], { color: BLACK });
+    b.box(0.16, 0.78, 4.2, [x, y, z - 2.7], { color: METAL, bevel: 0.05 }).axle(0.46, 0.18, [x, y, z - 4.7], { color: METAL });
+    // Teeth all around the bar
+    for (let i = 0; i < 9; i++) for (const s of [-1, 1]) b.box(0.24, 0.24, 0.26, [x, y + s * 0.47, z - 0.95 - i * 0.44], { color: i % 2 ? 0xc8c8c0 : BLACK, rot: [0.7, 0, 0], bevel: 0.02 });
+    return;
+  }
+  if (w.shot === 'hammer') {
+    b.box(0.7, 0.7, 1.2, [x, y, z], { color: p.second }).barrel(0.2, 3, [x, y, z - 0.4], { color: METAL }).box(1.5, 2.3, 1.5, [x, y, z - 3.7], { color: DARK, bevel: 0.16 })
+      .box(1.6, 0.34, 1.6, [x, y + 0.7, z - 3.7], { color: p.accent, bevel: 0.06 }).box(1.6, 0.34, 1.6, [x, y - 0.7, z - 3.7], { color: p.accent, bevel: 0.06 }).box(1.2, 1.9, 0.4, [x, y, z - 4.6], { color: METAL, bevel: 0.1 });
+    g.box(1.54, 0.12, 1.54, [x, y, z - 3.7], { color: 0xff8030 });
+    return;
+  }
+  if (w.shot === 'prism') {
+    b.box(0.9, 0.7, 1.4, [x, y, z + 0.1], { color: p.main }).box(1.2, 0.5, 0.7, [x, y, z - length * 0.7], { color: DARK }).barrel(0.2, length * 0.7, [x, y, z], { color: METAL });
+    [0xff4040, 0xffc040, 0x50ff60, 0x40b0ff, 0xb060ff].forEach((color, i) => g.box(0.17, 0.28, 0.06, [x + (i - 2) * 0.21, y, z - length * 0.7 - 0.37], { color }));
+    return;
+  }
+  if (w.shot === 'flame') {
+    b.box(0.5, 0.5, 1.1, [x, y, z + 0.1], { color: p.second }).axle(0.3, 0.9, [x, y - 0.42, z + 0.1], { color: 0xb04a30 }).barrel(0.15, length, [x, y, z], { color: METAL }).barrel(0.27, 0.4, [x, y, z - length + 0.3], { color: DARK });
+    g.barrel(0.06, 0.1, [x, y - 0.2, z - length], { color: 0xffa040, sides: 6 });
+    return;
+  }
+  if (w.shot === 'lance') {
+    for (const s of [-1, 1]) b.box(0.18, 0.6, length * 1.5, [x + s * 0.26, y, z - length * 0.75], { color: METAL, top: [1, 1] });
+    b.box(0.9, 0.9, 1.5, [x, y, z + 0.1], { color: p.main });
+    for (let i = 0; i < 4; i++) b.box(0.86, 0.86, 0.2, [x, y, z - length * (0.25 + i * 0.32)], { color: DARK });
+    g.box(0.14, 0.16, length * 1.35, [x, y, z - length * 0.75], { color: 0x90e0ff });
+    return;
+  }
   if (w.shot === 'mortar') {
     // Three stubby tubes that point upwards
     b.box(1.5, 0.5, 1.4, [x, y - 0.1, z], { color: p.main, bevel: 0.08 });

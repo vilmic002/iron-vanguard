@@ -88,6 +88,9 @@ const STYLES: Record<string, Style> = {
   heli: { keep: 0.4, near: 70, far: 130, course: [0.25, 1.3, 1.9], swing: 5, volley: 2, nerve: 0 },
 };
 
+/** Carries a blade, a saw or a hammer and comes close to use it. */
+const BRAWLER: Style = { keep: 0, near: 8, far: 8, course: [0.1, 0.15, 0.6], swing: 5, volley: 2, nerve: 0 };
+
 const axis = (v: number) => clamp(v, -1, 1);
 
 function chooseTarget(u: Unit, ai: AiState, battle: Battle): Unit | null {
@@ -101,7 +104,7 @@ function chooseTarget(u: Unit, ai: AiState, battle: Battle): Unit | null {
     const d = distance2d(u.mech, other.mech) * (u.chassis.id === 'flak' ? (other.mech.airborne ? 0.45 : 1.3) : 1);
     if (d > (ai.alerted ? ai.sight * 2 : ai.sight)) continue;
     // Prefer near targets, stay with the current one, and favour the player a little.
-    const s = d * (other === u.target ? 0.7 : 1) * (other.player ? 0.85 : 1) * (other.chassis.kind === 'mech' ? 1 : 1.25);
+    const s = d * (other === u.target ? 0.7 : 1) * (other.player ? 0.85 : 1) * (other.chassis.kind === 'mech' ? 1 : 1.25) * (other.hologram !== null ? 0.5 : 1);
     if (s < score) {
       score = s;
       best = other;
@@ -119,7 +122,7 @@ function watch(u: Unit, ai: AiState, battle: Battle, dt: number): Unit | null {
     if (other.team === u.team || !alive(other)) continue;
     // Air defence sees whoever flies much better.
     const v = visibility(u, other, sight * (u.chassis.id === 'flak' && other.mech.airborne ? 1.8 : 1), battle.arena);
-    const s = v * (other === u.target ? 1.5 : 1) * (other.player ? 1.15 : 1);
+    const s = v * (other === u.target ? 1.5 : 1) * (other.player ? 1.15 : 1) * (other.hologram !== null ? 1.6 : 1);
     if (s <= score) continue;
     score = s;
     best = other;
@@ -158,7 +161,8 @@ function steer(u: Unit, wanted: number, side: number, battle: Battle): number {
 export function think(u: Unit, battle: Battle, dt: number): AiOrders {
   const ai = u.ai!;
   const m = u.mech;
-  const style = u.player ? NORMAL : (STYLES[u.chassis.id] ?? NORMAL);
+  const brawler = !u.player && u.mounts.some((w) => w.spec.melee && mountAlive(u, w));
+  const style = u.player ? NORMAL : brawler ? BRAWLER : (STYLES[u.chassis.id] ?? NORMAL);
   const { arena, random, time } = battle;
   ai.hold -= dt;
   ai.sideTimer -= dt;
@@ -240,6 +244,8 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
         // Circle; close in or back off to stay at the preferred distance.
         const offset = ai.retreat > 0.01 ? 2.7 : style.course[distance > preferred * 1.15 ? 0 : distance > preferred * 0.65 ? 1 : 2];
         course = flies ? direct + offset * ai.side : steer(u, direct + offset * ai.side, ai.side, battle);
+        // Enemies walk a stretch, then stand and shoot, instead of running circles without a break.
+        if (u.team === 1 && u.chassis.kind === 'mech' && !brawler && ai.retreat <= 0.01 && distance < preferred * 1.15) throttle = ai.sideTimer < style.swing * 0.45 ? 0 : 0.8;
       } else {
         course = path(target ? `u${target.id}` : `b${ai.siege!.id}`, goalPoint) ?? direct;
       }
@@ -283,8 +289,8 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
 
     // Jump now and then in a fight, and always when stuck.
     if (u.mobility.jetTime > 0) {
-      if (ai.jump <= 0 && m.fuel > 0.95 && ai.retreat <= 0.01 && ((target && ai.canSee) || ai.reverse > 0)) ai.jump = 9 + random() * 14;
-      controls.jets = ai.jump > 8.4 && m.fuel > 0.25 && (!battle.guarded || target !== null || ai.reverse > 0);
+      if (ai.jump <= 0 && m.fuel > 0.95 && ai.retreat <= 0.01 && ((target && ai.canSee) || ai.reverse > 0)) ai.jump = 9 + random() * 14 + (u.team === 1 ? 14 : 0);
+      controls.jets = ai.jump > (u.team === 1 ? 22.4 : 8.4) && m.fuel > 0.25 && (!battle.guarded || target !== null || ai.reverse > 0);
     }
   }
 
@@ -319,13 +325,13 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
   if (ai.canSee && aligned && ai.hold <= 0) {
     let heat = u.heat;
     for (const w of guns) {
-      if (w.cooldown > 0 || distance > w.spec.range * 0.92 || heat + w.spec.heat > u.heatCap * 0.85) continue;
+      if (w.cooldown > 0 || distance > (w.spec.melee ? w.spec.range + 1.5 : w.spec.range * 0.92) || heat + w.spec.heat > u.heatCap * 0.85) continue;
       if (w.spec.shot === 'guided' && (target ? u.lock < 1 : false)) continue;
       fire.push(w);
       heat += w.spec.heat;
       if (fire.length >= style.volley && w.spec.shot !== 'bullet') break;
     }
-    if (fire.some((w) => w.spec.shot !== 'bullet')) ai.hold = 0.5 + (1.6 - ai.skill) * (0.4 + random());
+    if (fire.some((w) => w.spec.shot !== 'bullet' && !w.spec.flow)) ai.hold = 0.5 + (1.6 - ai.skill) * (0.4 + random());
   }
   return { controls, aim, fire };
 }

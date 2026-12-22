@@ -25,12 +25,12 @@ describe('equipment used by hand', () => {
   });
 
   it('flares lead missiles astray and break the lock', () => {
-    const b = battle('flares');
+    const b = battle(null);
     const { player } = b;
     const truck = b.addVehicle(1, 'truck', { x: player.mech.x, z: player.mech.z - 250 }, { sight: 900 });
     for (let i = 0; i < 60 * 30 && !b.projectiles.some((p) => p.target === player); i++) b.step(NO_INPUT, 1 / 60);
     expect(b.projectiles.some((p) => p.target === player)).toBe(true);
-    b.activate();
+    b.flare();
     b.step(NO_INPUT, 1 / 60);
     expect(b.projectiles.some((p) => p.target === player)).toBe(false);
     expect(truck.lock).toBeLessThan(0.1);
@@ -94,6 +94,7 @@ describe('sniper mode', () => {
   it.each(PLACES)('a shot at the %s hits it', (id, side, height) => {
     const b = missionBattle('range', defaultLoadout('lelek'), 1);
     b.assist = 2;
+    b.tracking = false;
     const foe = b.units.find((u) => u.chassis.id === 'kondor')!;
     const m = b.player.mech;
     Object.assign(m, { x: foe.mech.x, z: foe.mech.z + 300, heading: 0, torsoYaw: 0, torsoPitch: 0 });

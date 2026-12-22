@@ -1,4 +1,5 @@
 import { PAINTS } from '../gfx/mechShapes';
+import { SPECIALS } from '../sim/abilities';
 import { DIFFICULTIES, buy, type Save, type Settlement } from '../sim/campaign';
 import { CHASSIS, CHASSIS_IDS, SECTION_NAMES, type ChassisId, type Hardpoint } from '../sim/chassis';
 import {
@@ -398,7 +399,7 @@ export class Menus {
 
   private settings(): string {
     const { settings: s } = this.host;
-    const flag = (key: 'vibration' | 'invert' | 'rightBumper' | 'music' | 'voice' | 'crt' | 'fps' | 'intro', label: string, note = '') => this.row(label, s[key] ? 'On' : 'Off', () => {
+    const flag = (key: 'vibration' | 'invert' | 'rightBumper' | 'music' | 'voice' | 'crt' | 'fps' | 'hints' | 'intro', label: string, note = '') => this.row(label, s[key] ? 'On' : 'Off', () => {
       s[key] = !s[key];
       this.host.store();
     }, note);
@@ -408,6 +409,7 @@ export class Menus {
         s.quality = cycle(s.quality, by, QUALITIES.length);
         this.host.store();
       }, this.host.resolution())
+      + flag('hints', 'Show D-pad functions', 'on the right screen')
       + flag('fps', 'Show fps', 'and share of full resolution')
       + this.row('Language', s.language === 'sk' ? 'Slovenčina' : 'English', () => {
         s.language = s.language === 'sk' ? 'en' : 'sk';
@@ -503,7 +505,7 @@ export class Menus {
     const c = CHASSIS[this.view];
     const l = this.loadout;
     const owned = save.owned.includes(this.view);
-    const side = `${this.bar(this.tab)}<div class="stage"></div><div class="turn"><i data-turn="-1">◀</i><i data-turn="1">▶</i></div><div class="name"><b>${t(c.name)}</b><span>${t(c.role)} · ${c.tons} t</span></div><div class="stats"></div>`;
+    const side = `${this.bar(this.tab)}<div class="stage"></div><div class="turn"><i data-turn="-1">◀</i><i data-turn="1">▶</i></div><div class="name"><b>${t(c.name)}</b><span>${t(c.role)} · ${c.tons} t</span><small>${t('hold D-pad →')}: <b>${t(SPECIALS[c.id as ChassisId].name)}</b>. ${t(SPECIALS[c.id as ChassisId].text)}</small></div><div class="stats"></div>`;
     if (this.picking) return `${side}<section>${this.picker(this.picking)}<div class="detail"></div><div class="bottom">${this.action(Btn.B, 'Cancel', () => this.cancel())}<span class="hint"><kbd>A</kbd>${t('Install')}</span></div></section>`;
     const body = [() => this.labMech(l), () => this.labWeapons(l), () => this.labSystems(l)][this.tab - 1]!();
     const bad = problems(l)[0];
@@ -695,6 +697,15 @@ const NOTES: Partial<Record<WeaponId, string>> = {
   mortar: 'Fires over hills at the selected target, damages everything nearby',
   guided10: 'Needs a lock on the target', guided20: 'Needs a lock on the target',
   rockets6: 'Unguided, best at short range', gauss: 'Almost no heat',
+  flame: 'Heats its target up; hold the trigger, pull it lightly to save heat',
+  beam: 'Hold it on one spot: it grows hotter and cuts faster and faster',
+  prism: 'Seven coloured rays side by side, all hit a big target up close',
+  saber: 'Leaps at an enemy in front. Pull the trigger lightly for a quick cut, deep for a heavy one',
+  plasma: 'The deeper the trigger, the stronger the shot, its heat and its reload',
+  lance: 'Goes through everybody in line. The deeper the trigger, the stronger the shot',
+  saw: 'Hold it into the enemy. The deeper the trigger, the faster it runs',
+  hammer: 'Slow, but a full blow knocks the enemy off balance for two seconds',
+  swarm: 'Twelve small missiles share out all marked enemies in front of you',
 };
 const describe = (id: WeaponId) => {
   const w = WEAPONS[id];

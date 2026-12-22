@@ -1,12 +1,13 @@
 import {
-  AdditiveBlending, BoxGeometry, BufferAttribute, Color, DynamicDrawUsage, Group, IcosahedronGeometry, InstancedBufferAttribute,
+  AdditiveBlending, BoxGeometry, BufferAttribute, Color, CylinderGeometry, DynamicDrawUsage, Group, IcosahedronGeometry, InstancedBufferAttribute,
   InstancedBufferGeometry, InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, NormalBlending, Object3D, PointLight,
   ShaderMaterial, Vector3, type Texture,
 } from 'three';
+import { SMOKE } from '../sim/abilities';
 import type { Building } from '../sim/arena';
 import type { BattleEvent, Projectile } from '../sim/battle';
 import { alive, condition, sectionAlive, torsoPoint, type Unit } from '../sim/unit';
-import { along, type Vec3 } from '../sim/vec';
+import { along, towards, type Vec3 } from '../sim/vec';
 import type { WeaponSpec } from '../sim/weapons';
 
 const BEAM_LIFE = 0.42;
@@ -128,7 +129,8 @@ interface Style {
 
 /** Small lasers are red, medium ones green, large ones blue. */
 export const LASER_COLORS = [0xff3522, 0x3dff55, 0x3f8cff] as const;
-export const beamColor = (w: WeaponSpec) => (w.shot === 'pulse' ? 0xb060ff : LASER_COLORS[w.damage < 5 ? 0 : w.damage < 10 ? 1 : 2]);
+const HOT = new Color(0xc8a0ff);
+export const beamColor = (w: WeaponSpec) => (w.shot === 'pulse' ? 0xb060ff : w.shot === 'beam' ? 0xff5a28 : w.shot === 'prism' ? 0xffffff : w.shot === 'flame' ? 0xff8a30 : LASER_COLORS[w.damage < 5 ? 0 : w.damage < 10 ? 1 : 2]);
 
 /** Beams, projectiles, explosions, smoke, dust, debris and flashes. */
 export class Effects {
@@ -137,6 +139,7 @@ export class Effects {
   private readonly fire: SpriteBatch;
   private readonly shells: InstancedMesh;
   private readonly debris: InstancedMesh;
+  private readonly mined: InstancedMesh;
   private readonly chunks: { p: Vector3; v: Vector3; r: Vector3; size: number; age: number; life: number }[] = [];
   private readonly beams: { core: Mesh<BoxGeometry, MeshBasicMaterial>; halo: Mesh<BoxGeometry, MeshBasicMaterial>; age: number; width: number; life: number }[] = [];
   private readonly lights: { light: PointLight; age: number; life: number; power: number }[] = [];
@@ -156,8 +159,9 @@ export class Effects {
     };
     this.shells = pool(new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ toneMapped: false }), 160));
     this.debris = pool(new InstancedMesh(new IcosahedronGeometry(1, 0), new MeshStandardMaterial({ roughness: 0.9, flatShading: true }), 120));
-    this.group.add(this.smoke.mesh, this.fire.mesh, this.shells, this.debris);
-    for (let i = 0; i < 26; i++) {
+    this.mined = pool(new InstancedMesh(new CylinderGeometry(0.75, 1, 0.45, 10), new MeshStandardMaterial({ roughness: 0.6 }), 48));
+    this.group.add(this.smoke.mesh, this.fire.mesh, this.shells, this.debris, this.mined);
+    for (let i = 0; i < 36; i++) {
       const make = () => {
         const mesh = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
         mesh.visible = false;
@@ -293,14 +297,44 @@ export class Effects {
         case 'flush':
           this.emit(this.smoke, torsoPoint(e.unit, { x: spread(1.4), y: 1.5, z: 2 }), 1, { color: 0xe8f4ff, size: 1.2, speed: 1.5, life: 0.9, growth: 3, lift: 3, alpha: 0.35 });
           break;
-        case 'device': {
-          if (e.unit.device !== 'flares') break;
+        case 'flares': {
           const at = torsoPoint(e.unit, { x: 0, y: 3, z: 2 });
           this.emit(this.fire, at, 16, { color: 0xfff0c0, power: 2.4, size: 1.8, speed: 15, life: 2.6, lift: 13, gravity: 11, drag: 0.5, scatter: 1 });
           this.emit(this.smoke, at, 12, { color: 0xd8d4cc, size: 1.6, speed: 9, life: 2.4, growth: 2.6, lift: 8, alpha: 0.5 });
           this.flash(at, 0xfff0c0, 900, 0.8);
           break;
         }
+        case 'device':
+          if (e.unit.device === 'smoke') this.screen(e.unit.mech);
+          else if (e.unit.device === 'repair') this.sparks(torsoPoint(e.unit, { x: 0, y: 2, z: 0 }), 14, 0x90d0ff);
+          break;
+        case 'pulse':
+          this.flash(e.at, 0x80b8ff, 1600, 0.5);
+          for (let i = 0; i < 46; i++) {
+            const a = (i / 46) * 6.283;
+            const to = { x: e.at.x + Math.cos(a) * 9, y: e.at.y + spread(2), z: e.at.z + Math.sin(a) * 9 };
+            if (i % 4 === 0) this.beam(e.at, { x: e.at.x + Math.cos(a) * 34, y: e.at.y + spread(5), z: e.at.z + Math.sin(a) * 34 }, 0x70b0ff, 0.8, 0.25);
+            this.color.set(0x70b8ff);
+            this.fire.add({ ...to, vx: Math.cos(a) * 130, vy: 0, vz: Math.sin(a) * 130, size: 4, growth: 9, rotation: a, spin: 0, r: this.color.r * 1.6, g: this.color.g * 1.6, b: this.color.b * 1.6, alpha: 0.7, gravity: 0, drag: 0.7, age: 0, life: 0.75 });
+          }
+          break;
+        case 'scan': {
+          const at = torsoPoint(e.unit, { x: 0, y: 2, z: 0 });
+          this.color.set(0x50ff90);
+          for (let i = 0; i < 40; i++) {
+            const a = (i / 40) * 6.283;
+            this.fire.add({ x: at.x + Math.cos(a) * 6, y: at.y, z: at.z + Math.sin(a) * 6, vx: Math.cos(a) * 170, vy: 0, vz: Math.sin(a) * 170, size: 3, growth: 10, rotation: a, spin: 0, r: this.color.r, g: this.color.g, b: this.color.b, alpha: 0.4, gravity: 0, drag: 0, age: 0, life: 1.1 });
+          }
+          break;
+        }
+        case 'hologramOver': {
+          const { x, y, z } = e.unit.mech;
+          this.emit(this.fire, { x, y: y + e.unit.chassis.height * 0.5, z }, 26, { color: 0x60c0ff, power: 1.4, size: 1.6, speed: 5, life: 0.6, scatter: 3 });
+          break;
+        }
+        case 'staggered':
+          this.dustCloud(e.unit.mech, 12, 2.4);
+          break;
         case 'absorbed':
           this.flash(torsoPoint(e.unit, { x: 0, y: 1, z: 0 }), 0x50a0ff, 260, 0.2);
           break;
@@ -311,8 +345,70 @@ export class Effects {
     }
   }
 
+  /** A wall of smoke that stands for a while. */
+  private screen({ x, y, z }: Vec3): void {
+    for (let i = 0; i < 64; i++) {
+      const [a, r] = [Math.random() * 6.283, Math.sqrt(Math.random()) * SMOKE.radius * 0.85];
+      this.emit(this.smoke, { x: x + Math.cos(a) * r, y: y + between(1, 11), z: z + Math.sin(a) * r }, 1, { color: 0xb4b8b8, size: 11, speed: 0.7, life: SMOKE.time * 1.05, growth: 0.6, lift: 0.05, drag: 0.3, alpha: 0.62, scatter: 1 });
+    }
+  }
+
   private muzzle(w: WeaponSpec, from: Vec3, to: Vec3): void {
+    const level = w.level ?? 1;
     switch (w.shot) {
+      case 'beam': {
+        // From dull red to violet white while the emitter warms up; it flickers around its core.
+        const warm = w.ray ?? 0;
+        const color = this.color.set(0xff3a18).lerp(HOT, warm).getHex();
+        this.beam(from, to, color, (0.5 + warm * 0.9) * (0.55 + 0.45 * level), 0.14);
+        const [far, wild] = [Math.hypot(to.x - from.x, to.z - from.z), 0.35 + warm * 0.5];
+        let last = from;
+        for (let i = 1; i <= 3; i++) {
+          const k = Math.min(1, (i * 22) / far);
+          const next = { x: from.x + (to.x - from.x) * k + spread(wild), y: from.y + (to.y - from.y) * k + spread(wild), z: from.z + (to.z - from.z) * k + spread(wild) };
+          this.beam(last, next, color, 0.22, 0.12);
+          last = next;
+        }
+        this.emit(this.fire, from, 1, { color, power: 1.6, size: 2 + warm * 2, speed: 0.4, life: 0.16 });
+        this.flash(from, color, 120 + warm * 260, 0.16);
+        break;
+      }
+      case 'prism': {
+        const color = this.color.setHSL(((w.ray ?? 1) - 1) / 8.5, 1, 0.55).getHex();
+        this.beam(from, to, color, 1.05, 0.55);
+        this.emit(this.fire, from, 1, { color, power: 1.5, size: 3, speed: 1.4, life: 0.4, growth: 2 });
+        if (w.ray === 4) this.flash(from, 0xffffff, 520, 0.4);
+        break;
+      }
+      case 'lance':
+        this.beam(from, to, 0xc8f0ff, 0.5 + level * 0.9, 0.5);
+        this.beam(from, to, 0x3f7dff, 1.2 + level * 1.6, 0.22);
+        for (let i = 1; i < 8; i++) this.emit(this.fire, along(from, towards(from, to).dir, i * 7), 2, { color: 0x70b0ff, power: 1.2, size: 2.4, speed: 3, life: 0.5, growth: 2, alpha: 0.6 });
+        this.emit(this.smoke, from, 6, { color: 0xb8c4d0, size: 1.6, speed: 5, life: 1, growth: 3, alpha: 0.4 });
+        this.flash(from, 0xa0d0ff, 900 * level, 0.3);
+        break;
+      case 'flame': {
+        const { dir, distance } = towards(from, to);
+        for (let i = 0; i < 4; i++) {
+          this.color.set(i ? 0xff7a1c : 0xffd070);
+          const [v, wild] = [between(52, 74), 5];
+          this.fire.add({
+            x: from.x, y: from.y, z: from.z, vx: dir.x * v + spread(wild), vy: dir.y * v + spread(wild) + 2, vz: dir.z * v + spread(wild), size: 1.1, growth: 9 * level, rotation: Math.random() * 6.28, spin: spread(3),
+            r: this.color.r * 1.6, g: this.color.g * 1.6, b: this.color.b * 1.6, alpha: 0.75, gravity: -3, drag: 0.9, age: 0, life: Math.min(1, distance / 60 + 0.12),
+          });
+        }
+        if (Math.random() < 0.4) this.emit(this.smoke, along(from, dir, Math.min(distance, 38)), 1, { color: 0x2a2624, size: 3, speed: 3, life: 1.4, growth: 3, lift: 5, alpha: 0.4 });
+        this.flash(from, 0xff8030, 260, 0.16);
+        break;
+      }
+      case 'blade':
+        this.flash(to, 0x60d8ff, 700 * level, 0.25);
+        break;
+      case 'saw':
+        if (Math.random() < 0.3) this.emit(this.smoke, from, 1, { color: 0x3a3836, size: 0.7, speed: 1, life: 0.8, growth: 1.6, lift: 2, alpha: 0.4 });
+        break;
+      case 'hammer':
+        break;
       case 'laser':
       case 'pulse': {
         const color = beamColor(w);
@@ -366,6 +462,24 @@ export class Effects {
     }
   }
 
+  /** Mines on the ground, each with a blinking light. */
+  mines(list: readonly (Vec3 & { age: number })[]): void {
+    const { o } = this;
+    const n = Math.min(48, list.length);
+    for (let i = 0; i < n; i++) {
+      const m = list[i]!;
+      const fall = Math.max(0, 1 - m.age * 2.5) ** 2 * 20;
+      o.position.set(m.x, m.y + 0.25 + fall, m.z);
+      o.rotation.set(0, i, 0);
+      o.scale.setScalar(1);
+      o.updateMatrix();
+      this.mined.setMatrixAt(i, o.matrix);
+      this.mined.setColorAt(i, this.color.set(0x4a4c40));
+      if (m.age > 1.2 && (m.age + i * 0.13) % 1 < 0.06) this.emit(this.fire, { x: m.x, y: m.y + 0.8, z: m.z }, 1, { color: 0xff3020, power: 1.8, size: 1.3, speed: 0, life: 0.22, scatter: 0 });
+    }
+    this.commit(this.mined, n);
+  }
+
   /** Exhaust of the dropship. */
   thrust(at: Vec3, scale: number): void {
     this.emit(this.fire, at, 2, { color: 0x80b8ff, power: 1.8, size: 2.4 * scale, speed: 1, life: 0.2, lift: -26 * scale, scatter: 0.3 });
@@ -386,7 +500,40 @@ export class Effects {
   }
 
   private hit(w: WeaponSpec, at: Vec3, metal: boolean, building: boolean): void {
+    const level = w.level ?? 1;
     switch (w.shot) {
+      case 'beam':
+        this.sparks(at, 3, 0xffc090);
+        this.emit(this.fire, at, 1, { color: 0xff9a50, power: 1.8, size: 1.8 + (w.ray ?? 0) * 1.6, speed: 0.6, life: 0.2 });
+        if (Math.random() < 0.5) this.emit(this.smoke, at, 1, { color: 0x4a4540, size: 1.1, speed: 1, life: 1.2, growth: 1.8, lift: 2, alpha: 0.5 });
+        return;
+      case 'prism':
+        this.emit(this.fire, at, 3, { color: this.color.setHSL(((w.ray ?? 1) - 1) / 8.5, 1, 0.55).getHex(), power: 1.7, size: 2.2, speed: 3, life: 0.35, growth: 2 });
+        if (metal) this.sparks(at, 3);
+        return;
+      case 'flame':
+        this.emit(this.fire, at, 1, { color: 0xff7a20, power: 1.3, size: 3, speed: 2, life: 0.6, growth: 2, lift: 3, scatter: 1.4 });
+        return;
+      case 'blade':
+        this.flash(at, 0x70d8ff, 900 * level, 0.3);
+        this.sparks(at, Math.ceil(26 * level), 0xa0e8ff);
+        this.emit(this.fire, at, 5, { color: 0x60c8ff, power: 1.8, size: 2.6, speed: 5, life: 0.3, growth: 3 });
+        this.emit(this.smoke, at, 3, { color: 0x4a4540, size: 1.6, speed: 2, life: 1.6, growth: 2, lift: 2, alpha: 0.5 });
+        return;
+      case 'saw':
+        this.sparks(at, 7, 0xffb050);
+        if (Math.random() < 0.3) this.scatter(at, 1, 0.18, 8);
+        if (Math.random() < 0.25) this.flash(at, 0xffa040, 200, 0.12);
+        return;
+      case 'hammer':
+        this.explosion(at, 0.6 + level * 0.7, false);
+        this.scatter(at, Math.ceil(8 * level), 0.4, 12);
+        this.dustCloud(at, 6, 1.8);
+        return;
+      case 'lance':
+        this.explosion(at, 0.7 + level * 0.5, false);
+        this.sparks(at, 14, 0xa0d8ff);
+        return;
       case 'arc':
         this.flash(at, 0x80b8ff, 420, 0.25);
         this.sparks(at, 16, 0xa0d0ff);
@@ -506,7 +653,7 @@ export class Effects {
       o.position.set(p.x, p.y, p.z);
       const ahead = along(p, p.dir, 1);
       o.lookAt(ahead.x, ahead.y, ahead.z);
-      const w = shot === 'mortar' ? 0.42 : missile ? 0.17 : shot === 'plasma' ? 0.55 : 0.12 + size * 0.07;
+      const w = shot === 'mortar' ? 0.42 : missile ? (shot === 'swarm' ? 0.11 : 0.17) : shot === 'plasma' ? 0.55 : 0.12 + size * 0.07;
       o.scale.set(w, w, missile ? 1 : shot === 'plasma' ? 2.2 : shot === 'slug' ? 12 : 4.5);
       o.updateMatrix();
       this.shells.setMatrixAt(n, o.matrix);
@@ -517,7 +664,7 @@ export class Effects {
         if (Math.random() < dt * 30) this.emit(this.smoke, p, 1, { color: 0x9a948c, size: 0.6, speed: 0.2, life: 0.8, growth: 1, alpha: 0.35, scatter: 0.1 });
       } else if (missile) {
         this.emit(this.fire, p, 1, { color: 0xff9040, power: 1.6, size: 0.9, speed: 0, life: 0.06, scatter: 0 });
-        if (Math.random() < dt * 42) this.emit(this.smoke, p, 1, { color: 0xc8c4bc, size: 0.7, speed: 0.4, life: 1.1, growth: 1.3, alpha: 0.42, scatter: 0.1 });
+        if (Math.random() < dt * (shot === 'swarm' ? 20 : 42)) this.emit(this.smoke, p, 1, { color: 0xc8c4bc, size: 0.7, speed: 0.4, life: 1.1, growth: 1.3, alpha: 0.42, scatter: 0.1 });
       } else if (shot === 'plasma') {
         this.emit(this.fire, p, 2, { color: 0x4a90ff, power: 1.8, size: 2.6, speed: 0.5, life: 0.2, scatter: 0.5 });
       }

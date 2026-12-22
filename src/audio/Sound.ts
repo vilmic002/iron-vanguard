@@ -1,7 +1,7 @@
 import type { Battle, BattleEvent } from '../sim/battle';
 import type { MechState } from '../sim/mech';
 import { alive, sectionAlive } from '../sim/unit';
-import type { WeaponId } from '../sim/weapons';
+import type { WeaponId, WeaponSpec } from '../sim/weapons';
 import { getLanguage, t } from '../i18n';
 import COMPUTER1 from './computer1.json';
 import computer1 from './computer1.pack?url';
@@ -39,6 +39,9 @@ const SHOTS: Record<WeaponId, readonly [effect: Effect, gain: number, pitch?: nu
   laserS: ['laserS', 0.42], laserM: ['laserM', 0.55], laserL: ['laserL', 0.78], pulse: ['pulse', 0.42], plasma: ['plasma', 0.95],
   gun: ['gun', 0.42], gunH: ['gunH', 0.62], cannonL: ['cannonL', 0.85], cannonH: ['cannonH', 1.05], gauss: ['gauss', 0.95],
   arc: ['plasma', 0.6, 1.7], scatter: ['cannonL', 1, 0.82], sniper: ['gauss', 1.15, 0.72], rifle: ['hitBeam', 0.5, 0.6], mortar: ['cannonH', 0.6, 1.35],
+  // Those with no loudness here are synthesised in `working`.
+  beam: ['pulse', 0], flame: ['rockets', 0], saw: ['tear', 0], prism: ['laserL', 0.34, 1.35], lance: ['gauss', 1.2, 0.85],
+  saber: ['pulse', 0], hammer: ['land', 0], swarm: ['missiles', 0.17, 1.5],
   rockets6: ['rockets', 0.5], guided10: ['missiles', 0.36], guided20: ['missiles', 0.4],
 };
 const HERE: Place = { gain: 1, pan: 0 };
@@ -346,6 +349,10 @@ export class Sound {
           if (e.spec.shot === 'scatter' && blasted.has(e.unit)) break;
           blasted.add(e.unit);
           const p = this.place(e.from, listener);
+          if (e.spec.flow) {
+            this.working(e.spec, p);
+            break;
+          }
           const [name, gain, pitch] = SHOTS[e.weapon];
           if (p.gain > 0.03) this.effect(name, gain * p.gain, p, pitch);
           if (e.weapon === 'arc') this.hiss(3800, 0.3, 0.16 * p.gain, p, 'highpass');
@@ -356,10 +363,17 @@ export class Sound {
             this.timers.mark = 0.07;
             this.effect(e.breach ? 'breach' : 'mark', e.breach ? 0.4 : 0.2);
           }
+          if (e.spec.flow && e.spec.shot !== 'saw') break;
           if (hits++ > 4) break;
           const p = this.place(e.at, listener);
           if (p.gain < 0.03) break;
           const big = Math.min(1, 0.35 + e.spec.damage / 16);
+          if (e.spec.melee) {
+            if (e.spec.shot === 'hammer') this.effect('struck', 1.1 * p.gain, p, 0.75), this.effect('hitBlast', 0.7 * p.gain, p, 0.8);
+            else if (e.spec.shot === 'blade') this.effect('tear', 0.75 * p.gain, p, 1.7), this.effect('hitBeam', 0.8 * p.gain, p, 0.8);
+            else if (Math.random() < 0.5) this.effect('hitMetal', 0.6 * p.gain, p, 0.7 + Math.random() * 0.5);
+            break;
+          }
           if (e.target?.player) this.effect('struck', 0.35 + big * 0.5);
           if (e.spec.type === 'energy') this.effect('hitBeam', 0.65 * big * p.gain, p);
           else if (e.spec.shot !== 'bullet' && e.spec.shot !== 'scatter') this.effect('hitBlast', 0.9 * big * p.gain, p);
@@ -396,10 +410,50 @@ export class Sound {
           break;
         case 'device':
           if (!e.unit.player) break;
-          if (e.unit.device === 'flares') this.hiss(1800, 0.8, 0.3, HERE, 'highpass');
+          if (e.unit.device === 'smoke') this.hiss(900, 1.6, 0.4, HERE);
+          else if (e.unit.device === 'repair') this.tones([520, 660, 520, 660], 'triangle', 0.07, 0.12);
+          else if (e.unit.device === 'emp') break;
           else if (e.unit.device === 'shield') this.tone('sine', 90, 420, 0.7, 0.2);
-          else this.shimmer(true);
+          else if (e.unit.device === 'cloak') this.shimmer(true);
           break;
+        case 'flares':
+          this.hiss(1800, 0.8, 0.3, HERE, 'highpass');
+          this.effect('rockets', 0.3, HERE, 1.6);
+          break;
+        case 'pulse':
+          this.tone('sine', 900, 30, 0.9, 0.4);
+          this.effect('plasma', 0.7, HERE, 0.6);
+          break;
+        case 'support':
+          this.tones([950, 1250, 1600], 'square', 0.03, 0.05);
+          // The aircraft comes from afar and passes above.
+          this.hiss(1600, 2.2, 0.35, HERE, 'bandpass', 1.1);
+          this.effect('rockets', 0.8, HERE, 0.45, 1.5);
+          break;
+        case 'mine':
+          this.tones([1900, 1900], 'square', 0.05, 0.05);
+          break;
+        case 'scan':
+          this.tone('sine', 1250, 1180, 1.4, 0.2);
+          this.tone('sine', 2500, 2360, 0.9, 0.06, 0, 0.02);
+          break;
+        case 'marked':
+          this.tones(e.on ? [1200, 1800] : [1200, 800], 'triangle', 0.1, 0.06);
+          break;
+        case 'special':
+          this.tone('sawtooth', 70, 420, 0.5, 0.12);
+          this.hiss(2600, 0.6, 0.12, HERE, 'bandpass');
+          break;
+        case 'specialOver':
+          this.tone('sine', 420, 110, 0.5, 0.1);
+          break;
+        case 'swing': {
+          const p = this.place(e.unit.mech, listener);
+          const heavy = e.spec.shot === 'hammer';
+          this.hiss(heavy ? 700 : 2400, heavy ? 0.5 : 0.3, 0.5 * p.gain, p, heavy ? 'lowpass' : 'bandpass', heavy ? 0.12 : 0.05);
+          if (!heavy) this.tone('sawtooth', 95, 240, 0.34, 0.16 * p.gain, p.pan);
+          break;
+        }
         case 'deviceOver':
           if (!e.unit.player) break;
           if (e.unit.device === 'cloak') this.shimmer(false);
@@ -466,6 +520,24 @@ export class Sound {
     } else source.connect(g);
     g.connect(p).connect(this.master);
     source.start(ctx.currentTime + delay);
+  }
+
+  /** Weapons that work without a pause: called ten times a second. */
+  private working(w: WeaponSpec, p: Place): void {
+    if (p.gain < 0.05) return;
+    const level = w.level ?? 1;
+    if (w.shot === 'flame') this.hiss(1100 + level * 500, 0.24, 0.3 * p.gain, p);
+    else if (w.shot === 'beam') {
+      const f = 150 + (w.ray ?? 0) * 260;
+      this.tone('sawtooth', f, f * 1.03, 0.15, 0.09 * p.gain, p.pan);
+      this.tone('sine', f * 4, f * 4.1, 0.15, 0.05 * p.gain, p.pan);
+      this.hiss(4200, 0.13, 0.07 * p.gain, p, 'highpass');
+    } else {
+      const f = 62 + level * 70 + Math.random() * 5;
+      this.tone('sawtooth', f, f * 0.94, 0.15, 0.24 * p.gain, p.pan);
+      this.tone('square', f * 3.02, f * 2.9, 0.14, 0.06 * p.gain, p.pan);
+      this.hiss(2600, 0.13, 0.08 * p.gain, p, 'bandpass');
+    }
   }
 
   private place(at: { x: number; z: number }, m: MechState): Place {

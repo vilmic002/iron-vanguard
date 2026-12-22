@@ -1,6 +1,6 @@
 import { t } from '../i18n';
 import { CHASSIS, type Chassis, type ChassisId, type Hardpoint } from './chassis';
-import { WEAPONS, WEAPON_IDS, type WeaponId } from './weapons';
+import { WEAPONS, WEAPON_IDS, weapon, type WeaponId } from './weapons';
 
 export const MODULES = {
   radar: { name: 'Advanced radar', tons: 1, text: 'Radar range 900 m instead of 600 m' },
@@ -8,15 +8,21 @@ export const MODULES = {
   jammer: { name: 'Jammer', tons: 1.5, text: 'Enemies aim less accurately, lock on more slowly, and their radar sees half as far' },
   interceptor: { name: 'Anti-missile system', tons: 1.5, text: 'Shoots down incoming missiles' },
   coolant: { name: 'Coolant tank', tons: 1, text: 'Twice as much coolant' },
-  flares: { name: 'Flares', tons: 1, text: 'Hold Y: incoming missiles and locks on you are lost' },
+  flares: { name: 'Flare pack', tons: 1, text: 'Four flares instead of two, reloaded almost twice as fast' },
   shield: { name: 'Energy shield', tons: 3, text: 'Hold Y: absorbs 45 damage for up to 7 s, costs heat' },
   cloak: { name: 'Cloak', tons: 3, text: 'Hold Y: on and off. Guards see you only from 14 to 45 m, the slower the nearer. Firing ends it' },
+  repair: { name: 'Repair drones', tons: 2.5, text: 'Hold Y: restore up to 60 armor in 12 s, worst part first' },
+  emp: { name: 'Shock pulse', tons: 2, text: 'Hold Y: shuts down every enemy within 95 m and destroys missiles' },
+  smoke: { name: 'Smoke launcher', tons: 1.5, text: 'Hold Y: a cloud that nobody sees through for 13 s' },
 } as const;
 export type ModuleId = keyof typeof MODULES;
 export const MODULE_IDS = Object.keys(MODULES) as ModuleId[];
 
 /** Equipment that the pilot switches on: seconds it works and seconds it recharges. A mech carries at most one. */
-export const DEVICES = { flares: { time: 1.5, reload: 14 }, shield: { time: 7, reload: 32 }, cloak: { time: 18, reload: 36 } } as const;
+export const DEVICES = {
+  shield: { time: 7, reload: 32 }, cloak: { time: 18, reload: 36 },
+  repair: { time: 12, reload: 50 }, emp: { time: 0.6, reload: 38 }, smoke: { time: 13, reload: 24 },
+} as const;
 export type DeviceId = keyof typeof DEVICES;
 export const isDevice = (id: ModuleId): id is DeviceId => id in DEVICES;
 export const SHIELD = 45;
@@ -59,13 +65,15 @@ export function usedTons(l: Loadout): number {
 }
 export const freeTons = (l: Loadout) => CHASSIS[l.chassis].tons - usedTons(l);
 
-export const fits = (h: Hardpoint, id: WeaponId) => WEAPONS[id].type === h.type && WEAPONS[id].size <= h.size;
+export const fits = (h: Hardpoint, id: WeaponId) => WEAPONS[id].type === h.type && WEAPONS[id].size <= h.size && (!weapon(id).melee || h.section === 'la' || h.section === 'ra');
 export const weaponsFor = (h: Hardpoint) => WEAPON_IDS.filter((id) => fits(h, id));
 
 /** Default trigger: lasers, cannons and heavy guns, rockets, guided missiles. */
 export function defaultGroup(id: WeaponId): Group {
-  const w = WEAPONS[id];
-  if (w.shot === 'guided') return 4;
+  const w = weapon(id);
+  if (w.shot === 'guided' || w.shot === 'swarm') return 4;
+  // The left trigger can be pulled lightly or hard.
+  if (w.melee) return 2;
   if (w.type === 'missile') return 3;
   return w.type === 'ballistic' ? 2 : 1;
 }

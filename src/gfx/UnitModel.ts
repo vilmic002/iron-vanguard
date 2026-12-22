@@ -1,9 +1,9 @@
 import {
-  Color, DoubleSide, Euler, IcosahedronGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Vector3, type BufferGeometry, type Object3D,
+  AdditiveBlending, Color, DoubleSide, Euler, IcosahedronGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Vector3, type BufferGeometry, type Object3D,
 } from 'three';
 import type { Chassis } from '../sim/chassis';
 import type { Loadout } from '../sim/loadout';
-import { strideAt, type MechState } from '../sim/mech';
+import { DUCK, strideAt, type MechState } from '../sim/mech';
 import { cloaked, sectionAlive, type Unit } from '../sim/unit';
 import { clamp, wrapAngle, type Vec3 } from '../sim/vec';
 import type { WeaponSpec } from '../sim/weapons';
@@ -15,7 +15,7 @@ export function glowWarm(power: number): void {
   materials?.armor.emissive.setScalar(power);
 }
 
-let materials: { armor: MeshStandardMaterial; burnt: MeshStandardMaterial; glow: MeshBasicMaterial; ghost: MeshBasicMaterial; field: MeshBasicMaterial } | null = null;
+let materials: { armor: MeshStandardMaterial; burnt: MeshStandardMaterial; glow: MeshBasicMaterial; ghost: MeshBasicMaterial; field: MeshBasicMaterial; light: MeshBasicMaterial } | null = null;
 function shared() {
   if (materials) return materials;
   const { map, normal } = armorSurface();
@@ -25,6 +25,7 @@ function shared() {
     burnt: new MeshStandardMaterial({ ...base, color: new Color(0.16, 0.14, 0.13), roughness: 0.95, metalness: 0.1 }),
     glow: new MeshBasicMaterial({ vertexColors: true, color: new Color(1.5, 1.5, 1.5) }),
     ghost: new MeshBasicMaterial({ color: 0x5a88a8, transparent: true, opacity: 0.13, depthWrite: false }),
+    light: new MeshBasicMaterial({ color: 0x58b8ff, transparent: true, opacity: 0.34, depthWrite: false, blending: AdditiveBlending }),
     field: new MeshBasicMaterial({ color: 0x2f7dff, transparent: true, opacity: 0.16, depthWrite: false, side: DoubleSide }),
   });
 }
@@ -48,6 +49,21 @@ export class Spring {
 
 /** Sink of the body after each footfall: 0 when a foot lands, 1 a third of a step later. */
 export const dip = (cycle: number) => Math.sin(Math.PI * (((cycle * 2) % 1) + (cycle < 0 ? 1 : 0)) ** 0.6);
+
+/** A blow with an arm: how long ago it began and how heavy it is. */
+export interface Swing {
+  age: number;
+  heavy: boolean;
+  level: number;
+}
+/** Raise of the arm over the time of a blow: it is drawn back, comes down fast and returns. In radians. */
+export function swingAngle({ age, heavy, level }: Swing): number {
+  const [wind, blow, back] = heavy ? [0.24, 0.12, 0.7] : [0.1, 0.12, 0.4];
+  const high = (heavy ? 1.9 : 1.3) * (0.5 + level * 0.5);
+  if (age < wind) return high * Math.sin((age / wind) * 1.57);
+  if (age < wind + blow) return high - (high + 0.45) * ((age - wind) / blow) ** 1.6;
+  return -0.45 * Math.max(0, 1 - (age - wind - blow) / back);
+}
 
 /** Place of a foot relative to the body: right, up, back, and its turn. */
 interface Foot {
@@ -84,7 +100,7 @@ export class UnitModel {
   private readonly body = new Group();
   private readonly top = new Group();
   private readonly legs: Leg[] = [];
-  private readonly arms: { mesh: Mesh; side: number; push: Spring }[] = [];
+  private readonly arms: { mesh: Mesh; side: number; push: Spring; swing: Swing | null; sawing: number }[] = [];
   private readonly glow: Mesh;
   private rotor: Mesh | null = null;
   private burnt = false;
@@ -120,7 +136,7 @@ export class UnitModel {
       for (const [g, side] of [[parts.armL, -1], [parts.armR, 1]] as const) {
         const arm = mesh(g);
         this.top.add(arm);
-        this.arms.push({ mesh: arm, side, push: new Spring(160, 16) });
+        this.arms.push({ mesh: arm, side, push: new Spring(160, 16), swing: null, sawing: 0 });
       }
       for (const side of [-1, 1]) {
         const [thigh, shin, foot] = [mesh(parts.thigh), mesh(parts.shin), mesh(parts.foot)];
@@ -178,6 +194,14 @@ export class UnitModel {
     if (arm) arm.push.velocity += strength * 2.4;
   }
 
+  /** Strike with the arm on one side, or keep a running saw stretched out. */
+  swing(side: number, w: WeaponSpec): void {
+    const arm = this.arms.find((a) => a.side === side);
+    if (!arm) return;
+    if (w.shot === 'saw') arm.sawing = 0.25;
+    else arm.swing = { age: 0, heavy: w.shot === 'hammer', level: w.level ?? 1 };
+  }
+
   flinch(damage: number, at: Vec3): void {
     const { x, z } = this.root.position;
     const yaw = this.root.rotation.y + this.top.rotation.y;
@@ -196,7 +220,7 @@ export class UnitModel {
     this.last = { speed: m.speed, heading: m.heading, airborne: m.airborne, vy: m.airborne ? m.vy : 0 };
     this.time += dt;
 
-    if (unit?.device) this.equipment(unit);
+    if (unit && (unit.device || unit.hologram !== null)) this.equipment(unit);
     this.root.position.set(m.x, m.y, m.z);
     this.root.rotation.set(0, m.heading, 0, 'YXZ');
     const nod = this.nod.step(0, dt);
@@ -260,7 +284,7 @@ export class UnitModel {
 
     const press = clamp(this.crouch.step(0, dt), -0.25, 1.5);
     const buckle = dead === null ? 0 : Math.min(1, dead / 0.5) * 0.9;
-    const hip = chassis.hip - 0.14 - pace * 0.2 - dip(m.cycle) * 0.32 * weight * effort - press - this.slump * 0.4 - buckle + breath * 0.012;
+    const hip = chassis.hip - 0.14 - pace * 0.2 - dip(m.cycle) * 0.32 * weight * effort - press - m.crouch * DUCK * chassis.hip - this.slump * 0.4 - buckle + breath * 0.012;
     const lean = this.lean.step(clamp(-acceleration * 0.0065, -0.13, 0.13) - run * 0.07 * Math.sign(m.speed) - this.air * clamp(m.speed * 0.012, -0.16, 0.16), dt);
     const roll = this.roll.step(clamp(this.turning * m.speed * 0.0055, -0.11, 0.11) - wave * 0.028 * effort, dt);
     // Weight moves over the leg that stands; the hips turn with the stride.
@@ -273,8 +297,13 @@ export class UnitModel {
 
     for (const arm of this.arms) {
       arm.mesh.visible = !unit || sectionAlive(unit, arm.side < 0 ? 'la' : 'ra');
-      const a = Math.cos(m.cycle * Math.PI * 2) * 0.05 * pace * arm.side - this.slump * 0.5 + press * 0.07 + breath * 0.006 * arm.side + this.air * 0.07;
+      let a = Math.cos(m.cycle * Math.PI * 2) * 0.05 * pace * arm.side - this.slump * 0.5 + press * 0.07 + breath * 0.006 * arm.side + this.air * 0.07;
       const y = SHOULDER[chassis.id]!;
+      if (arm.swing && (arm.swing.age += dt) > 1.4) arm.swing = null;
+      arm.sawing = Math.max(0, arm.sawing - dt);
+      const blow = (arm.swing ? swingAngle(arm.swing) : 0) + (arm.sawing > 0 ? 0.12 + Math.sin(this.time * 60) * 0.02 : 0);
+      if (arm.swing) top.rotation.y -= arm.side * blow * 0.16;
+      a += blow;
       arm.mesh.rotation.x = a;
       arm.mesh.position.set(0, y * (1 - Math.cos(a)), -y * Math.sin(a) + clamp(arm.push.step(0, dt), -0.1, 0.7));
     }
@@ -386,13 +415,15 @@ export class UnitModel {
 
   /** Cloak and shield as seen from outside. */
   private equipment(unit: Unit): void {
-    const { armor, ghost, field, glow } = shared();
-    const hide = cloaked(unit) && !this.burnt;
+    const { armor, ghost, field, glow, light } = shared();
+    const picture = unit.hologram !== null;
+    const hide = (picture || cloaked(unit)) && !this.burnt;
+    if (picture) this.root.visible = Math.sin(this.time * 47) > -0.93;
     if (hide !== this.hidden) {
       this.hidden = hide;
       this.root.traverse((o) => {
         if (!(o instanceof Mesh) || o === this.bubble || this.burnt) return;
-        o.material = hide ? ghost : o === this.glow ? glow : armor;
+        o.material = picture ? light : hide ? ghost : o === this.glow ? glow : armor;
         o.castShadow = !hide && o !== this.glow;
       });
     }
