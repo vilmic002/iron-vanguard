@@ -19,6 +19,17 @@ export interface ShapeOptions {
   sides?: number;
 }
 
+export interface HullOptions {
+  color: number;
+  bevel?: number;
+  nose?: number;
+  tail?: number;
+  crown?: number;
+  base?: number;
+  /** Turn around the vertical axis at `x`. */
+  yaw?: number;
+}
+
 /**
  * Builds hard-surface models out of bevelled boxes and cylinders, merged into one geometry.
  * Texture coordinates come from the position, so plates keep the same scale everywhere.
@@ -75,6 +86,45 @@ export class ShapeBuilder {
       for (let i = 1; i < list.length - 1; i++) triangles.push(list[0]!, list[i]!, list[i + 1]!);
     }
     return this.push(triangles, at, o);
+  }
+
+  /**
+   * Armour with any outline: a side view given as points [z, y], extruded to `width` along X with
+   * bevelled edges. The width can change towards the front (`nose`), back (`tail`), top (`crown`) and
+   * bottom (`base`).
+   */
+  hull(width: number, outline: readonly (readonly [number, number])[], x: number, o: HullOptions): this {
+    const n = outline.length;
+    const [zs, ys] = [outline.map((p) => p[0]), outline.map((p) => p[1])];
+    const [z0, z1, y0, y1] = [Math.min(...zs), Math.max(...zs), Math.min(...ys), Math.max(...ys)];
+    const [mz, my] = [zs.reduce((a, b) => a + b) / n, ys.reduce((a, b) => a + b) / n];
+    const half = width / 2;
+    const c = Math.min(o.bevel ?? Math.min(width, z1 - z0, y1 - y0) * 0.14, half * 0.8);
+    const small = 1 - c / Math.max(0.2, Math.min(z1 - z0, y1 - y0) / 2);
+    const at = (px: number, z: number, y: number) => {
+      const [k, h] = [(z - z0) / (z1 - z0), (y - y0) / (y1 - y0)];
+      return new Vector3(px * ((o.nose ?? 1) * (1 - k) + (o.tail ?? 1) * k) * ((o.base ?? 1) * (1 - h) + (o.crown ?? 1) * h), y, z);
+    };
+    const rings = ([[-half, small], [c - half, 1], [half - c, 1], [half, small]] as const).map(([px, k]) => outline.map(([z, y]) => at(px, mz + (z - mz) * k, my + (y - my) * k)));
+    const centre = at(0, mz, my);
+    const triangles: Vector3[] = [];
+    const add = (a: Vector3, b: Vector3, d: Vector3) => {
+      const normal = new Vector3().subVectors(b, a).cross(new Vector3().subVectors(d, a));
+      const out = new Vector3().add(a).add(b).add(d).divideScalar(3).sub(centre);
+      if (normal.dot(out) >= 0) triangles.push(a, b, d);
+      else triangles.push(a, d, b);
+    };
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      for (let r = 0; r < 3; r++) {
+        const [p, q] = [rings[r]!, rings[r + 1]!];
+        add(p[i]!, p[j]!, q[j]!);
+        add(p[i]!, q[j]!, q[i]!);
+      }
+      add(at(-half, mz, my), rings[0]![i]!, rings[0]![j]!);
+      add(at(half, mz, my), rings[3]![i]!, rings[3]![j]!);
+    }
+    return this.push(triangles, [x, 0, 0], { color: o.color, ...(o.yaw && { rot: [0, o.yaw, 0] as const }) });
   }
 
   /** Cylinder along Y; use `rot` to turn it. */
