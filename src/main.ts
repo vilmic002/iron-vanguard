@@ -12,7 +12,7 @@ import { setLanguage, t } from './i18n';
 import { Btn } from './input/gamepad';
 import { InputManager, type InputFrame } from './input/InputManager';
 import { Battle, NO_INPUT, type BattleEvent, type PlayerInput, type Projectile } from './sim/battle';
-import { DIFFICULTIES, parseSave, settle } from './sim/campaign';
+import { DIFFICULTIES, ownAll, parseSave, settle } from './sim/campaign';
 import { CHASSIS, type ChassisId } from './sim/chassis';
 import type { MechState } from './sim/mech';
 import { challenge } from './sim/sparring';
@@ -73,6 +73,8 @@ const hud = new Hud(app);
 app.append(ui);
 
 const save = parseSave(read(SAVE_KEY));
+// Test versions are for trying things out, so every mech is there from the start.
+if (location.pathname.includes('/preview/')) ownAll(save);
 const settings = parseSettings(read(SETTINGS_KEY));
 
 type Stage = 'menu' | 'loading' | 'intro' | 'fight' | 'outro';
