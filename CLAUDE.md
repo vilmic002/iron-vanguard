@@ -1,0 +1,26 @@
+# Iron Vanguard
+
+Rozhodnutia, stav a miesta, kde sa čo ladí, sú v `PLAN.md`.
+
+## Pracuje tu viac agentov naraz
+
+Každý má vlastnú session a vetvu `claude/…`. Pred začiatkom si pozri `git fetch` a posledné commity vo vetvách ostatných.
+
+| Oblasť | Hlavné súbory | Vetva |
+| --- | --- | --- |
+| Grafika a výkon | `src/gfx`, `src/ui/Resolution.ts`, `src/ui/Benchmark.ts` | `claude/wonderful-brahmagupta-7t22lq` |
+| Inteligencia jednotiek | `src/sim/ai.ts`, `src/sim/tactics.ts`, `src/sim/stealth.ts` | `claude/nice-lamport-3tu4fm` |
+
+- Drž sa svojej oblasti. Ak potrebuješ zmeniť cudziu, povedz to najprv používateľovi.
+- `src/main.ts`, `src/i18n.ts`, `src/sim/battle.ts` a `PLAN.md` menia všetci: rob v nich malé zásahy a neupravuj, čo s úlohou nesúvisí.
+- Z `main` sa zverejňuje jediná verzia hry, ktorú používateľ skúša na iPhone. Nasadzuj len na jeho pokyn. Predtým zlúč aktuálny `main` do svojej vetvy a spusti `npm test` a `npm run build`. Nikdy nepoužívaj force push do `main`.
+
+## Inteligencia jednotiek
+
+`src/sim/ai.ts` vyberá cieľ, vedie stroj a strieľa. `src/sim/tactics.ts` rozhoduje, čo chce stroj dosiahnuť.
+
+- Nové správanie (napríklad obsadenie základne) je nový záznam v `MANEUVERS`: ako veľmi to stroj chce (`wish`), kam má ísť (`place`) a kedy je hotovo (`done`). Čo na to potrebuje vedieť, patrí do `Situation`.
+- Povahu typu stroja určuje `HABITS` v `tactics.ts` a `STYLES` v `ai.ts`.
+- Obtiažnosť vyberá úroveň z `LEVELS` podľa sily nepriateľa (`levelFor`). Bitka môže dostať vlastnú cez `BattleOptions.tactics` a jeden stroj cez `ai.tactics`.
+- Miesta sa hľadajú z tvaru mapy (výhľad a cesty), takže nové mapy netreba označovať.
+- Automatický pilot v testoch používa `think()` tiež, ale vždy s úrovňou `plain`. Nechaj to tak, inak by sa zlepšoval spolu s nepriateľom a testy by nemerali obtiažnosť.

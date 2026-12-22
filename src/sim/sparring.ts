@@ -12,7 +12,7 @@ export function rouse(u: Unit, on: boolean): void {
   if (on) return;
   // It forgets the player and walks back to its place.
   u.target = null;
-  Object.assign(ai, { alerted: false, notice: 0, seen: null, search: 0, canSee: false, retreat: 0, reverse: 0, contact: 0 });
+  Object.assign(ai, { alerted: false, notice: 0, seen: null, search: 0, canSee: false, retreat: 0, reverse: 0, contact: 0, plan: null });
 }
 
 /** Wake the selected target for a fight, or calm it down. Null when nothing is selected. */
