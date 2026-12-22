@@ -616,8 +616,10 @@ export class Hud {
     this.text('WEAPON', r.x + 42, r.y + 6.5, 8.5, PALE);
     this.text('RANGE', r.x + w - 5, r.y + 6.5, 8.5, PALE, 'right');
     const distance = b.aimed ? b.aimDistance : u.target && alive(u.target) ? distance2d(u.target.mech, u.mech) : null;
-    [...u.mounts].sort((p, q) => p.group - q.group).forEach((m, i) => {
+    [...u.mounts].sort((p, q) => p.group - q.group).forEach((m, i, all) => {
       const y = r.y + 13 + step * (i + 0.5);
+      // A line between the weapons of one button and those of the next
+      if (i && all[i - 1]!.group !== m.group) this.line(FAINT, 1, r.x + 4, y - step / 2, r.x + w - 4, y - step / 2);
       const ok = mountAlive(u, m);
       const k = this.ready(m);
       const near = distance === null || distance <= m.spec.range;

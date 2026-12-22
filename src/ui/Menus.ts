@@ -10,7 +10,7 @@ import { t } from '../i18n';
 import { controllerPicture } from './controller';
 import { MISSIONS, MISSION_IDS, type MissionId } from '../sim/missions';
 import { Btn } from '../input/gamepad';
-import { groupLabel } from '../input/layout';
+import { groupLabel, groupOrder } from '../input/layout';
 import { createArena } from '../sim/missions';
 import { chart } from './chart';
 import type { WeaponLine } from '../sim/battle';
@@ -43,6 +43,8 @@ interface Control {
   extra?: () => void;
   /** Explanation shown while the control is highlighted */
   info?: () => string;
+  /** Trigger of the weapon in this place */
+  group?: Group;
   /** The mech as it would be after choosing this part */
   trial?: () => Loadout;
   /** Runs when the highlight arrives here */
@@ -56,6 +58,11 @@ interface Action {
 }
 const KEYS: Record<number, string> = { [Btn.A]: 'A', [Btn.B]: 'B', [Btn.X]: 'X', [Btn.Y]: 'Y', [Btn.View]: 'VIEW', [Btn.Menu]: 'MENU' };
 
+/** "LASER, LASER, CANNON" as "2× LASER, CANNON" */
+const counted = (names: readonly string[]) => [...new Set(names)].map((n) => {
+  const count = names.filter((x) => x === n).length;
+  return `${count > 1 ? `${count}× ` : ''}${n}`.replaceAll(' ', '\u00a0');
+}).join(', ');
 const money = (v: number) => `${Math.round(v).toLocaleString('en-US').replaceAll(',', ' ')} ₡`;
 const SIZE = ['', 'small', 'medium', 'large'];
 const TYPE: Record<SlotType, string> = { energy: 'energy', ballistic: 'ballistic', missile: 'missile' };
@@ -319,6 +326,9 @@ export class Menus {
       e.classList.toggle('on', on);
       if (on) e.scrollIntoView({ block: 'nearest' });
     }
+    // The button of the weapon in focus stands out.
+    const group = this.controls[this.focus]?.group;
+    for (const e of this.root.querySelectorAll<HTMLElement>('[data-group]')) e.classList.toggle('mine', Number(e.dataset.group) === group);
     const hint = this.root.querySelector('.detail');
     if (hint) hint.innerHTML = (this.page === 'lab' && !this.picking && this.tried ? `${t('Last test, hits and damage:')} ${this.tried}<br>` : '') + (this.controls[this.focus]?.info?.() ?? '');
     const stats = this.root.querySelector('.stats');
@@ -431,8 +441,14 @@ export class Menus {
   }
 
   private controls_(): string {
-    return `<header><h2>${t('Controls')}</h2><span>${t('Press buttons to light them up. Back: Menu or a tap.')}</span></header>${controllerPicture()}`
+    return `<header><h2>${t('Controls')}</h2><span>${t('Press buttons to light them up. Back: Menu or a tap.')}</span></header>${controllerPicture(this.fired())}`
       + `<div class="bottom">${this.action(Btn.Menu, 'Back', () => this.back())}</div>`;
+  }
+
+  /** Weapons of the current mech by the name of their button */
+  private fired(): Record<string, string> {
+    const l = this.host.save.loadouts[this.host.save.current];
+    return Object.fromEntries(groupOrder().map((g) => [groupLabel(g), counted(Object.entries(l.weapons).flatMap(([slot, id]) => (id && (l.groups[slot] ?? defaultGroup(id)) === g ? [t(WEAPONS[id].short)] : [])))]));
   }
 
   /** Light up the buttons that are pressed on the picture of the controller. */
@@ -555,13 +571,13 @@ export class Menus {
     const owned = save.owned.includes(this.view);
     const side = `${this.bar(this.tab)}<div class="stage"></div><div class="turn"><i data-turn="-1">◀</i><i data-turn="1">▶</i></div><div class="name"><b>${t(c.name)}</b><span>${t(c.role)} · ${c.tons} t</span><small>${t('hold D-pad →')}: <b>${t(SPECIALS[c.id as ChassisId].name)}</b>. ${t(SPECIALS[c.id as ChassisId].text)}</small></div><div class="stats"></div>`;
     if (this.picking) return `${side}<section>${this.picker(this.picking)}<div class="detail"></div><div class="bottom">${this.action(Btn.B, 'Cancel', () => this.cancel())}<span class="hint"><kbd>A</kbd>${t('Install')}</span></div></section>`;
-    const body = [() => this.labMech(l), () => this.labWeapons(l), () => this.labSystems(l)][this.tab - 1]!();
+    const [body, below = ''] = [() => [this.labMech(l)], () => this.labWeapons(l), () => [this.labSystems(l)]][this.tab - 1]!();
     const bad = problems(l)[0];
-    return `${side}<section><div class="scroll">${body}</div><div class="detail"></div>`
-      + `<div class="bottom">${bad ? `<strong>${t(bad)}</strong>` : ''}${this.action(Btn.View, 'Default loadout', () => {
+    return `${side}<section><div class="scroll">${body}</div>${below}${bad ? `<strong class="bad-line">${t(bad)}</strong>` : ''}<div class="detail"></div>`
+      + `<div class="bottom">${this.action(Btn.View, 'Default loadout', () => {
         save.loadouts[this.view] = { ...defaultLoadout(this.view), paint: l.paint };
         this.host.store();
-      })}${this.tab === 2 ? this.action(Btn.X, 'Trigger', () => this.controls[this.focus]?.extra?.()) : ''}`
+      })}${this.tab === 2 ? this.action(Btn.X, 'Button', () => this.controls[this.focus]?.extra?.()) : ''}`
       + `${this.action(Btn.Y, 'Test range', () => this.testMech(), bad ? 'bad' : '')}${this.action(Btn.B, owned ? 'Done' : 'Back', () => this.leaveLab())}</div></section>`;
   }
 
@@ -624,8 +640,11 @@ export class Menus {
   }
 
   /** The mech laid out in parts; every hardpoint is a bay as tall as the weapon that fits into it. */
-  private labWeapons(l: Loadout): string {
+  private labWeapons(l: Loadout): string[] {
     const { hardpoints } = CHASSIS[this.view];
+    const order = groupOrder();
+    const key = (g: Group) => `<kbd>${groupLabel(g)}</kbd>`;
+    const onButton: Record<Group, string[]> = { 1: [], 2: [], 3: [], 4: [] };
     const bay = (h: Hardpoint) => {
       const id = l.weapons[h.id] ?? null;
       const group = l.groups[h.id] ?? (id ? defaultGroup(id) : 1);
@@ -633,21 +652,35 @@ export class Menus {
       const control = this.add({
         press: () => this.pick(h.id),
         extra: id ? () => {
-          // All at once, one by one, then the next trigger
-          const chain = l.chain ?? [];
-          if (chain.includes(group)) {
-            l.chain = chain.filter((g) => g !== group);
-            l.groups[h.id] = ((group % 4) + 1) as Group;
-          } else l.chain = [...chain, group];
+          l.groups[h.id] = order[cycle(order.indexOf(group), 1, order.length)]!;
           this.host.store();
         } : undefined,
-        info: () => (w ? `${t(w.name)}: ${describe(id)}<br>${t('A changes the weapon, X its trigger (1×1 fires one by one)')}` : `${t(TYPE[h.type])}, ${t(SIZE[h.size]!)}<br>${t('A chooses a weapon')}`),
+        info: () => (w ? `${t(w.name)}: ${describe(id)}<br>${t('Fires with {0}. X puts it on another button, A changes the weapon', key(group))}` : `${t(TYPE[h.type])}, ${t(SIZE[h.size]!)}<br>${t('A chooses a weapon')}`),
+        group: w ? group : undefined,
       });
       const cells = Array.from({ length: h.size }, (_, i) => `<i class="${w && i < w.size ? 'full' : ''}"></i>`).join('');
+      if (w) onButton[group].push(t(w.short));
       return `<div class="bay ${h.type} s${h.size}" data-c="${control}"><span class="cells">${cells}</span><b>${w ? t(w.short) : t('empty')}</b>`
-        + (w ? `<small>${w.tons} t</small><em data-part="extra">${groupLabel(group)}${l.chain?.includes(group) ? ' 1×1' : ''}</em>` : '') + '</div>';
+        + (w ? `<small>${w.tons} t</small><em data-part="extra">${key(group)}</em>` : '') + '</div>';
     };
-    return `<div class="parts">${SECTION_ORDER.map((s) => `<div class="part ${s}"><h5>${t(SECTION_NAMES[s])}</h5>${hardpoints.filter((h) => h.section === s).map(bay).join('') || '<div class="bay none"></div>'}</div>`).join('')}</div>`;
+    const parts = `<div class="parts">${SECTION_ORDER.map((s) => `<div class="part ${s}"><h5>${t(SECTION_NAMES[s])}</h5>${hardpoints.filter((h) => h.section === s).map(bay).join('') || '<div class="bay none"></div>'}</div>`).join('')}</div>`;
+    // Below: what each button of the controller fires
+    const buttons = order.map((g) => {
+      const list = onButton[g];
+      const single = l.chain?.includes(g) ?? false;
+      const several = list.length > 1;
+      const control = this.add({
+        press: () => {
+          if (!several) return this.host.click('no');
+          l.chain = single ? l.chain!.filter((x) => x !== g) : [...(l.chain ?? []), g];
+          this.host.store();
+        },
+        info: () => (several ? `${t(single ? '{0} fires these weapons one after another' : '{0} fires all these weapons at once', key(g))}<br>${t(single ? 'A: fire all at once' : 'A: fire one after another')}`
+          : list.length ? t('{0} fires this weapon', key(g)) : `${t('{0} fires nothing', key(g))}<br>${t('Go to a weapon and press X to put it on this button')}`),
+      });
+      return `<div class="trigger ${list.length ? '' : 'idle'}" data-c="${control}" data-group="${g}">${key(g)}<span>${counted(list) || t('nothing')}</span>${several ? `<small>${t(single ? 'one by one' : 'all at once')}</small>` : ''}</div>`;
+    }).join('');
+    return [parts, `<div><h5 class="fires">${t('What each button fires')}</h5><div class="triggers">${buttons}</div></div>`];
   }
 
   /** Hardpoints from left to right, as they lie on the screen. */
@@ -720,7 +753,7 @@ export class Menus {
       rows = item('empty', ['', '', '', '', ''], now === null, fit(null), '')
         + weaponsFor(h).map((id) => {
           const w = WEAPONS[id];
-          return item(w.name, [`${w.salvo > 1 ? `${w.salvo}×` : ''}${w.damage}`, `${w.heat}`, `${w.cooldown} s`, `${w.range} m`, `${w.tons}`], id === now, fit(id), t(NOTES[id] ?? ''), h.type);
+          return item(w.name, [`${w.salvo > 1 ? `${w.salvo}×` : ''}${w.damage}`, `${w.heat}`, `${w.cooldown} s`, `${w.range} m`, `${w.tons}`], id === now, fit(id), `${t('Fires with {0}', `<kbd>${groupLabel(fit(id)().groups[what]!)}</kbd>`)}${NOTES[id] ? `. ${t(NOTES[id]!)}` : ''}`, h.type);
         }).join('');
     } else {
       const now = l.modules[what];

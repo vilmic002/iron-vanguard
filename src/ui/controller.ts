@@ -21,8 +21,9 @@ const WITHOUT_RB: Record<string, readonly [string, string]> = {
   RB: ['not used', ''], LB: ['weapon group 3', ''], B: ['weapon group 4', ''], 'D-pad ←': ['wingman: next order', 'hold: coolant'],
 };
 
-function label([y, key, usual, usualHold, wx, wy]: Label, left: boolean): string {
-  const [tap, hold] = (!usesRightBumper() && WITHOUT_RB[key]) || [usual, usualHold];
+function label([y, key, usual, usualHold, wx, wy]: Label, left: boolean, fired: Record<string, string>): string {
+  const [action, hold] = (!usesRightBumper() && WITHOUT_RB[key]) || [usual, usualHold];
+  const tap = fired[key] === undefined ? action : fired[key] ? `${t('fires')} ${fired[key]}` : 'no weapon';
   const x = left ? 232 : 568;
   const anchor = left ? 'end' : 'start';
   const name = `<tspan class="key">${t(key)}</tspan>`;
@@ -30,11 +31,11 @@ function label([y, key, usual, usualHold, wx, wy]: Label, left: boolean): string
   return `<path class="wire" d="M${x + (left ? 6 : -6)} ${y + 4} L${wx} ${wy}"/><text x="${x}" y="${y + 8}" text-anchor="${anchor}">${left ? `${text}  ${name}` : `${name}  ${text}`}</text>`;
 }
 
-/** Drawing of a controller; `data-btn` marks the parts that light up. */
-export function controllerPicture(): string {
+/** Drawing of a controller; `data-btn` marks the parts that light up, `fired` names the weapons on a button. */
+export function controllerPicture(fired: Record<string, string>): string {
   const button = (b: number, x: number, y: number, r = 10) => `<circle data-btn="${b}" cx="${x}" cy="${y}" r="${r}"/>`;
   const letter = (name: string, x: number, y: number) => `<text x="${x}" y="${y + 4}" text-anchor="middle" style="pointer-events:none">${name}</text>`;
-  return `<svg viewBox="-130 0 1060 246">${LEFT.map((l) => label(l, true)).join('')}${RIGHT.map((l) => label(l, false)).join('')}`
+  return `<svg viewBox="-130 0 1060 246">${LEFT.map((l) => label(l, true, fired)).join('')}${RIGHT.map((l) => label(l, false, fired)).join('')}`
     + '<path class="shape" d="M300 74 Q400 62 500 74 Q540 80 552 150 Q564 218 534 226 Q512 230 488 198 Q476 188 400 188 Q324 188 312 198 Q288 230 266 226 Q236 218 248 150 Q260 80 300 74Z"/>'
     + `<rect data-btn="${Btn.LT}" x="286" y="30" width="44" height="22" rx="7"/><rect data-btn="${Btn.RT}" x="470" y="30" width="44" height="22" rx="7"/>`
     + `<rect data-btn="${Btn.LB}" x="278" y="58" width="62" height="13" rx="6"/><rect data-btn="${Btn.RB}" x="460" y="58" width="62" height="13" rx="6"/>`

@@ -15,3 +15,5 @@ export const usesRightBumper = () => rightBumper;
 /** Buttons of weapon groups 1 to 4 */
 export const triggers = (): readonly number[] => (rightBumper ? FULL : WITHOUT_RB);
 export const groupLabel = (group: Group): string => NAMES[triggers()[group - 1]!]!;
+/** The groups as their buttons lie on the controller, from left to right */
+export const groupOrder = (): readonly Group[] => (rightBumper ? [2, 4, 1, 3] : [2, 3, 1, 4]);
