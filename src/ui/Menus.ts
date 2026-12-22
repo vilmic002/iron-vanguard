@@ -19,6 +19,7 @@ import type { WeaponLine } from '../sim/battle';
 import { WEAPONS, type SlotType, type WeaponId } from '../sim/weapons';
 import type { Direction } from '../input/InputManager';
 import { ASSISTS, COMPUTERS, QUALITIES, SENSITIVITIES, type Settings } from './settings';
+import { VERSION } from '../version';
 
 export type Page = 'controls' | 'title' | 'missions' | 'brief' | 'lab' | 'settings' | 'pause' | 'result' | 'loading' | 'test' | 'none';
 
@@ -344,7 +345,7 @@ export class Menus {
   private title(): string {
     return `<h1>IRON<br>VANGUARD</h1><nav>${this.button('Missions', () => this.open('missions'), 'main')}`
       + `${this.button('Hangar', () => this.openLab())}${this.button('Controls', () => this.openControls('title'))}${this.button('Settings', () => this.openSettings('title'))}</nav>`
-      + `<footer><b>${t(CHASSIS[this.host.save.current].name)}</b> · ${money(this.host.save.credits)}<span>${t('Connect a controller. The first tap on the screen turns on the sound.')}</span></footer>`;
+      + `<footer><b>${t(CHASSIS[this.host.save.current].name)}</b> · ${money(this.host.save.credits)}<span>${t('Connect a controller. The first tap on the screen turns on the sound.')}</span></footer><div class="version">${VERSION.join('<br>')}</div>`;
   }
 
   private missions(): string {

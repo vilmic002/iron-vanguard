@@ -12,12 +12,12 @@ const escape = (text) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
 const isolate = readFileSync(new URL('./preview-isolate.js', import.meta.url), 'utf8');
 
 /** Build one branch into the site. Its own service worker is left out: test versions are always loaded fresh. */
-function build(ref, slug, time) {
+function build(ref, slug, branch) {
   const work = mkdtempSync(join(tmpdir(), 'preview-'));
   try {
     git('worktree', 'add', '--detach', '--force', work, ref);
     const run = (command, ...args) =>
-      execFileSync(command, args, { cwd: work, stdio: 'inherit', timeout: 300_000, env: { ...process.env, SOURCE_DATE_EPOCH: time } });
+      execFileSync(command, args, { cwd: work, stdio: 'inherit', timeout: 300_000, env: { ...process.env, PREVIEW_BRANCH: branch } });
     run('npm', 'ci', '--no-audit', '--no-fund');
     run('npx', 'vite', 'build', '--outDir', 'dist', '--emptyOutDir');
 
@@ -48,7 +48,7 @@ for (const ref of refs) {
   const [time, subject] = git('log', '-1', '--format=%ct%n%s', ref).split('\n');
   let link = `<a href="${slug}/">${escape(branch)}</a>`;
   try {
-    build(ref, slug, time);
+    build(ref, slug, branch);
   } catch (error) {
     console.error(`::warning::Test version of ${branch} failed: ${error.message}`);
     link = `${escape(branch)} (nepodarilo sa zostaviť)`;
