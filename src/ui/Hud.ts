@@ -61,9 +61,11 @@ export class Hud {
     const grid = el('div', 'grid');
     grid.append(...this.buttons);
     this.panel.append(this.padTitle, sticks, grid);
+    // Outside the safe-area box, so that it marks the true centre of the view.
+    root.before(el('div', 'reticle'));
     root.append(
       this.perf, bar, this.panel, this.speed, this.prompt,
-      el('div', 'reticle'), el('div', 'rotate', 'Otoč telefón na šírku'),
+      el('div', 'rotate', 'Otoč telefón na šírku'),
     );
   }
 
@@ -92,7 +94,7 @@ export class Hud {
     const { frame } = info;
     this.perf.textContent =
       `${frame.fps.toFixed(0)} fps · 1 % min ${frame.low.toFixed(0)} · mechy ${info.mechCount}\n`
-      + `${info.drawCalls} draw calls · ${(info.triangles / 1000).toFixed(0)}k trojuh. · ${info.resolution}`;
+      + `${info.drawCalls} draw calls · ${(info.triangles / 1000).toFixed(0)}k trojuh.\n${info.resolution}`;
     this.perf.classList.toggle('bad', frame.seconds > 2 && frame.fps < 55);
     const torso = Math.round((-info.player.torsoYaw * 180) / Math.PI);
     this.speed.textContent = `${Math.round(info.player.speed * 3.6)} km/h · torzo ${torso}°`;

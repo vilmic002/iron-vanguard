@@ -5,10 +5,12 @@ import { NO_CONTROLS, createMech, stepMech, type MechControls, type MechState } 
 import { Terrain } from './sim/terrain';
 import { FrameStats } from './ui/FrameStats';
 import { Hud } from './ui/Hud';
+import { applyFullScreenHeight } from './ui/viewport';
 
 const STEP = 1 / 60;
 const MAX_MECHS = 24;
 
+applyFullScreenHeight();
 const terrain = new Terrain();
 const world = new World(document.querySelector<HTMLCanvasElement>('#view')!, terrain);
 const input = new InputManager();
@@ -97,6 +99,8 @@ function frame(now: number): void {
   if (refreshText) {
     lastText = now;
     summary = stats.summary();
+    // Polled, because iOS does not reliably announce the final size after a rotation.
+    applyFullScreenHeight();
   }
   const { render } = world.renderer.info;
   const canvas = world.renderer.domElement;
