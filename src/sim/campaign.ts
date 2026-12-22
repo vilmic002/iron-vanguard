@@ -53,6 +53,11 @@ export function parseSave(text: string | null): Save {
   }
 }
 
+/** Every mech without paying, the ones already owned included. */
+export function ownAll(s: Save): void {
+  s.owned = [...CHASSIS_IDS];
+}
+
 export function buy(s: Save, id: ChassisId): boolean {
   if (s.owned.includes(id) || s.credits < CHASSIS[id].price) return false;
   s.credits -= CHASSIS[id].price;
