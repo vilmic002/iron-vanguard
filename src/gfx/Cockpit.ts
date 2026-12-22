@@ -225,6 +225,12 @@ export class Cockpit {
     this.glass.visible = s.damage > 0.02;
   }
 
+  /** How far the monitors have moved from their places: a shift in fractions of the screen and a turn around its middle. */
+  get offset(): { x: number; y: number; angle: number } {
+    const { position: p, rotation: r } = this.shell;
+    return { x: p.x / (2 * HALF_W * this.shell.scale.x), y: -p.y / (2 * HALF_H), angle: -r.z };
+  }
+
   /** Only the depth of the cabin, as near as possible: the world behind the panels is then never computed. */
   mask(renderer: WebGLRenderer): void {
     const gl = renderer.getContext();

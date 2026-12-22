@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { NO_INPUT, type Battle } from '../src/sim/battle';
 import type { ChassisId } from '../src/sim/chassis';
 import { defaultLoadout } from '../src/sim/loadout';
-import { footfall, signature, visibility } from '../src/sim/stealth';
+import { footfall, radarContact, signature, visibility } from '../src/sim/stealth';
 import { alive, centre } from '../src/sim/unit';
 import { bearing, clamp, distance2d, wrapAngle, type Vec2 } from '../src/sim/vec';
 import { DT, missionBattle, run } from './helpers';
@@ -131,6 +131,38 @@ describe('Silent Valley', () => {
     });
     if (process.env.SHOW) process.stderr.write(rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
     expect(rows.filter((r) => r.phase === 'won').length).toBeGreaterThanOrEqual(2);
+  }, 60_000);
+
+  it('a cloaked Nightjar can sneak to the bunker, copy the data and get away', () => {
+    const rows = [1, 2, 3, 4, 5, 6].map((seed) => {
+      const b = valley('lelek', seed);
+      const { player } = b;
+      const m = player.mech;
+      const way = [{ x: -560, z: 430 }, { x: -590, z: 60 }, { x: -600, z: -240 }, { x: -300, z: -480 }, { x: -72, z: -602 }, { x: -300, z: -480 }];
+      let i = 0;
+      while (i < way.length && b.time < 500 && b.phase === 'fighting') {
+        const to = way[i]!;
+        const copying = i === 4 && b.objective('data').state === 'active' && distance2d(m, to) < 14;
+        if (distance2d(m, to) < 14 && !copying) i++;
+        // Cloak only while somebody could see the mech without it.
+        const { active } = player;
+        player.active = 0;
+        const danger = b.hostiles().some((u) => u.ai && visibility(u, player, u.ai.sight * 1.15, b.arena) > 0) || b.radars.some((r) => radarContact(r, player, b.arena));
+        player.active = active;
+        if (danger !== active > 0) b.activate();
+        const near = b.hostiles().some((u) => distance2d(u.mech, m) < 260);
+        if (near !== player.silent) b.toggleSilent();
+        // Wait under cover for the battery before the last stretch.
+        const wait = !danger && player.charge < 0.98 && i === 4;
+        const course = b.arena.pathHeading('sneak', m, to, b.time) ?? bearing(m, to);
+        const off = wrapAngle(course - m.heading);
+        b.step({ ...NO_INPUT, controls: { ...NO_INPUT.controls, turn: clamp(-off * 3, -1, 1), throttle: copying || wait ? 0 : Math.abs(off) > 0.8 ? 0.2 : 1 } }, DT);
+        b.takeEvents();
+      }
+      return { seed, leg: i, data: b.objective('data').state, time: Math.round(b.time), alarms: b.alarms, state: b.watch.state, taken: Math.round(b.record.damageTaken), x: Math.round(m.x), z: Math.round(m.z) };
+    });
+    if (process.env.SHOW) process.stderr.write(rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    expect(rows.filter((r) => r.data === 'done' && r.alarms === 0).length).toBeGreaterThanOrEqual(3);
   }, 60_000);
 
   it('ends at the extraction point', () => {

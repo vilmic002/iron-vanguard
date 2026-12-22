@@ -10,16 +10,18 @@ export const MODULES = {
   coolant: { name: 'Coolant tank', tons: 1, text: 'Twice as much coolant' },
   flares: { name: 'Flares', tons: 1, text: 'Hold Y: incoming missiles and locks on you are lost' },
   shield: { name: 'Energy shield', tons: 3, text: 'Hold Y: absorbs 45 damage for up to 7 s, costs heat' },
-  cloak: { name: 'Cloak', tons: 3, text: 'Hold Y: invisible beyond 45 m for 14 s, firing ends it' },
+  cloak: { name: 'Cloak', tons: 3, text: 'Hold Y: on and off. Guards see you only from 14 to 45 m, the slower the nearer. Firing ends it' },
 } as const;
 export type ModuleId = keyof typeof MODULES;
 export const MODULE_IDS = Object.keys(MODULES) as ModuleId[];
 
 /** Equipment that the pilot switches on: seconds it works and seconds it recharges. A mech carries at most one. */
-export const DEVICES = { flares: { time: 1.5, reload: 14 }, shield: { time: 7, reload: 32 }, cloak: { time: 14, reload: 40 } } as const;
+export const DEVICES = { flares: { time: 1.5, reload: 14 }, shield: { time: 7, reload: 32 }, cloak: { time: 18, reload: 36 } } as const;
 export type DeviceId = keyof typeof DEVICES;
 export const isDevice = (id: ModuleId): id is DeviceId => id in DEVICES;
 export const SHIELD = 45;
+/** Energy the cloak needs to be switched on */
+export const CLOAK_START = 0.15;
 
 export const ENGINES = ['Economy', 'Light', 'Standard', 'High output', 'Racing'] as const;
 export const BASE_SINKS = 10;

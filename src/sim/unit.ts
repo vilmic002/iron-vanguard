@@ -125,7 +125,8 @@ export function createVehicle(id: number, team: Team, kind: VehicleId, arena: Ar
 export const alive = (u: Unit) => u.deadFor === null;
 /** Hidden from everyone who is not close. */
 export const cloaked = (u: Unit) => u.device === 'cloak' && u.active > 0;
-export const CLOAK_SIGHT = 45;
+/** From how near a cloaked unit is noticed: whoever stands still can be much nearer than whoever runs. */
+export const cloakReach = (u: Unit) => 14 + 31 * Math.min(1, Math.abs(u.mech.speed) / 22) * (u.silent ? 0.6 : 1);
 export const sectionAlive = (u: Unit, s: SectionId) => (u.sections[s]?.core ?? 0) > 0;
 export const mountAlive = (u: Unit, m: Mount) => sectionAlive(u, m.slot.section);
 /** Point to aim at: the middle of the torso. */
@@ -164,7 +165,8 @@ export const muzzle = (u: Unit, m: Mount) =>
   torsoPoint(u, { ...m.slot.at, z: m.slot.at.z - barrelLength(m.spec) });
 
 /** Section hit by a shot that struck the unit at the given point. */
-export function hitSection(u: Unit, at: Vec3, random: () => number): SectionId {
+/** `exact` is for aimed shots, which hit the head whenever they go there. */
+export function hitSection(u: Unit, at: Vec3, random: () => number, exact = false): SectionId {
   if (u.chassis.kind !== 'mech') return 'ct';
   const m = u.mech;
   const h = clamp((at.y - m.y) / u.chassis.height, 0, 1);
@@ -173,7 +175,7 @@ export function hitSection(u: Unit, at: Vec3, random: () => number): SectionId {
   const side = ((at.x - m.x) * Math.cos(yaw) - (at.z - m.z) * Math.sin(yaw)) / u.chassis.radius;
   let s: SectionId;
   if (legs) s = side < 0 ? 'll' : 'rl';
-  else if (h > 0.84 && Math.abs(side) < 0.3 && random() < 0.35) s = 'head';
+  else if (h > 0.84 && Math.abs(side) < 0.3 && (exact || random() < 0.35)) s = 'head';
   else if (Math.abs(side) > 0.72) s = side < 0 ? 'la' : 'ra';
   else if (Math.abs(side) > 0.32) s = side < 0 ? 'lt' : 'rt';
   else s = 'ct';

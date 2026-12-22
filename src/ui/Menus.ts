@@ -614,7 +614,7 @@ const NOTES: Partial<Record<WeaponId, string>> = {
   rifle: 'Hard to hear from afar and hides where you are',
   arc: 'Overheats its target; enough hits shut it down',
   scatter: 'Nine pellets at once, deadly up close',
-  sniper: 'One very strong shot across the whole map; use the zoom window',
+  sniper: 'One very strong shot across the whole map; use the sniper mode',
   mortar: 'Fires over hills at the selected target, damages everything nearby',
   guided10: 'Needs a lock on the target', guided20: 'Needs a lock on the target',
   rockets6: 'Unguided, best at short range', gauss: 'Almost no heat',

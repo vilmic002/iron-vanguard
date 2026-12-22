@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { NO_INPUT, type Battle } from '../src/sim/battle';
 import { SHIELD, defaultLoadout, problems, type ModuleId } from '../src/sim/loadout';
+import { cameraPose } from '../src/sim/camera';
+import type { SectionId } from '../src/sim/chassis';
 import { condition } from '../src/sim/unit';
+import { wrapAngle } from '../src/sim/vec';
 import { WEAPONS, type WeaponId } from '../src/sim/weapons';
 import { missionBattle, run } from './helpers';
 
@@ -60,6 +63,57 @@ describe('equipment used by hand', () => {
     expect(tank.target).not.toBe(player);
     run(b, { ...NO_INPUT, fire: [true, true, true, true] } as never, 0.5);
     expect(player.active).toBe(0);
+  });
+});
+
+describe('cloak battery', () => {
+  it('can be switched off and on, drains, and charges again', () => {
+    const b = battle('cloak');
+    const { player } = b;
+    b.activate();
+    expect(player.active).toBeGreaterThan(0);
+    run(b, NO_INPUT, 5);
+    const left = player.charge;
+    expect(left).toBeLessThan(0.95);
+    expect(left).toBeGreaterThan(0.7);
+    b.activate();
+    expect(player.active).toBe(0);
+    b.activate();
+    expect(player.active).toBeGreaterThan(0);
+    b.activate();
+    run(b, NO_INPUT, 12);
+    expect(player.charge).toBe(1);
+    b.activate();
+    run(b, NO_INPUT, 60);
+    expect(player.active).toBe(0);
+  });
+});
+
+describe('sniper mode', () => {
+  const PLACES: [SectionId, side: number, height: number][] = [['ct', 0, 0.65], ['lt', -0.5, 0.65], ['rt', 0.5, 0.65], ['la', -0.88, 0.65], ['ra', 0.88, 0.65], ['ll', -0.4, 0.25], ['rl', 0.4, 0.25], ['head', 0, 0.92]];
+  it.each(PLACES)('a shot at the %s hits it', (id, side, height) => {
+    const b = missionBattle('range', defaultLoadout('lelek'), 1);
+    b.assist = 2;
+    const foe = b.units.find((u) => u.chassis.id === 'kondor')!;
+    const m = b.player.mech;
+    Object.assign(m, { x: foe.mech.x, z: foe.mech.z + 300, heading: 0, torsoYaw: 0, torsoPitch: 0 });
+    Object.assign(foe.mech, { heading: 0, torsoYaw: 0 });
+    b.units = [b.player, foe];
+    const at = { x: foe.mech.x + side * foe.chassis.radius, y: foe.mech.y + height * foe.chassis.height, z: foe.mech.z };
+    b.precise = true;
+    run(b, NO_INPUT, 0.05);
+    for (let i = 0; i < 3; i++) {
+      const pose = cameraPose(m, b.player.chassis, b.cameraMode, b.arena);
+      m.torsoYaw = wrapAngle(Math.atan2(-(at.x - pose.x), -(at.z - pose.z)) - m.heading);
+      m.torsoPitch = Math.atan2(at.y - pose.y, Math.hypot(at.x - pose.x, at.z - pose.z));
+    }
+    run(b, NO_INPUT, 0.05);
+    expect(b.aimedPart).toBe(id);
+    const before = foe.sections[id]!.armor;
+    run(b, { ...NO_INPUT, fire: [false, true, false, false] }, 0.05);
+    run(b, NO_INPUT, 1);
+    expect(foe.sections[id]!.armor).toBeLessThan(before);
+    for (const [other, s] of Object.entries(foe.sections)) if (other !== id) expect(s.armor).toBe(s.maxArmor);
   });
 });
 

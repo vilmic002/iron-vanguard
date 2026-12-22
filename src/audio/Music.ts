@@ -1,12 +1,19 @@
+import advance from './battle-advance.mp3?url';
 import metal from './battle-metal.mp3?url';
 import orchestra from './battle-orchestral.mp3?url';
+import siege from './battle-siege.mp3?url';
+import night from './calm-night.mp3?url';
+import watch from './calm-watch.mp3?url';
 import menu from './menu.mp3?url';
 
-export type Mood = 'off' | 'menu' | 'orchestra' | 'metal' | 'won' | 'lost';
-/** Recorded pieces (scripts/music.py); the short cues after a battle are played live. */
-const PIECES: Partial<Record<Mood, string>> = { menu, orchestra, metal };
-/** Seconds in which the end of a piece blends into its beginning */
+export type Mood = 'off' | 'menu' | 'battle' | 'won' | 'lost';
+type List = 'menu' | 'calm' | 'fight';
+/** Recorded pieces (scripts/music.py) take turns; the short cues after a battle are played live. */
+const PIECES: Record<List, readonly string[]> = { menu: [menu], calm: [night, watch], fight: [orchestra, siege, advance, metal] };
+/** Seconds in which one piece blends into the next */
 const BLEND = 2.5;
+/** Seconds without danger after which a fight counts as over */
+const RELAX = 10;
 
 const TEMPO = { won: 88, lost: 60 };
 /** Chord roots (MIDI) and whether the chord is major; two bars each. */
@@ -22,9 +29,16 @@ export class Music {
   private readonly loud: GainNode;
   private readonly tone: BiquadFilterNode;
   private mood: Mood = 'off';
-  /** Only the piece being played is kept decoded; one takes 20 MB. */
-  private piece: AudioBuffer | null = null;
-  private playing: { source: AudioBufferSourceNode; gain: GainNode }[] = [];
+  private list: List | null = null;
+  /** Which piece of each list comes next */
+  private readonly turn = { menu: 0, calm: Math.floor(Math.random() * 2), fight: Math.floor(Math.random() * 4) };
+  private playing: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
+  /** When to load the next piece, and when it may start */
+  private due = Infinity;
+  private start = 0;
+  /** Counts loads, so that a piece that arrives too late is dropped */
+  private load = 0;
+  private quiet = 0;
   private next = 0;
   private step = 0;
   /** 0 calm, 1 heavy fighting */
@@ -60,35 +74,58 @@ export class Music {
     this.mood = mood;
     this.step = 0;
     this.next = this.ctx.currentTime + 0.15;
-    const now = this.ctx.currentTime;
-    for (const { source, gain } of this.playing) {
-      gain.gain.cancelScheduledValues(now);
-      gain.gain.setTargetAtTime(0, now, 0.35);
-      source.stop(now + 2);
-    }
-    this.playing = [];
-    this.piece = null;
-    const url = PIECES[mood];
-    if (!url) return;
-    void fetch(url).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`)))).then((data) => this.ctx.decodeAudioData(data)).then((buffer) => {
-      if (this.mood !== mood) return;
-      this.piece = buffer;
-      this.next = this.ctx.currentTime + 0.1;
-    }).catch(() => {});
+    this.quiet = RELAX;
+    this.change(mood === 'menu' ? 'menu' : mood === 'battle' ? 'calm' : null, 0.35);
   }
 
-  private repeat(piece: AudioBuffer, at: number): void {
+  /** Fade out and go on with another list; `pause` is the silence in between. */
+  private change(list: List | null, fade: number, pause = 0): void {
+    const now = this.ctx.currentTime;
+    if (this.playing) {
+      const { source, gain } = this.playing;
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setTargetAtTime(0, now, fade);
+      source.stop(now + fade * 6);
+      this.playing = null;
+    }
+    this.load++;
+    this.list = list;
+    this.due = list ? now + pause : Infinity;
+    this.start = now + pause;
+  }
+
+  private async bring(list: List): Promise<void> {
+    const load = ++this.load;
+    this.due = Infinity;
+    const urls = PIECES[list];
+    const url = urls[this.turn[list]++ % urls.length]!;
+    try {
+      const answer = await fetch(url);
+      if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
+      const piece = await this.ctx.decodeAudioData(await answer.arrayBuffer());
+      if (load === this.load) this.begin(piece, list);
+    } catch {
+      // Without the piece there is silence for a while, then the next one is tried.
+      if (load === this.load) this.due = this.ctx.currentTime + 20;
+    }
+  }
+
+  private begin(piece: AudioBuffer, list: List): void {
+    const at = Math.max(this.start, this.ctx.currentTime + 0.05);
+    const end = at + piece.duration;
     const source = this.ctx.createBufferSource();
     source.buffer = piece;
     const gain = this.ctx.createGain();
-    const first = this.playing.length === 0;
-    gain.gain.setValueAtTime(first ? 1 : 0.001, at);
-    if (!first) gain.gain.linearRampToValueAtTime(1, at + BLEND * 0.4);
-    gain.gain.setValueAtTime(1, at + piece.duration - BLEND);
-    gain.gain.linearRampToValueAtTime(0, at + piece.duration);
+    gain.gain.setValueAtTime(0.001, at);
+    gain.gain.linearRampToValueAtTime(1, at + (list === 'calm' ? 3 : 0.4));
+    gain.gain.setValueAtTime(1, end - BLEND);
+    gain.gain.linearRampToValueAtTime(0, end);
     source.connect(gain).connect(this.tone);
     source.start(at);
-    this.playing = [...this.playing.slice(-1), { source, gain }];
+    this.playing = { source, gain };
+    // Quiet music leaves time in which only the world is heard.
+    this.start = list === 'calm' ? end + 12 + Math.random() * 20 : end - BLEND;
+    this.due = this.start - 6;
   }
 
   update(danger: number, dt: number): void {
@@ -98,14 +135,15 @@ export class Music {
     // After a pause of the app, go on from now instead of catching up.
     if (this.next < now - 0.3) this.next = now + 0.05;
     if (mood !== 'won' && mood !== 'lost') {
-      // Quiet and dull on the march, full in a fight
-      const k = mood === 'menu' ? 1 : this.heat;
-      this.loud.gain.setTargetAtTime(0.45 + k * 0.55, now, 0.4);
-      this.tone.frequency.setTargetAtTime(1500 + k * k * 15000, now, 0.4);
-      if (this.piece && this.next < now + 0.5) {
-        this.repeat(this.piece, this.next);
-        this.next += this.piece.duration - BLEND;
+      if (mood === 'battle') {
+        this.quiet = danger > 0.1 ? 0 : this.quiet + dt;
+        if (this.list === 'calm' && danger > 0.4) this.change('fight', 0.4);
+        else if (this.list === 'fight' && this.quiet > RELAX) this.change('calm', 1.2, 8);
       }
+      const k = this.list === 'fight' ? this.heat : 1;
+      this.loud.gain.setTargetAtTime(0.65 + k * 0.35, now, 0.4);
+      this.tone.frequency.setTargetAtTime(4000 + k * 12000, now, 0.4);
+      if (this.list && now >= this.due) void this.bring(this.list);
       return;
     }
     while (this.next < now + 0.22) {

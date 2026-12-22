@@ -405,10 +405,11 @@ function valley(): MissionScript {
       guard(b, 'tank', [{ x: 520, z: -330 }], 340);
       guard(b, 'heli', [{ x: -350, z: 60 }, { x: 40, z: 330 }, { x: 420, z: 60 }, { x: 60, z: -400 }], 300, 0.22);
       const jackal = b.addMech(1, variant('sakal'), { x: 60, z: -540 }, { skill: 0.4, sight: 420 });
-      Object.assign(jackal.ai!, { patrol: [{ x: 60, z: -530 }, { x: -80, z: -520 }, { x: -40, z: -680 }, { x: 40, z: -680 }], pace: 0.22 });
+      Object.assign(jackal.ai!, { patrol: [{ x: 70, z: -530 }, { x: -10, z: -530 }, { x: 15, z: -600 }, { x: 60, z: -680 }], pace: 0.22 });
       b.addVehicle(1, 'turret', { x: -30, z: -505 }, { sight: 440 });
       b.addVehicle(1, 'turret', { x: 118, z: -625 }, { sight: 440 });
-      guard(b, 'tank', [{ x: -100, z: -620 }], 340);
+      // Not at the bunker itself: whoever sneaks in there must have a chance.
+      guard(b, 'tank', [{ x: 75, z: -590 }], 340);
       b.radio('Nobody knows you are here. Keep to the valleys and stay out of their sight.');
     },
     update(b, dt) {

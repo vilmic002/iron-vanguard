@@ -160,7 +160,7 @@ async function launch(id: MissionId, trial?: Loadout): Promise<void> {
   stage = session.stage;
   if (stage === 'fight') begin(session);
   menus.open('none');
-  sound.setMusic(battleMusic());
+  sound.setMusic('battle');
   stats.reset();
   fight = new FrameStats(Infinity);
   settled.reset();
@@ -182,10 +182,6 @@ function pause(): void {
   session.paused = true;
   menus.open('pause');
 }
-/** Orchestra and metal take turns. */
-let battles = Math.floor(Math.random() * 2);
-const battleMusic = () => (battles++ % 2 ? 'metal' : 'orchestra');
-
 function resume(): void {
   if (!session) return;
   session.paused = false;
@@ -322,7 +318,10 @@ function buttons({ pressed, tapped, held, move, player }: InputFrame): void {
   if (held.has(Btn.Y)) battle.activate();
   if (tapped.has(Btn.X)) battle.selectTarget();
   if (held.has(Btn.X)) battle.selectNearest();
-  if (tapped.has(Btn.L3)) s.world.zoom = !s.world.zoom;
+  if (tapped.has(Btn.L3)) {
+    s.world.nextZoom();
+    sound.click('ok');
+  }
   if (held.has(Btn.L3)) {
     cruise = cruise === null ? player.controls.throttle || battle.player.mech.speed / (battle.player.mobility.maxSpeed || 1) : null;
     sound.click('ok');
@@ -441,13 +440,14 @@ function play(s: Session, pad: PlayerInput, dt: number): void {
   let control = NO_INPUT;
   if (s.stage === 'fight') {
     // Aim more slowly while zoomed in.
-    const slowed = world.zoom ? 0.32 : 1;
+    const slowed = world.zoom ? 1.28 / world.zoom : 1;
     // A clear pull against the direction of travel, or a full push, ends the cruise control.
     const { throttle } = pad.controls;
     if (cruise !== null && (throttle * cruise < -0.09 || Math.abs(throttle) > 0.97)) cruise = null;
     control = { ...pad, controls: { ...pad.controls, throttle: cruise ?? throttle, torsoYaw: pad.controls.torsoYaw * slowed, torsoPitch: pad.controls.torsoPitch * slowed } };
   }
 
+  battle.precise = world.zoom > 0;
   const events: BattleEvent[] = [];
   if (running && s.stage !== 'intro') accumulator += dt;
   while (accumulator >= STEP) {
@@ -468,7 +468,7 @@ function play(s: Session, pad: PlayerInput, dt: number): void {
   } else if (s.stage === 'fight' && battle.phase !== 'fighting') {
     s.stage = stage = 'outro';
     s.clock = 0;
-    world.zoom = false;
+    world.zoom = 0;
     sound.setMusic(battle.phase === 'won' ? 'won' : 'lost');
     sound.say(battle.phase === 'won' ? 'Mission complete' : 'Critical damage', 'computer', true);
   }
@@ -492,7 +492,9 @@ function play(s: Session, pad: PlayerInput, dt: number): void {
     throttle: control.controls.throttle, turn: control.controls.turn + control.controls.torsoYaw, pitch: control.controls.torsoPitch,
     hot: player.heat > player.heatCap * 0.8 || player.shutdown, power,
   }, shot, step);
-  if (hud.picture && !shot && player.target && alive(player.target)) world.picture(player.target, player, hud.picture);
+  const cabin = !shot && battle.cameraMode === 'cockpit' ? world.cabin : { x: 0, y: 0, angle: 0 };
+  hud.cabin = cabin;
+  if (hud.picture && !shot && player.target && alive(player.target)) world.picture(player.target, player, hud.swayed(hud.picture));
 
   sound.handle(events, player.mech);
   if (running) shake(events, battle);
@@ -501,7 +503,7 @@ function play(s: Session, pad: PlayerInput, dt: number): void {
   hud.handle(events, player);
   hud.draw({
     battle, mission: MISSIONS[s.mission], project: (p, lens) => world.project(p, lens), intro: intro ? s.clock : null, outro: s.stage === 'outro' ? s.clock : null,
-    power, zoom: world.zoomed, vision: world.vision, cruise: cruise !== null, paused: s.paused,
+    power, zoom: world.zoomed ? world.zoom : 0, vision: world.vision, cruise: cruise !== null, paused: s.paused,
     speed: settings.fps ? { fps: shownFps, scale: share() } : null,
     diagnostics: diagnostics ? [`${frameInfo.fps.toFixed(1)} fps, 1 % min ${frameInfo.low.toFixed(1)}`, `${drawn.calls} calls, ${drawn.triangles} △`, `${renderer.domElement.width}×${renderer.domElement.height}`] : null,
   }, step);
@@ -549,4 +551,4 @@ for (const type of ['pointerup', 'touchend', 'keydown'] as const) {
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Service worker:', e));
 }
-if (import.meta.env.MODE === 'e2e') Object.assign(window, { game: () => ({ session, stage, save, settings, menus, sound, frameInfo }) });
+if (import.meta.env.MODE === 'e2e') Object.assign(window, { game: () => ({ hud, session, stage, save, settings, menus, sound, frameInfo }) });

@@ -2,10 +2,10 @@ import { createAi, think, velocity } from './ai';
 import { MAX_SLOPE, type Arena, type Building } from './arena';
 import { CHASE, cameraPose, type CameraMode } from './camera';
 import { VEHICLES, type SectionId, type VehicleId } from './chassis';
-import { DEVICES, SHIELD, type Loadout } from './loadout';
+import { CLOAK_START, DEVICES, SHIELD, type Loadout } from './loadout';
 import { NO_CONTROLS, stepAircraft, stepMech, type MechControls } from './mech';
 import {
-  CLOAK_SIGHT, alive, centre, cloaked, createMechUnit, createVehicle, hitSection, mountAlive, muzzle, rayUnit, sectionAlive,
+  alive, centre, cloakReach, cloaked, createMechUnit, createVehicle, hitSection, mountAlive, muzzle, rayUnit, sectionAlive,
   type Mount, type Order, type Team, type Unit,
 } from './unit';
 import { footfall, loudness, radarContact, signature, stateOf, suspect, type Radar, type WatchState } from './stealth';
@@ -118,6 +118,10 @@ export class Battle {
   assisted: Unit | null = null;
   private readonly chainTimer = [0, 0, 0, 0];
   assist: number;
+  /** Sniper mode: no aim assist, shots go exactly where the player points. */
+  precise = false;
+  /** Part of the mech under the reticle in sniper mode. */
+  aimedPart: SectionId | null = null;
   /** Towers that look for the player. */
   radars: Radar[] = [];
   /** The enemy has to notice the player first, searches for him, and calls for help after a few seconds of fighting. Other missions are balanced for enemies that simply attack whoever comes near. */
@@ -329,9 +333,18 @@ export class Battle {
     this.setTarget(list[(current + 1) % Math.max(1, list.length)]?.u ?? null);
   }
 
-  /** Switch on the flares, the shield or the cloak. */
+  /** Switch on the flares or the shield, and the cloak on or off. */
   activate(u: Unit = this.player): void {
     if (!u.device || u.shutdown || !alive(u) || this.phase !== 'fighting') return;
+    if (u.device === 'cloak') {
+      // Works from a battery that drains and charges slowly, and can be switched at any time.
+      if (u.active > 0) this.uncloak(u);
+      else if (u.charge >= CLOAK_START) {
+        u.active = u.charge * DEVICES.cloak.time;
+        this.events.push({ type: 'device', unit: u });
+      } else if (u.player) this.events.push({ type: 'denied', text: 'Equipment is recharging.' });
+      return;
+    }
     if (u.charge < 1 || u.active > 0) {
       if (u.player) this.events.push({ type: 'denied', text: 'Equipment is recharging.' });
       return;
@@ -345,13 +358,21 @@ export class Battle {
     this.events.push({ type: 'device', unit: u });
   }
 
+  private uncloak(u: Unit): void {
+    u.active = 0;
+    this.events.push({ type: 'deviceOver', unit: u });
+  }
+
   private stepDevice(u: Unit, dt: number): void {
     if (!u.device) return;
     if (u.active <= 0) {
       u.charge = Math.min(1, u.charge + dt / DEVICES[u.device].reload);
       return;
     }
-    u.active = u.shutdown ? 0 : Math.max(0, u.active - dt);
+    // Standing still, the cloak uses less than half of the energy.
+    const drain = u.device === 'cloak' ? 0.4 + 0.6 * Math.min(1, Math.abs(u.mech.speed) / 22) : 1;
+    u.active = u.shutdown ? 0 : Math.max(0, u.active - dt * drain);
+    if (u.device === 'cloak' && !u.shutdown) u.charge = u.active / DEVICES.cloak.time;
     if (u.active === 0) this.events.push({ type: 'deviceOver', unit: u });
     if (u.device !== 'flares') return;
     // Missiles go for the hot flares, which fall behind.
@@ -533,6 +554,8 @@ export class Battle {
     this.aimDistance = distance + (this.cameraMode === 'chase' ? 5 : 3);
     this.player.aim = along(origin, dir, distance);
     this.assisted = null;
+    this.aimedPart = this.precise && this.aimed?.chassis.kind === 'mech' ? hitSection(this.aimed, this.player.aim, this.random, true) : null;
+    if (this.precise) return;
     const cone = ASSIST_CONE[this.assist] ?? 0;
     if (cone === 0) return;
     let best = Infinity;
@@ -561,7 +584,7 @@ export class Battle {
     const { dir, distance } = towards(eye, centre(t));
     const look = direction(m.heading + m.torsoYaw, m.torsoPitch);
     const angle = Math.acos(Math.min(1, dir.x * look.x + dir.y * look.y + dir.z * look.z));
-    const hidden = cloaked(t) && distance > CLOAK_SIGHT;
+    const hidden = cloaked(t) && distance > cloakReach(t);
     const seen = !hidden && distance < LOCK_RANGE && angle < LOCK_CONE && this.arena.clear(eye, centre(t));
     const time = LOCK_TIME * (u.modules.includes('computer') ? 0.5 : 1) * (t.modules.includes('jammer') ? 1.6 : 1);
     u.lock = Math.max(0, Math.min(1, u.lock + (seen ? dt / time : -dt * 1.2)));
@@ -572,10 +595,7 @@ export class Battle {
     m.cooldown = m.spec.cooldown + (m.spec.salvo - 1) * m.spec.interval;
     m.pending = m.spec.salvo;
     // Firing gives a cloaked mech away.
-    if (cloaked(u)) {
-      u.active = 0;
-      this.events.push({ type: 'deviceOver', unit: u });
-    }
+    if (cloaked(u)) this.uncloak(u);
     if (u.team === 0) {
       u.flare = Math.min(1, u.flare + (m.spec.quiet ? 0.25 : 0.7));
       this.disturb(u.mech, loudness(m.spec), 0.5);
@@ -727,7 +747,7 @@ export class Battle {
 
   private impact(weapon: WeaponId, spec: WeaponSpec, at: Vec3, owner: Unit, target: Unit | null, building: Building | null): void {
     const damage = spec.damage * owner.power;
-    const section = target ? hitSection(target, at, this.random) : null;
+    const section = target ? hitSection(target, at, this.random, owner.player && this.precise) : null;
     const armor = section ? target!.sections[section]!.armor : 0;
     this.events.push({ type: 'impact', weapon, spec, at, owner, target, building, section, breach: armor > 0 && armor <= damage });
     if (this.phase !== 'fighting') return;

@@ -1,7 +1,7 @@
 import type { Building } from './arena';
 import type { Battle } from './battle';
 import { NO_CONTROLS, type MechControls } from './mech';
-import { CLOAK_SIGHT, alive, centre, cloaked, condition, mountAlive, type Mount, type Order, type Unit } from './unit';
+import { cloakReach, alive, centre, cloaked, condition, mountAlive, type Mount, type Order, type Unit } from './unit';
 import { CURIOUS, HUNTER, visibility } from './stealth';
 import { bearing, clamp, distance2d, wrapAngle, type Random, type Vec2, type Vec3 } from './vec';
 
@@ -91,7 +91,7 @@ const STYLES: Record<string, Style> = {
 const axis = (v: number) => clamp(v, -1, 1);
 
 function chooseTarget(u: Unit, ai: AiState, battle: Battle): Unit | null {
-  const hidden = (other: Unit) => cloaked(other) && distance2d(u.mech, other.mech) > CLOAK_SIGHT;
+  const hidden = (other: Unit) => cloaked(other) && distance2d(u.mech, other.mech) > cloakReach(other);
   if (ai.order === 'attack' && u.target && alive(u.target)) return u.target;
   let best: Unit | null = null;
   let score = Infinity;
@@ -284,7 +284,7 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
     // Jump now and then in a fight, and always when stuck.
     if (u.mobility.jetTime > 0) {
       if (ai.jump <= 0 && m.fuel > 0.95 && ai.retreat <= 0.01 && ((target && ai.canSee) || ai.reverse > 0)) ai.jump = 9 + random() * 14;
-      controls.jets = ai.jump > 8.4 && m.fuel > 0.25;
+      controls.jets = ai.jump > 8.4 && m.fuel > 0.25 && (!battle.guarded || target !== null || ai.reverse > 0);
     }
   }
 

@@ -112,9 +112,143 @@ def menu():
         s.n('horn',t,d*.98,p,92); s.n('horn',32+t,d*.98,[p,p-12],114); s.n('tpt',32+t,d*.98,p+(12 if p<70 else 0),88)
     s.n('str',64,5,[38,50,57,62,65],90); s.n('horn',64,5,[50,57,62],100); s.n('timp',64,3,38,100)
     s.save('w/menu.mid')
-orchestral(); metal(); menu()
+
+# ---- Longer pieces, made of sections that differ in key, instruments and rhythm. The tunes follow the chords:
+# notes of the chord on the strong beats, steps of the scale between them, and a rhythm that returns within each section.
+MINOR=[0,2,3,5,7,8,10]
+def scale(key,lo,hi): return [n for n in range(lo,hi+1) if (n-key)%12 in MINOR]
+def nearest(pool,p,ban=()): return min((x for x in pool if x not in ban),key=lambda x:(abs(x-p),x))
+def tune(rng,key,bars,lo,hi,rhythms):
+    out=[]; sc=scale(key,lo,hi); p=(lo+hi)//2; motif=[rng.choice(rhythms) for _ in range(2)]; n=len(bars)
+    for i,(r,q) in enumerate(bars):
+        ct=[x for x in range(lo,hi+1) if (x-r)%12 in {c%12 for c in chord(0,q)}]
+        goal=lo+(hi-lo)*(0.35+0.5*[.2,.5,1,.4][i*4//n])            # each section climbs and comes back
+        beat=0; row=motif[i%2] if i%4<3 else rng.choice(rhythms)
+        for d in row:
+            if d<0: beat-=d; continue
+            if beat%2==0: p=nearest(ct,(p+goal)/2+rng.choice((-3,0,3)),(p,) if beat and len(ct)>1 else ())
+            else: p=nearest(sc,p+(2 if goal>p else -2),(p,))
+            out.append((i*4+beat,d,p)); beat+=d
+    return out
+def bars(root,degrees): return [(root+d,q) for d,q in degrees]
+def low(r,floor): return floor+(r-floor)%12
+
+def calm_night():
+    # Quiet strings and a lonely horn, with long gaps
+    rng=random.Random(11); s=Song(64)
+    s.inst('str',48,84,64,95); s.inst('bass',43,92,70,80); s.inst('piano',0,78,54,95); s.inst('ob',69,88,76,95); s.inst('horn',60,88,48,100); s.inst('pad',89,70,64,90); s.inst('harp',46,80,84,90); s.inst('timp',47,84,60,95)
+    A=bars(38,[(0,'m'),(0,'m'),(8,'M'),(8,'M'),(5,'m'),(5,'m'),(7,'m'),(7,'M')]); B=bars(38,[(3,'M'),(10,'M'),(8,'M'),(5,'m'),(3,'M'),(8,'M'),(7,'M'),(7,'M')]); C=bars(41,[(0,'m'),(8,'M'),(3,'M'),(10,'M'),(5,'m'),(0,'m'),(8,'M'),(7,'M')])
+    b0=0
+    for part,(ch,lead) in enumerate(((A,None),(A,'ob'),(B,'horn'),(C,'ob'))):
+        for i,(r,q) in enumerate(ch):
+            b=b0+i*4; c=chord(low(r,48),q)
+            if i%2==0 or part>0: s.n('str',b,4.1,[c[0],c[2],c[1]+12],58+part*5,2)
+            s.n('bass',b,3.8,low(r,31),66,2); s.n('pad',b,4,[c[0]+12,c[2]+12],52,2)
+            if part in(0,2): 
+                for k,x in enumerate(rng.sample([c[0]+24,c[1]+12,c[2]+12,c[2]+24],3)): s.n('piano',b+k*rng.choice((.5,1))+.5,2,x,52,8)
+            if part==3:
+                for k in range(6): s.n('harp',b+k/2,1.5,[c[0],c[2],c[0]+12,c[1]+12,c[2]+12,c[0]+24][k],50,6)
+            if i%4==3: s.n('timp',b+2,.5,low(r,38),52); s.n('timp',b+3,.5,low(r,38),44)
+        if lead:
+            for t,d,p in tune(rng,A[0][0] if part<3 else 41,ch,62,79,[[-1,1,2],[3,1],[-2,2],[2,1,1],[4]]): s.n(lead,b0+t,d*1.02,p if lead=='ob' else p-12,72,8)
+        b0+=32
+    s.n('str',b0,6,[50,57,62],50); s.save('w/calm-night.mid')
+
+def calm_watch():
+    # A muted pulse for sneaking: plucked strings, marimba, a held high note
+    rng=random.Random(23); s=Song(92)
+    s.inst('pizz',45,96,46,65); s.inst('mar',12,84,86,65); s.inst('syn',38,74,64,20); s.inst('trem',44,70,64,85); s.inst('vib',11,76,92,85); s.inst('clar',71,86,56,80); s.inst('cello',42,84,74,70); s.inst('taiko',116,84,64,80); s.inst('kit',48,70,64,50,True)
+    E1=bars(40,[(0,'m'),(0,'m'),(1,'M'),(0,'m')]*2); E2=bars(40,[(0,'m'),(5,'m'),(8,'M'),(7,'m')]*2); G=bars(43,[(0,'m'),(8,'M'),(5,'m'),(7,'M')]*2); b0=0
+    pulses=[[0,1.5,3],[0,.75,2.5],[0,1,2.5,3.5],[.5,2,3.25],[0,1.5,2.25,3]]
+    for part,ch in enumerate((E1,E2,G,E2[4:]+E1[4:],E1)):
+        shape=rng.sample(pulses,2); arp=rng.sample([0,1,2,3,4,5],6)
+        for i,(r,q) in enumerate(ch):
+            b=b0+i*4; c=chord(low(r,52),q); six=c+[x+12 for x in c]
+            for h in shape[i%2]: s.n('pizz',b+h,.3,low(r,40),84); s.n('syn',b+h,.25,low(r,28),70,2)
+            if part in(1,2,3):
+                for k in range(8 if part==2 else 6): s.n('mar',b+k/2+(0 if part!=3 else .25),.3,six[arp[(k+i)%6]],56+(12 if k%4==0 else 0),5)
+            if part in(0,2,4): s.n('trem',b,4,[c[0]+24,c[2]+24] if part!=2 else [c[1]+24],44+i*2,2)
+            if part==3: s.n('cello',b,3.9,[low(r,36),low(r,36)+7],70,3)
+            if i%4==0: s.n('taiko',b,.5,40,70)
+            if part>0:
+                for k in (1,3): s.n('kit',b+k,.1,42,38)
+            if i%4==2: s.n('vib',b+rng.choice((1,1.5,2.5)),3,[c[2]+12,c[1]+24],54)
+        if part in(1,3):
+            for t,d,p in tune(rng,40,ch,59,76,[[-2,1,1],[-1,3],[1.5,.5,-2],[-4]]): s.n('clar',b0+t,d,p,72,8)
+        b0+=32
+    s.n('trem',b0,5,[64,71],44); s.save('w/calm-watch.mid')
+
+def advance():
+    rng=random.Random(5); s=Song(118)
+    s.inst('cello',42,110,76,50); s.inst('bass',43,112,80,45); s.inst('stac',48,96,44,55); s.inst('horn',60,116,50,75); s.inst('tbn',57,104,84,65); s.inst('tpt',56,92,72,70); s.inst('choir',52,86,64,90); s.inst('timp',47,114,60,65); s.inst('taiko',116,120,64,60); s.inst('legato',49,100,58,80); s.inst('kit',48,98,64,60,True)
+    A=bars(36,[(0,'m'),(8,'M'),(3,'M'),(10,'M'),(0,'m'),(5,'m'),(8,'M'),(7,'M')]); B=bars(36,[(8,'M'),(10,'M'),(0,'m'),(0,'m'),(5,'m'),(8,'M'),(7,'M'),(7,'M')]); C=bars(39,[(0,'m'),(10,'M'),(8,'M'),(5,'m'),(0,'m'),(3,'M'),(8,'M'),(7,'M')])
+    figures=[[0,.5,.75,1,1.5,2,2.5,2.75,3,3.5],[0,.75,1.5,2,2.75,3.5],[0,.5,1,1.25,1.5,2,2.5,3,3.25,3.5],[0,1.5,3]]; b0=0
+    plan=[(A,0,None),(A,1,'horn'),(B,2,'legato'),(A,3,None),(C,2,'horn'),(B,1,'tpt'),(C,0,'horn')]
+    for part,(ch,fig,lead) in enumerate(plan):
+        soft=part in(0,3); full=part>=4
+        for i,(r,q) in enumerate(ch):
+            b=b0+i*4; c=chord(low(r,48),q); f=figures[fig]
+            for k,h in enumerate(f): s.n('cello',b+h,.24,low(r,36)+(0 if k%3 else 0)+(12 if k%5==4 else 0),84 if soft else 104); s.n('bass',b+h,.24,low(r,28),78 if soft else 96)
+            for h in ([0] if soft and i%2 else [0,1.5,3] if part%2 else [0,2,2.5,3.5]): s.n('taiko',b+h,.5,45 if h==0 else 50,92 if soft else 114)
+            if not soft:
+                for k in range(16): s.n('stac',b+k/4,.16,(c+[c[1]])[(k*(1+part%2)+i)%4]+12,86 if k%4==0 else 60,3)
+                for h in (1,3): s.n('kit',b+h,.3,38,92 if full else 74)
+                s.n('timp',b,1,low(r,38),108)
+            if part==3: s.n('choir',b,3.95,[c[0]+12,c[1]+12,c[2]+12],70+i*4); s.n('timp',b+3,.5,low(r,38),70+i*5)
+            if full: s.n('tbn',b,1.3,[low(r,48),low(r,48)+7],108); s.n('tbn',b+2,1.6,[low(r,48),low(r,48)+7],100)
+            if part==6: s.n('choir',b,3.95,[x+12 for x in c],100)
+            if i==7:
+                for k in range(8): s.n('kit',b+2+k/4,.1,38,50+k*8,2)
+            if i==0 and not soft: s.n('kit',b,3,49,112)
+        if lead:
+            key=39 if ch is C else 36
+            for t,d,p in tune(rng,key,ch,60,77,[[1.5,.5,2],[2,1,1],[3,1],[1,1,2],[1.5,.5,1,1]]):
+                s.n(lead,b0+t,d*.97,p,110 if lead=='horn' else 96)
+                if part==6: s.n('tpt',b0+t,d*.97,p,92)
+                if full and lead=='horn': s.n('horn',b0+t,d*.97,p-12,96)
+        b0+=32
+    s.n('tbn',b0,3,[39,51,58],116); s.n('horn',b0,3,[63,66,70],116); s.n('taiko',b0,1,45,124); s.n('kit',b0,4,49,118)
+    s.save('w/battle-advance.mid')
+
+def siege():
+    rng=random.Random(9); s=Song(104)
+    s.inst('gl',30,96,18,18); s.inst('gr',29,96,110,18); s.inst('ml',28,100,26,12); s.inst('mr',28,100,102,12); s.inst('bass',34,120,64,8); s.inst('str',48,90,64,70); s.inst('lead',29,92,70,60); s.inst('horn',60,104,56,70); s.inst('kit',16,122,64,24,True); s.inst('taiko',116,108,64,40)
+    riffs=[[(0,0,1),(1,0,0),(1.5,0,0),(1.75,0,0),(2,3,1),(3,1,1)],[(0,0,0),(.25,0,0),(.5,0,0),(1,5,1),(2,0,0),(2.25,0,0),(2.5,0,0),(3,6,.5),(3.5,5,.5)],[(0,0,2),(2,-2,1),(3,3,1)],[(0,0,0),(.75,0,0),(1.5,0,0),(2,0,0),(2.75,3,.75),(3.5,1,.5)]]
+    plan=[(38,0,'riff'),(38,1,'riff'),(38,2,'lead'),(41,3,'riff'),(38,None,'break'),(43,1,'riff'),(43,2,'lead')]; b0=0
+    path=[0,0,-2,0,0,0,3,1]
+    for part,(key,ri,kind) in enumerate(plan):
+        ch=[]
+        for i in range(8):
+            r=key+path[i]; b=b0+i*4; ch.append((r,'m' if path[i]==0 else 'M'))
+            if ri is None:
+                s.n('str',b,3.95,[r+12,r+19,r+24],76+i*4)
+                for h in ((0,1.5,2.5) if i%2 else (0,.75,1.5,3)): s.n('taiko',b+h,.4,45 if h==0 else 50,108)
+                if i>3:
+                    for h in (0,1,2,3): s.n('ml',b+h,.2,[r,r+7],100+i*2,2); s.n('mr',b+h,.2,[r,r+7],100+i*2,6); s.n('bass',b+h,.3,r-12,108,2)
+                continue
+            for h,o,d in riffs[ri]:
+                if d==0: s.n('ml',b+h,.2,[r,r+7],116,2); s.n('mr',b+h,.2,[r,r+7],114,6); s.n('gl',b+h,.12,r,90,2); s.n('gr',b+h,.12,r,90,6)
+                else: s.n('gl',b+h,d*.95,[r+o,r+o+7,r+o+12],110,3); s.n('gr',b+h,d*.95,[r+o,r+o+7],108,8)
+                s.n('bass',b+h,max(.2,d*.9),r-12+o,114,2)
+            kick=sorted({h for h,_,_ in riffs[ri]}) if kind=='riff' else [0,1.5,2.5]
+            for h in kick: s.n('kit',b+h,.2,36,118,1)
+            for h in ([1,3] if part%2 else [2]): s.n('kit',b+h,.2,38,122,1)
+            for k in range(8 if kind=='riff' else 4): s.n('kit',b+k*(.5 if kind=='riff' else 1),.2,42 if kind=='riff' else 51,90 if k%2==0 else 64,2)
+            if i%4==0: s.n('kit',b,2,49,116)
+            if i==7:
+                for k,d in enumerate((50,50,48,48,45,45,43,43)): s.n('kit',b+2+k/4,.2,d,98+k*3,1)
+            if kind=='lead': s.n('str',b,3.95,[r+24,r+31],88)
+        if kind=='lead':
+            for t,d,p in tune(rng,key,ch,62,81,[[1,1,2],[1.5,.5,1,1],[3,1],[.5,.5,1,2]]): s.n('lead',b0+t,d*.98,p,104); s.n('horn',b0+t,d*.98,p-12,92)
+        b0+=32
+    s.n('gl',b0,3,[43,50,55],118); s.n('gr',b0,3,[43,50,55],118); s.n('bass',b0,3,31,116); s.n('kit',b0,3,49,122); s.n('kit',b0,.3,36,122)
+    s.save('w/battle-siege.mid')
+orchestral(); metal(); menu(); calm_night(); calm_watch(); advance(); siege()
 FX={'battle-orchestral':'bass=g=3:f=90,equalizer=f=2800:t=q:w=1:g=1.5,acompressor=threshold=0.18:ratio=3:attack=15:release=180:makeup=2','battle-metal':'bass=g=3:f=80,equalizer=f=350:t=q:w=1:g=-2,acompressor=threshold=0.16:ratio=4:attack=8:release=120:makeup=2','menu':'bass=g=2:f=90,acompressor=threshold=0.2:ratio=2:makeup=1.5'}
+FX['battle-advance']=FX['battle-orchestral']; FX['battle-siege']=FX['battle-metal']
+FX['calm-night']='bass=g=1.5:f=90'; FX['calm-watch']='bass=g=2:f=80'
+only=sys.argv[1:] or list(FX)
 def render(n):
     subprocess.run(['fluidsynth','-ni','-q','-g','0.45','-r','44100','-o','synth.reverb.room-size=0.75','-o','synth.reverb.level=0.8','-o','synth.polyphony=512','-F',f'w/{n}.wav','/usr/share/sounds/sf3/MuseScore_General.sf3',f'w/{n}.mid'],check=True)
-    subprocess.run(['ffmpeg','-y','-v','error','-i',f'w/{n}.wav','-af',FX[n]+',loudnorm=I=-15:TP=-1','-ar','44100','-b:a','160k',f'out/{n}.mp3'],check=True)
-with ThreadPoolExecutor(3) as p: list(p.map(render,FX))
+    subprocess.run(['ffmpeg','-y','-v','error','-i',f'w/{n}.wav','-af',FX[n]+f',loudnorm=I={-21 if n.startswith("calm") else -15}:TP=-1','-ar','44100','-b:a','128k' if n in('calm-night','calm-watch','battle-advance','battle-siege') else '160k',f'out/{n}.mp3'],check=True)
+with ThreadPoolExecutor(3) as p: list(p.map(render,only))

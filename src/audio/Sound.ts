@@ -162,7 +162,10 @@ export class Sound {
     let danger = 0;
     if (battle && p) {
       const near = battle.hostiles().filter((u) => Math.hypot(u.mech.x - p.mech.x, u.mech.z - p.mech.z) < 450).length;
-      danger = Math.min(1, near * 0.45 + (battle.record.damageTaken > 0 && near ? 0.25 : 0));
+      // While nobody has noticed the player, the music stays quiet as well.
+      const { state } = battle.watch;
+      if (battle.guarded) danger = state === 'spotted' || state === 'alarm' ? 1 : state === 'searching' ? 0.3 : 0;
+      else danger = Math.min(1, near * 0.45 + (battle.record.damageTaken > 0 && near ? 0.25 : 0));
     }
     const talking = t < Math.max(this.radio.until, this.computer.until);
     this.music!.volume = this.musicOn ? 0.55 * (talking ? 0.55 : 1) : 0;
@@ -395,10 +398,12 @@ export class Sound {
           if (!e.unit.player) break;
           if (e.unit.device === 'flares') this.hiss(1800, 0.8, 0.3, HERE, 'highpass');
           else if (e.unit.device === 'shield') this.tone('sine', 90, 420, 0.7, 0.2);
-          else this.tone('sine', 900, 120, 0.9, 0.12);
+          else this.shimmer(true);
           break;
         case 'deviceOver':
-          if (e.unit.player && e.unit.device !== 'flares') this.tone('sine', 420, 80, 0.5, 0.14);
+          if (!e.unit.player) break;
+          if (e.unit.device === 'cloak') this.shimmer(false);
+          else if (e.unit.device === 'shield') this.tone('sine', 420, 80, 0.5, 0.14);
           break;
         case 'absorbed':
           if (e.unit.player && this.timers.mark <= 0) {
@@ -509,6 +514,41 @@ export class Sound {
     source.connect(filter).connect(this.output(gain, duration, pan, at));
     source.start(at, Math.random());
     source.stop(at + duration);
+  }
+
+  /** The cloak: a soft rush of air that closes around the cabin, or opens again, over a low hum. */
+  private shimmer(on: boolean): void {
+    const ctx = this.ctx!;
+    const at = ctx.currentTime;
+    const length = on ? 1.3 : 0.8;
+    const swell = (peak: number, when: number) => {
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(peak, at + length * when);
+      g.gain.setTargetAtTime(0, at + length * when, length * 0.2);
+      g.connect(this.master);
+      return g;
+    };
+    const air = ctx.createBufferSource();
+    air.buffer = this.noise;
+    air.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 0.8;
+    filter.frequency.setValueAtTime(on ? 2400 : 300, at);
+    filter.frequency.exponentialRampToValueAtTime(on ? 220 : 2000, at + length);
+    air.connect(filter).connect(swell(0.3, on ? 0.35 : 0.25));
+    air.start(at, Math.random());
+    air.stop(at + length * 1.8);
+    const hum = swell(0.16, on ? 0.6 : 0.2);
+    for (const f of [55, 82.5, 110.7]) {
+      const o = ctx.createOscillator();
+      o.frequency.setValueAtTime(on ? f * 1.12 : f, at);
+      o.frequency.linearRampToValueAtTime(on ? f : f * 1.08, at + length);
+      o.connect(hum);
+      o.start(at);
+      o.stop(at + length * 1.8);
+    }
   }
 
   private tones(notes: readonly number[], type: OscillatorType, gain: number, gap: number): void {

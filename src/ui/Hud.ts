@@ -1,15 +1,15 @@
 import { t } from '../i18n';
 import type { Vision } from '../gfx/Filter';
-import { LENS, ZOOM } from '../gfx/World';
+import { LENS } from '../gfx/World';
 import { FLYOVER, INTRO, DROP, BOOT } from '../gfx/cinema';
 import { MONITORS } from '../gfx/Cockpit';
-import { DEVICES, MODULES, SHIELD } from '../sim/loadout';
+import { CLOAK_START, DEVICES, MODULES, SHIELD } from '../sim/loadout';
 import { groupLabel, usesRightBumper } from '../input/layout';
 import type { Battle, BattleEvent } from '../sim/battle';
 import { SECTION_NAMES, type SectionId } from '../sim/chassis';
 import { CURIOUS, HUNTER, signature } from '../sim/stealth';
 import type { MissionDef } from '../sim/missions';
-import { alive, centre, condition, mountAlive, type Mount, type Order, type Unit } from '../sim/unit';
+import { cloakReach, cloaked, alive, centre, condition, mountAlive, type Mount, type Order, type Unit } from '../sim/unit';
 import { bearing, clamp, distance2d, wrapAngle, type Vec2, type Vec3 } from '../sim/vec';
 
 const GREEN = '#52ff74';
@@ -38,7 +38,8 @@ export interface HudState {
   outro: number | null;
   /** Instruments fade in from 0 to 1. */
   power: number;
-  zoom: boolean;
+  /** Magnification of the sniper mode, 0 when off */
+  zoom: number;
   vision: Vision;
   cruise: boolean;
   paused: boolean;
@@ -52,6 +53,8 @@ const DOLL: Record<SectionId, readonly number[]> = {
   head: [8, 0, 12, 0, 13, 4, 7, 4], ct: [7, 5, 13, 5, 12, 14, 8, 14], lt: [3, 4.5, 6.4, 5, 7.2, 13, 4, 11.5], rt: [17, 4.5, 13.6, 5, 12.8, 13, 16, 11.5],
   la: [0, 4.5, 2.4, 4.5, 3, 13, 0, 14.5], ra: [20, 4.5, 17.6, 4.5, 17, 13, 20, 14.5], ll: [5, 14.5, 9.4, 15, 8.6, 24, 3.6, 24], rl: [15, 14.5, 10.6, 15, 11.4, 24, 16.4, 24],
 };
+
+const PARTS: Record<SectionId, string> = { head: 'HEAD', ct: 'CENTRE TORSO', lt: 'LEFT TORSO', rt: 'RIGHT TORSO', la: 'LEFT ARM', ra: 'RIGHT ARM', ll: 'LEFT LEG', rl: 'RIGHT LEG' };
 
 /** Everything drawn over the battle: instruments, markers, titles of the camera shots. */
 export class Hud {
@@ -73,6 +76,8 @@ export class Hud {
   private ordered = 9;
   /** Where the live picture of the target belongs, in fractions of the screen. */
   picture: Rect | null = null;
+  /** Movement of the cabin; the instruments on the monitors go with it. */
+  cabin = { x: 0, y: 0, angle: 0 };
   private flash = 0;
   private time = 0;
   private news = 9;
@@ -189,12 +194,19 @@ export class Hud {
       if (battle.watched) this.stealth(battle);
       this.objectives(battle, this.wingman(battle));
     }
+    c.save();
+    c.translate(w / 2 + this.cabin.x * w, h / 2 + this.cabin.y * h);
+    c.rotate(this.cabin.angle);
+    c.translate(-w / 2, -h / 2);
     this.targetPanel(this.monitor('left'), battle, s.power > 0.9 && s.intro === null);
     this.radar(this.monitor('centre'), battle);
     this.status(this.monitor('right'), player);
+    c.restore();
     this.weapons(battle);
     const modes = [s.cruise && 'CRUISE', s.vision === 1 && 'NIGHT VISION', s.vision === 2 && 'THERMAL', player.silent && 'SILENT RUNNING', player.active > 0 && ({ flares: 'FLARES', shield: 'SHIELD', cloak: 'CLOAKED' } as const)[player.device!]].filter((m) => m !== false);
-    if (modes.length) this.text(modes.map((m) => t(m)).join('  ·  '), w / 2, h * 0.7, 9, AMBER, 'center');
+    // From how near the cloak is of no use
+    const near = cloaked(player) ? ` < ${Math.round(cloakReach(player))} m` : '';
+    if (modes.length) this.text(modes.map((m) => t(m)).join('  ·  ') + near, w / 2, h * 0.7, 9, AMBER, 'center');
     c.globalAlpha = 1;
     this.radio();
     this.warnings(battle);
@@ -270,6 +282,14 @@ export class Hud {
     c.fillRect(x, y, w, h);
     c.fillStyle = color;
     c.fillRect(x, y, w * clamp(value, 0, 1), h);
+  }
+
+  /** Where the cabin has carried a place on a monitor. All in fractions of the screen. */
+  swayed(r: Rect): Rect {
+    const { x, y, angle } = this.cabin;
+    const [dx, dy] = [(r.x + r.w / 2 - 0.5) * this.w, (r.y + r.h / 2 - 0.5) * this.h];
+    const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+    return { ...r, x: 0.5 + x + (dx * cos - dy * sin) / this.w - r.w / 2, y: 0.5 + y + (dx * sin + dy * cos) / this.h - r.h / 2 };
   }
 
   private monitor(id: keyof typeof MONITORS): Rect {
@@ -469,15 +489,16 @@ export class Hud {
     const y = r.y + 13 + step * (u.mounts.length + 0.5);
     const { time, reload } = DEVICES[u.device];
     const on = u.active > 0;
+    const cloak = u.device === 'cloak';
     const level = on ? u.active / time : u.charge;
-    const color = on ? BLUE : u.charge < 1 ? AMBER : GREEN;
+    const color = on ? BLUE : u.charge < (cloak ? CLOAK_START : 1) ? AMBER : GREEN;
     this.text('Y', r.x + 13, y, 9, color, 'center', true);
     c.fillStyle = FAINT;
     c.fillRect(r.x + 26, y - 4, 10, 8);
     c.fillStyle = color;
     c.fillRect(r.x + 26, y + 4 - 8 * level, 10, 8 * level);
     this.text(MODULES[u.device].name, r.x + 42, y, 9.5, color);
-    this.text(on ? `${Math.ceil(u.active)} s` : u.charge < 1 ? `${Math.ceil((1 - u.charge) * reload)} s` : 'READY', r.x + w - 5, y, 9, color, 'right');
+    this.text(cloak && (on || u.charge < 1) ? `${Math.round(level * 100)} %` : on ? `${Math.ceil(u.active)} s` : u.charge < 1 ? `${Math.ceil((1 - u.charge) * reload)} s` : 'READY', r.x + w - 5, y, 9, color, 'right');
   }
 
   /** Name, condition and current order of the wingman. Returns the place below. */
@@ -496,12 +517,18 @@ export class Hud {
     return top + 26;
   }
 
+  /** Half of the width of the compass, which leaves room for the watch state before the weapons. */
+  private compassHalf(b: Battle): number {
+    const usual = Math.min(150, this.w * 0.17);
+    return b.watched ? Math.min(usual, this.w / 2 - this.inset.right - 176 - 8 - 12 - 68 - 10) : usual;
+  }
+
   private compass(b: Battle): void {
     const { c, w } = this;
     const { mech, target } = b.player;
     const yaw = mech.heading + mech.torsoYaw;
     const y = this.inset.top + 13;
-    const half = Math.min(150, w * 0.17);
+    const half = this.compassHalf(b);
     const scale = half / 0.95;
     c.fillStyle = 'rgba(2,14,9,.45)';
     c.fillRect(w / 2 - half - 6, y - 10, half * 2 + 12, 24);
@@ -527,7 +554,7 @@ export class Hud {
   /** Beside the compass: how far the player can be noticed, and what the enemy knows. */
   private stealth(b: Battle): void {
     const { state, notice, signature } = b.watch;
-    const x = this.w / 2 + Math.min(150, this.w * 0.17) + 12;
+    const x = this.w / 2 + this.compassHalf(b) + 12;
     const y = this.inset.top + 5;
     const color = state === 'hidden' ? GREEN : state === 'noticed' || state === 'searching' ? AMBER : RED;
     const blink = state === 'alarm' && Math.sin(this.time * 10) < 0;
@@ -589,18 +616,9 @@ export class Hud {
     }
   }
 
-  /** The reticle changes with what lies under it: an enemy turns it red, with a name and a turning wheel. */
-  private reticle(b: Battle, zoom: boolean): void {
+  private wheel(b: Battle, x: number, y: number, color: string): void {
     const { c } = this;
-    const [x, y] = [this.w / 2, this.h / 2];
-    const { player, aimed } = b;
-    const color = aimed ? RED : GREEN;
-    if (zoom) {
-      c.strokeStyle = 'rgba(60,220,100,.85)';
-      c.lineWidth = 1.5;
-      c.strokeRect(LENS.x * this.w, LENS.y * this.h, LENS.w * this.w, LENS.h * this.h);
-      this.text(`${ZOOM}×`, (LENS.x + LENS.w) * this.w - 6, LENS.y * this.h + 9, 10, GREEN, 'right');
-    }
+    const { aimed } = b;
     const R = 21;
     c.strokeStyle = color;
     c.lineWidth = aimed ? 2.6 : 1.7;
@@ -622,9 +640,44 @@ export class Hud {
       // The assist is holding on: shots go to the marked unit.
       for (const [i, j] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) this.line(AMBER, 1.5, x + i * 27, y + j * 19, x + i * 27, y + j * 27, x + i * 19, y + j * 27);
     }
-    this.text(b.aimDistance >= 1445 ? '---' : `${Math.round(b.aimDistance)} m`, x, y - R - 13, 9.5, color, 'center');
+  }
+
+  /** Thin lines with a free middle, so that the part of the target stays visible, and the name of that part. */
+  private crosshair(b: Battle, x: number, y: number, color: string): void {
+    const { c } = this;
+    for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      this.line('rgba(0,0,0,.6)', 2.4, x + i * 6, y + j * 6, x + i * 34, y + j * 34);
+      this.line(color, 1.1, x + i * 6, y + j * 6, x + i * 34, y + j * 34);
+      for (const k of [14, 22, 30]) this.line(color, 1, x + i * k - j * 3, y + j * k - i * 3, x + i * k + j * 3, y + j * k + i * 3);
+    }
+    c.fillStyle = color;
+    c.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
+    if (!b.aimed || !b.aimedPart) return;
+    const s = b.aimed.sections[b.aimedPart]!;
+    this.text(`${t(PARTS[b.aimedPart])} ${Math.round(((s.armor + s.core) / (s.maxArmor + s.maxCore)) * 100)} %`, x, y + 60, 10, AMBER, 'center', true);
+  }
+
+  /** The reticle changes with what lies under it: an enemy turns it red, with a name and a turning wheel. */
+  private reticle(b: Battle, zoom: number): void {
+    const { c } = this;
+    const [x, y] = [this.w / 2, this.h / 2];
+    const { player, aimed } = b;
+    const color = aimed ? RED : GREEN;
+    if (zoom) {
+      c.strokeStyle = 'rgba(60,220,100,.85)';
+      c.lineWidth = 1.5;
+      c.strokeRect(LENS.x * this.w, LENS.y * this.h, LENS.w * this.w, LENS.h * this.h);
+      this.text(`${zoom}×`, (LENS.x + LENS.w) * this.w - 6, LENS.y * this.h + 9, 10, GREEN, 'right');
+      this.text('SNIPER', LENS.x * this.w + 6, LENS.y * this.h + 9, 10, GREEN);
+      this.crosshair(b, x, y, color);
+    } else this.wheel(b, x, y, color);
+    const R = 21;
+    // In the sniper mode the distance stands in the corner, where it does not cover the target.
+    const far = b.aimDistance >= 1445 ? '---' : `${Math.round(b.aimDistance)} m`;
+    if (zoom) this.text(far, (LENS.x + LENS.w) * this.w - 6, LENS.y * this.h + 22, 10, color, 'right');
+    else this.text(far, x, y - R - 13, 9.5, color, 'center');
     const { aimedBuilding: house } = b;
-    if (aimed) this.text(aimed.name, x, y + R + 12, 11, RED, 'center', true);
+    if (aimed) this.text(aimed.name, x, y + R + (zoom ? 26 : 12), 11, RED, 'center', true);
     else if (house && !house.dead) this.text(`${t(house.name)} ${Math.ceil((house.hp / house.maxHp) * 100)} %`, x, y + R + 12, 10, house.team === 1 ? AMBER : DIM, 'center');
 
     // One block for each weapon group: full when ready, hollow when the target is too far away.
@@ -650,11 +703,18 @@ export class Hud {
     const py = y - (torsoPitch > 0 ? torsoPitch / pitchUp : torsoPitch / pitchDown) * 15;
     c.fillStyle = GREEN;
     c.fillRect(x - 48, py - 1.5, 8, 3);
+    if (zoom) return this.marks(x, y);
     const ty = y + R + 24;
     this.line(DIM, 1.2, x - 26, ty, x + 26, ty);
     this.poly(GREEN, x - (torsoYaw / yawLimit) * 26, ty - 4, x - (torsoYaw / yawLimit) * 26 - 5, ty + 4, x - (torsoYaw / yawLimit) * 26 + 5, ty + 4);
     if (Math.abs(torsoYaw) > 0.12) this.text(t(torsoYaw < 0 ? 'TWISTED RIGHT {0}°' : 'TWISTED LEFT {0}°', Math.round(Math.abs(torsoYaw) * 57.3)), x, ty + 12, 8.5, DIM, 'center');
 
+    this.marks(x, y);
+  }
+
+  /** Hits given and taken, around the reticle. */
+  private marks(x: number, y: number): void {
+    const { c } = this;
     const life = this.hard ? 0.42 : 0.26;
     if (this.hitMark < life) {
       c.globalAlpha = 1 - (this.hitMark / life) ** 2;

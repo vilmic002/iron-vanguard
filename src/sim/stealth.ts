@@ -1,6 +1,6 @@
 import type { AiState } from './ai';
 import type { Arena, Building } from './arena';
-import { CLOAK_SIGHT, centre, cloaked, type Unit } from './unit';
+import { cloakReach, centre, cloaked, type Unit } from './unit';
 import { bearing, clamp, distance2d, wrapAngle, type Vec2 } from './vec';
 import type { WeaponSpec } from './weapons';
 
@@ -27,7 +27,7 @@ export const loudness = (w: WeaponSpec) => (w.quiet ? 70 : w.type === 'energy' ?
 /** How well a guard sees somebody: 0 not at all, 1 right in front of it. */
 export function visibility(u: Unit, other: Unit, sight: number, arena: Arena): number {
   const d = distance2d(u.mech, other.mech);
-  if (cloaked(other) && d > CLOAK_SIGHT) return 0;
+  if (cloaked(other) && d > cloakReach(other)) return 0;
   const off = Math.abs(wrapAngle(bearing(u.mech, other.mech) - u.mech.heading - u.mech.torsoYaw));
   const range = sight * signature(other) * (off < FIELD ? 1 : BEHIND);
   if (d > range) return 0;

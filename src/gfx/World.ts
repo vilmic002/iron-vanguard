@@ -43,7 +43,9 @@ export interface UnitView {
 /** Vertical field of view in degrees. */
 const FOV = 54;
 /** Magnification of the window in the middle of the screen, and its place as fractions of the screen. */
-export const ZOOM = 4;
+/** Magnifications of the sniper mode; the first step is off. */
+export const ZOOMS = [0, 4, 8] as const;
+const lensFov = (zoom: number) => (360 / Math.PI) * Math.atan((Math.tan((FOV * Math.PI) / 360) * LENS.h) / zoom);
 export const LENS = { x: 0.31, y: 0.31, w: 0.38, h: 0.38 } as const;
 const size = new Vector2();
 let clouds: Texture | null = null;
@@ -68,7 +70,7 @@ ShaderChunk.lights_fragment_begin = ShaderChunk.lights_fragment_begin.replace(
 export class World {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(FOV, 2, 0.4, 1700);
-  zoom = false;
+  zoom: (typeof ZOOMS)[number] = 0;
   vision: Vision = 0;
   private readonly lens = new PerspectiveCamera(8, 2, 0.4, 1700);
   /** How far the window is open, 0..1 */
@@ -128,7 +130,7 @@ export class World {
     this.camera.aspect = aspect;
     this.fit(FOV);
     this.lens.aspect = (aspect * LENS.w) / LENS.h;
-    this.lens.fov = (360 / Math.PI) * Math.atan((Math.tan((FOV * Math.PI) / 360) * LENS.h) / ZOOM);
+    this.lens.fov = (360 / Math.PI) * Math.atan((Math.tan((FOV * Math.PI) / 360) * LENS.h) / (this.zoom || 4));
     this.lens.updateProjectionMatrix();
   }
 
@@ -250,6 +252,16 @@ export class World {
 
   get zoomed(): boolean {
     return this.open === 1;
+  }
+
+  nextZoom(): void {
+    this.zoom = ZOOMS[(ZOOMS.indexOf(this.zoom) + 1) % ZOOMS.length]!;
+    if (this.zoom) this.lens.fov = lensFov(this.zoom);
+  }
+
+  /** Where the shaking of the cabin has taken a place on its instrument panel, as fractions of the screen. */
+  get cabin(): { x: number; y: number; angle: number } {
+    return this.cockpit.offset;
   }
 
   /** Draw with another camera into a part of the picture; `r` in fractions of the screen. */
