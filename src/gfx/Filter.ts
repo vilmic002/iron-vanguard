@@ -32,7 +32,11 @@ export class Filter {
         if (vision > 0.5) {
           float l = dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15));
           float grain = fract(sin(dot(gl_FragCoord.xy + fract(time) * 91.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-          if (vision < 1.5) gl_FragColor.rgb = vec3(0.12, 1.0, 0.28) * (pow(l, 0.8) * 0.85 + 0.015 + grain * 0.035);
+          if (vision < 1.5) {
+            // Dark places stay dark, and what is brightest burns out to nearly white.
+            float g = mix(l, smoothstep(0.0, 0.85, l), 0.65);
+            gl_FragColor.rgb = mix(vec3(0.1, 0.92, 0.26) * g, vec3(0.75, 1.0, 0.8), smoothstep(0.72, 1.0, l) * 0.8) + 0.01 + grain * (0.012 + g * 0.05);
+          }
           else {
             // Cold is dark blue, warm goes through purple and orange to white.
             float h = clamp(l + grain * 0.02, 0.0, 1.0);
