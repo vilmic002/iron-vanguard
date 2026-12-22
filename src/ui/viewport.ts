@@ -12,8 +12,11 @@ const MAX_GAP = 100;
 
 /**
  * iOS home screen apps can get a layout viewport shorter than the screen by the height of the
- * status bar, which leaves an empty strip at the bottom. Returns the full height to use in that
- * case, or null when the normal layout is right.
+ * status bar, which leaves an empty strip at the bottom. Returns the full height to use there, or
+ * null outside such apps.
+ *
+ * The height is returned even when there is no gap: once the page is that tall, iOS enlarges the
+ * viewport to match. Dropping the height then would shrink it again and make the view flicker.
  */
 export function fullScreenHeight(v: ViewportInfo): number | null {
   if (!v.iosStandalone) return null;
@@ -24,7 +27,7 @@ export function fullScreenHeight(v: ViewportInfo): number | null {
   if (v.innerWidth !== (landscape ? long : short)) return null;
   const height = landscape ? short : long;
   const gap = height - v.innerHeight;
-  return gap > 0 && gap <= MAX_GAP ? height : null;
+  return gap >= 0 && gap <= MAX_GAP ? height : null;
 }
 
 export function applyFullScreenHeight(): void {

@@ -8,8 +8,10 @@ describe('fullScreenHeight', () => {
     expect(fullScreenHeight(phone)).toBe(402);
     expect(fullScreenHeight({ ...phone, innerWidth: 402, innerHeight: 812 })).toBe(874);
   });
-  it('leaves correct layouts, Safari tabs and split windows alone', () => {
-    expect(fullScreenHeight({ ...phone, innerHeight: 402 })).toBeNull();
+  it('keeps the height after iOS has enlarged the viewport to match it', () => {
+    expect(fullScreenHeight({ ...phone, innerHeight: 402 })).toBe(402);
+  });
+  it('leaves Safari tabs and split windows alone', () => {
     expect(fullScreenHeight({ ...phone, iosStandalone: false })).toBeNull();
     expect(fullScreenHeight({ ...phone, innerWidth: 600 })).toBeNull();
   });
