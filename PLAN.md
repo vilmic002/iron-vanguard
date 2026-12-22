@@ -19,7 +19,7 @@
 
 ## Vetvy
 
-Rozpracované kroky idú do pracovnej vetvy, do `main` len otestované hrateľné verzie (z `main` sa zverejňuje hra).
+Rozpracované kroky idú do pracovnej vetvy, do `main` len otestované hrateľné verzie (z `main` sa zverejňuje hra). Vetvy sa skúšajú na https://vilmic002.github.io/iron-vanguard/preview/.
 
 ## Stav
 

@@ -33,7 +33,10 @@ self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim(
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method !== 'GET' || !request.url.startsWith(self.registration.scope)) return;
+  const { scope } = self.registration;
+  if (request.method !== 'GET' || !request.url.startsWith(scope)) return;
+  // Test versions of branches live below the published game but must not get into its cache.
+  if (request.url.startsWith(`${scope}preview/`)) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(

@@ -2,7 +2,7 @@ name: Build and deploy
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 
@@ -11,27 +11,52 @@ permissions:
 
 concurrency:
   group: deploy-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # Only main may publish, and publishing replaces the whole site. A push to another branch
+  # therefore asks main to publish again: the unchanged game plus fresh test versions.
+  refresh:
+    if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      # Until main itself can build test versions, publishing it again would change nothing.
+      - run: |
+          if gh api "repos/$GITHUB_REPOSITORY/contents/scripts/previews.mjs?ref=main" --silent; then
+            gh workflow run deploy.yml --ref main --repo "$GITHUB_REPOSITORY"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   build:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npm test
-      - run: npm run build
+      - run: SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) npm run build
+      # A branch that does not build must not stop the published game.
+      - if: github.event_name != 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 15
+        run: node scripts/previews.mjs dist
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5
         with:
           path: dist
 
   deploy:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:

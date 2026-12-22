@@ -9,10 +9,13 @@ const recordings: Plugin = {
   },
 };
 
+// The site is rebuilt whenever a test version changes; dating it by its commit keeps the published game's files the same.
+const built = process.env.SOURCE_DATE_EPOCH ? new Date(Number(process.env.SOURCE_DATE_EPOCH) * 1000) : new Date();
+
 // Relative base: the same build works on GitHub Pages and inside a native web view.
 export default defineConfig({
   base: './',
-  define: { __VERSION__: JSON.stringify(`3.0 (${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC)`) },
+  define: { __VERSION__: JSON.stringify(`3.0 (${built.toISOString().slice(0, 16).replace('T', ' ')} UTC)`) },
   assetsInclude: ['**/*.pack'],
   plugins: [recordings],
   build: { target: 'es2022', chunkSizeWarningLimit: 900 },
