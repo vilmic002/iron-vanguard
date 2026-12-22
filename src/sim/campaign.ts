@@ -20,6 +20,9 @@ export interface Save {
   difficulty: number;
 }
 
+/** The first default sets of the Colossus had its cannon only at long range. */
+const OLD_KOLOS = '[{"1":"la1","2":"ra2","3":"la2","4":"lt1"},{"1":"la1","2":"ra1","3":null,"4":"lt1"}]';
+
 export function newSave(): Save {
   return {
     version: 2, credits: 6_000_000, owned: ['rys', 'sakal'], current: 'sakal',
@@ -38,7 +41,8 @@ export function parseSave(text: string | null): Save {
     for (const l of Object.values(s.loadouts)) {
       // Saves from before the weapon sets had groups of weapons instead.
       for (const old of ['groups', 'chain']) delete (l as unknown as Record<string, unknown>)[old];
-      if (l.sets?.length === 2 && l.sets.every(Boolean)) tidy(l.sets, l.weapons);
+      const outdated = l.chassis === 'kolos' && l.weapons.ra1 === 'cannonH' && JSON.stringify(l.sets) === OLD_KOLOS;
+      if (!outdated && l.sets?.length === 2 && l.sets.every(Boolean)) tidy(l.sets, l.weapons);
       else l.sets = defaultSets(l.weapons);
     }
     if (!DIFFICULTIES[s.difficulty]) s.difficulty = 1;

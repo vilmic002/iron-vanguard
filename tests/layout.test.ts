@@ -90,7 +90,7 @@ it('default sets: the longest reach on RT, guided missiles on B, nothing left ou
     expect(l.sets[0][1]).toBe(l.sets[1][1]);
   }
   expect(by(defaultLoadout('kondor'))).toEqual([['laserL', 'rockets6', 'laserM', 'guided10'], ['laserL', 'laserL', null, 'guided10']]);
-  expect(by(defaultLoadout('kolos'))).toEqual([['plasma', 'laserM', 'laserM', 'guided10'], ['plasma', 'cannonH', null, 'guided10']]);
+  expect(by(defaultLoadout('kolos'))).toEqual([['plasma', 'cannonH', 'laserM', 'guided10'], ['plasma', 'cannonH', 'laserM', 'guided10']]);
   expect(by(defaultLoadout('sakal'))).toEqual([['laserL', 'gunH', 'rockets6', 'laserM'], ['laserL', 'laserM', null, null]]);
 });
 
@@ -123,6 +123,15 @@ it('a save with weapon groups gets sets and keeps the rest', () => {
   expect(read.loadouts.kondor).toEqual(defaultLoadout('kondor'));
   expect(read.loadouts.kolos.sets).toEqual(kept);
   expect(defaultSets({})).toEqual([{ 1: null, 2: null, 3: null, 4: null }, { 1: null, 2: null, 3: null, 4: null }]);
+});
+
+it('the Colossus gets its cannon into both sets, unless its sets were changed', () => {
+  const s = newSave();
+  const old = [{ 1: 'la1', 2: 'ra2', 3: 'la2', 4: 'lt1' }, { 1: 'la1', 2: 'ra1', 3: null, 4: 'lt1' }];
+  s.loadouts.kolos.sets = structuredClone(old) as typeof s.loadouts.kolos.sets;
+  expect(parseSave(JSON.stringify(s)).loadouts.kolos).toEqual(defaultLoadout('kolos'));
+  s.loadouts.kolos.sets[0][3] = null;
+  expect(parseSave(JSON.stringify(s)).loadouts.kolos.sets[0]).toEqual({ ...old[0], 3: null });
 });
 
 it('a button fires only its weapon of the present set', () => {

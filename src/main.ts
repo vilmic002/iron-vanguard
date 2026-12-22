@@ -247,14 +247,16 @@ function close(abandoned: boolean): void {
   write(SAVE_KEY, save);
   const time = `${Math.floor(battle.time / 60)}:${String(Math.floor(battle.time % 60)).padStart(2, '0')}`;
   const line = t('{0}, {1}, {2} kills, {5} infantry, mech condition {3} %, {4} shutdowns', t(abandoned ? 'abandoned' : settlement.won ? 'victory' : 'defeat'), time, battle.record.kills, Math.round(condition(battle.player) * 100), battle.record.shutdowns, battle.record.infantry);
-  history.push(`${mission.name} (${DIFFICULTIES[save.difficulty]!.name}, ${CHASSIS[battle.player.chassis.id as keyof typeof CHASSIS].name}${mission.wingman && !battle.units.some((u) => u.team === 0 && !u.player) ? ', solo' : ''}): ${line}; ${battle.accuracy()}`);
+  const { fatal } = battle.record;
+  const end = fatal ? `${t('Destroyed')}: ${t(fatal.part)} (${t(fatal.by)}, ${t(fatal.weapon)})` : '';
+  history.push(`${mission.name} (${DIFFICULTIES[save.difficulty]!.name}, ${CHASSIS[battle.player.chassis.id as keyof typeof CHASSIS].name}${mission.wingman && !battle.units.some((u) => u.team === 0 && !u.player) ? ', solo' : ''}): ${line}${end ? `; ${end}` : ''}; ${battle.accuracy()}`);
   s.world.dispose();
   session = null;
   stage = 'menu';
   hud.clear();
   sound.silence();
   sound.setMusic(settlement.won ? 'won' : 'lost');
-  menus.showResult(settlement, line, battle.weaponReport());
+  menus.showResult(settlement, end ? `<strong>${end}</strong><br>${line}` : line, battle.weaponReport());
 }
 
 let frameInfo = { fps: 0, low: 0, seconds: 0 };

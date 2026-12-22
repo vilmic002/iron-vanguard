@@ -2,7 +2,7 @@ import type { Group } from './sets';
 import { createAi, think, velocity } from './ai';
 import { MAX_SLOPE, type Arena, type Building } from './arena';
 import { CHASE, cameraPose, type CameraMode } from './camera';
-import { VEHICLES, type ChassisId, type SectionId, type VehicleId } from './chassis';
+import { SECTION_NAMES, VEHICLES, type ChassisId, type SectionId, type VehicleId } from './chassis';
 import { BARRAGE, BOMBS, BULWARK, EMP_RANGE, FLARES, MINES, REPAIR, SMOKE, SPECIALS, SPRINT, SUPPORT, SUPPORT_CHARGES, type SupportId } from './abilities';
 import { Contacts, SCAN } from './contacts';
 import { Infantry, type Squad } from './infantry';
@@ -136,6 +136,8 @@ export class Battle {
     shots: {} as Partial<Record<WeaponId, number>>, hits: {} as Partial<Record<WeaponId, number>>,
     damage: {} as Partial<Record<WeaponId, number>>,
     shutdowns: 0, kills: 0, infantry: 0, damageTaken: 0, wingmenLost: 0,
+    /** What destroyed the player's mech */
+    fatal: null as { part: string; by: string; weapon: string } | null,
   };
   /** Unit that the aim assist holds on to. */
   assisted: Unit | null = null;
@@ -1364,19 +1366,22 @@ export class Battle {
     const armor = section ? target!.sections[section]!.armor : 0;
     this.events.push({ type: 'impact', weapon, spec, at, owner, target, building, section, breach: armor > 0 && armor <= damage });
     if (this.phase !== 'fighting') return;
-    if (owner.player && (target || building)) this.record.damage[weapon] = (this.record.damage[weapon] ?? 0) + damage;
-    this.infantry.hit(this, at, spec, owner);
+    // Buildings of the enemy and soldiers count as hits, houses in the way do not.
+    const hostile = building?.team === 1 && !building.dead;
+    const counts = target !== null || hostile;
+    if (owner.player && counts) this.record.damage[weapon] = (this.record.damage[weapon] ?? 0) + damage;
+    const struck = this.infantry.hit(this, at, spec, owner) || counts;
+    if (owner.player && struck) this.record.hits[weapon] = (this.record.hits[weapon] ?? 0) + 1;
     if (building) this.damageBuilding(building, damage);
-    if (spec.blast) this.blast(weapon, spec.blast, at, owner, target, damage);
+    if (spec.blast) this.blast(weapon, spec.blast, at, owner, target, damage, struck);
     if (!target) return;
-    if (owner.player) this.record.hits[weapon] = (this.record.hits[weapon] ?? 0) + 1;
     if (target.player) this.record.damageTaken += damage;
     this.provoke(target, owner, spec);
     if (spec.burn && !(target.device === 'shield' && target.active > 0)) {
       target.heat += spec.burn;
       this.overheat(target);
     }
-    this.damageUnit(target, section!, damage, owner);
+    this.damageUnit(target, section!, damage, owner, weapon);
   }
 
   /** Whoever is hit looks for the one who fired; a silenced shot only tells the direction. */
@@ -1389,7 +1394,7 @@ export class Battle {
   }
 
   /** Damage to enemies near an explosion, less with distance. */
-  private blast(weapon: WeaponId, radius: number, at: Vec3, owner: Unit, struck: Unit | null, damage: number): void {
+  private blast(weapon: WeaponId, radius: number, at: Vec3, owner: Unit, struck: Unit | null, damage: number, counted: boolean): void {
     for (const u of this.units) {
       if (u === struck || u.team === owner.team || !alive(u)) continue;
       const gap = Math.max(0, towards(at, { x: u.mech.x, y: clamp(at.y, u.mech.y, u.mech.y + u.chassis.height), z: u.mech.z }).distance - u.chassis.radius);
@@ -1397,12 +1402,12 @@ export class Battle {
       const share = damage * (1 - gap / radius);
       if (owner.player) {
         this.record.damage[weapon] = (this.record.damage[weapon] ?? 0) + share;
-        if (!struck) this.record.hits[weapon] = (this.record.hits[weapon] ?? 0) + 1;
+        if (!counted) this.record.hits[weapon] = (this.record.hits[weapon] ?? 0) + 1;
+        counted = true;
       }
       if (u.player) this.record.damageTaken += share;
       this.provoke(u, owner, WEAPONS[weapon]);
-      this.damageUnit(u, hitSection(u, at, this.random), share, owner);
-      struck ??= u;
+      this.damageUnit(u, hitSection(u, at, this.random), share, owner, weapon);
     }
   }
 
@@ -1419,7 +1424,7 @@ export class Battle {
     if (b.kind === 'pier') for (const o of this.arena.buildings) if (o.kind === 'deck' && !o.dead && distance2d(o, b) < 20) this.damageBuilding(o, o.hp);
   }
 
-  private damageUnit(u: Unit, id: SectionId, damage: number, by: Unit): void {
+  private damageUnit(u: Unit, id: SectionId, damage: number, by: Unit, weapon: WeaponId | null = null): void {
     const s = u.sections[id]!;
     if (s.core <= 0) return;
     if (u.player && u.chassis.id === 'kolos' && this.kit.working > 0) damage *= BULWARK.damage;
@@ -1448,7 +1453,9 @@ export class Battle {
       this.events.push({ type: 'section', unit: u, section: arm });
     }
     const legless = u.chassis.kind === 'mech' && !sectionAlive(u, 'll') && !sectionAlive(u, 'rl');
-    if (id === 'ct' || id === 'head' || legless) this.destroy(u, by);
+    if (id !== 'ct' && id !== 'head' && !legless) return;
+    if (u.player) this.record.fatal = { part: legless ? 'Both legs' : SECTION_NAMES[id], by: by.name, weapon: weapon ? WEAPONS[weapon].name : 'Small arms' };
+    this.destroy(u, by);
   }
 
   private vanish(u: Unit): void {

@@ -1467,6 +1467,11 @@ export class Hud {
     this.c.globalAlpha = clamp(time, 0, 1);
     const won = b.phase === 'won';
     this.text(won ? 'MISSION COMPLETE' : 'MISSION FAILED', this.w / 2, this.h * 0.24, 30, won ? GREEN : RED, 'center', true);
+    const { fatal } = b.record;
+    if (fatal) {
+      this.text(`${t('Destroyed')}: ${t(fatal.part)}`, this.w / 2, this.h * 0.24 + 32, 15, '#fff', 'center', true);
+      this.text(`${t(fatal.by)}  ·  ${t(fatal.weapon)}`, this.w / 2, this.h * 0.24 + 52, 12, AMBER, 'center');
+    }
     this.c.globalAlpha = 1;
   }
 }

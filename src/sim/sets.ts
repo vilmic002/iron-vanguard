@@ -12,6 +12,8 @@ export const SET_NAMES = ['CLOSE', 'LONG RANGE'] as const;
 type Weapons = Record<string, WeaponId | null>;
 /** From here on a weapon belongs to the set for long range. */
 const FAR = 450;
+/** Below this it is also good up close. */
+const NEAR = 500;
 const spec = (id: WeaponId): WeaponSpec => WEAPONS[id];
 const homing = (id: WeaponId) => spec(id).shot === 'guided' || spec(id).shot === 'swarm';
 const punch = (id: WeaponId) => spec(id).damage * spec(id).salvo;
@@ -71,8 +73,8 @@ export function defaultSets(weapons: Weapons): Sets {
   fill(sets[1], far);
   // Up close: what does not reach far, first whatever fires as long as the trigger is held.
   const [lead, ...others] = guns;
-  const near = others.sort(([, a], [, b]) => Number(spec(a).range >= FAR) - Number(spec(b).range >= FAR) || Number(steady(b)) - Number(steady(a)) || punch(b) - punch(a));
-  if (lead) fill(sets[0], [lead, ...near.filter(([, id], i) => i < 2 || spec(id).range < FAR)]);
+  const near = others.sort(([, a], [, b]) => Number(spec(a).range >= NEAR) - Number(spec(b).range >= NEAR) || Number(steady(b)) - Number(steady(a)) || punch(b) - punch(a));
+  if (lead) fill(sets[0], [lead, ...near.filter(([, id], i) => i < 2 || spec(id).range < NEAR)]);
   for (const [slot, id] of [...guns, ...spare]) if (!sets.some((s) => buttonOf(s, slot))) place(sets, slot, id);
   return sets;
 }

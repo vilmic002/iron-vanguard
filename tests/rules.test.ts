@@ -1,3 +1,4 @@
+import { WEAPONS } from '../src/sim/weapons';
 import { describe, expect, it } from 'vitest';
 import { applyDeadzone, isDown } from '../src/input/gamepad';
 import { Arena } from '../src/sim/arena';
@@ -159,6 +160,18 @@ describe('combat', () => {
     b.step(trigger(1), DT);
     run(b, NO_INPUT, 4);
     expect(b.record.hits.guided10 ?? 0).toBeLessThan(8);
+  });
+  it('enemy buildings count as hits, others do not, and the end of the mech is explained', () => {
+    const { b, enemy } = duel(only('kolos', 'la1', 'laserL'));
+    const strike = (team: 0 | 1 | null) => (b as never as { impact(...a: unknown[]): void }).impact('laserL', WEAPONS.laserL, { x: 0, y: 5, z: 0 }, b.player, null, { team, dead: false, hp: 1e6 });
+    strike(1);
+    expect([b.record.hits.laserL, b.record.damage.laserL]).toEqual([1, 14]);
+    strike(null);
+    expect([b.record.hits.laserL, b.record.damage.laserL]).toEqual([1, 14]);
+    (b as never as { impact(...a: unknown[]): void }).impact('cannonH', { ...WEAPONS.cannonH, damage: 1e4 }, { ...b.player.mech, y: b.player.mech.y + 7 }, enemy, b.player, null);
+    for (const id of ['ll', 'rl', 'ct'] as const) (b as never as { damageUnit(...a: unknown[]): void }).damageUnit(b.player, id, 1e4, enemy, 'cannonH');
+    expect(b.phase).toBe('lost');
+    expect(b.record.fatal).toMatchObject({ by: 'Colossus', weapon: 'Heavy autocannon' });
   });
   it('losing a side of the torso takes the arm and its weapons', () => {
     const { b, enemy } = duel(only('kolos', 'la1', 'laserL'));

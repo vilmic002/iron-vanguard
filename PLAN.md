@@ -21,22 +21,28 @@
 
 Rozpracované kroky idú do pracovnej vetvy, do `main` len otestované hrateľné verzie (z `main` sa zverejňuje hra).
 
-## Fázy
+## Stav
 
-- [ ] **0. Overenie**: ovládač a výkon na iPhone overené
-  - [x] scéna, chôdza, nezávislé torzo, vstup z ovládača, meranie fps, offline režim
-  - [x] ovládač funguje na iPhone v hre z plochy, reagujú všetky tlačidlá okrem Home
-  - [x] 60 fps: namerané 59,9 fps s 21 mechmi (1 % min 50,8)
-  - [x] hra vypĺňa celý displej (1748×804)
-  - [ ] Capacitor a ovládač vo WKWebView (vyžaduje Mac, najneskôr po fáze 1)
-- [ ] **1. Pocit z boja**: čaká na hranie na iPhone
-- [ ] **2. Hĺbka boja**: kód hotový, čaká na hranie na iPhone
-  - [x] poškodenie po častiach, 4 mechy, 5 druhov vozidiel a veží, 12 zbraní, skoky, chladivo, zameriavanie
-  - [x] kokpit, animácie chôdze, nočné videnie, termovízia, pomoc pri mierení
-  - [ ] výkon novej grafiky na iPhone
-  - [ ] vyváženie podľa hrania
-- [ ] **3. Misie**: 3 misie, aréna a výcvik hotové; wingman poslúcha rozkazy
-  - [ ] ďalšie misie
-- [ ] **4. Kampaň**: odmeny, opravy, nákup mechov, MechLab a ukladanie hotové
-  - [ ] nadväzujúce kontrakty, reputácia
-- [ ] **5. Obsah**: ďalšie prostredia, vyváženie, natívna appka
+Hotové a hrané na iPhone s ovládačom:
+
+- 5 misií (Silent Valley je o plížení), aréna, výcvik a strelnica v hangári
+- 5 mechov s vlastným kokpitom, dielňa so zbraňami, modulmi a systémami, nákup mechov a opravy
+- dve sady zbraní a kruh zbraní, zariadenia, svetlice, podpora zhora, špeciálna funkcia každého mecha
+- pechota, vozidlá, spojenecké jednotky a wingman s rozkazmi, režim odstreľovača, označovanie cieľov
+- slovenčina a angličtina, hlasy z rádia a palubného počítača (`scripts/voice.py`)
+
+## Čo hra ešte nemá
+
+- [ ] kampaň, v ktorej misie na seba nadväzujú a majú následky
+- [ ] vyváženie starších misií; vzorom je Timberline na Hard: ťažká, ale dobrá
+- [ ] prejsť na iPhone Silent Valley a Night Shift po prestavbe mapy mesta
+- [ ] natívna appka cez Capacitor (vyžaduje Mac, odložené)
+
+## Známe chyby
+
+- vonkajší pohľad sa pri pilieroch viaduktu zakrýva
+- bonusový riadok v zadaní misie môže byť treba posunúť
+
+## Hlásenia z hry
+
+Pauza alebo výsledok misie → Kopírovať správu. V zátvorke pri zbrani je poškodenie, pred ňou zásahy a výstrely. Zásah je aj nepriateľská budova alebo pechota. Pri prehre je uvedená zničená časť a kto ju zničil.
