@@ -301,6 +301,7 @@ export class World {
       model.shade(distance2d(mech, this.camera.position) < 55);
       model.root.visible = !(unit.player && mode === 'cockpit' && !shot);
     }
+    this.effects.inside = mode === 'cockpit' && !shot;
     this.effects.units(battle.units, dt);
     this.effects.buildings(this.arena.buildings, dt);
     this.moveParts(dt);

@@ -132,6 +132,15 @@ export const LASER_COLORS = [0xff3522, 0x3dff55, 0x3f8cff] as const;
 const HOT = new Color(0xc8a0ff);
 export const beamColor = (w: WeaponSpec) => (w.shot === 'pulse' ? 0xb060ff : w.shot === 'beam' ? 0xff5a28 : w.shot === 'prism' ? 0xffffff : w.shot === 'flame' ? 0xff8a30 : LASER_COLORS[w.damage < 5 ? 0 : w.damage < 10 ? 1 : 2]);
 
+/** Where coolant leaves each mech: the grilles on its back, and the gaps between the torso and the arms. In torso space. */
+const VENTS: Record<string, { back: Vec3; side: Vec3 }> = {
+  lelek: { back: { x: 0.42, y: 0.98, z: 1.7 }, side: { x: 1.1, y: 1.1, z: 0.7 } },
+  rys: { back: { x: 0.55, y: 1.35, z: 1.95 }, side: { x: 1.5, y: 1.6, z: 0.9 } },
+  sakal: { back: { x: 0.72, y: 2.3, z: 2 }, side: { x: 1.8, y: 2.6, z: 1.1 } },
+  kondor: { back: { x: 1, y: 1.95, z: 2.6 }, side: { x: 2.5, y: 2.2, z: 1.3 } },
+  kolos: { back: { x: 1.05, y: 3.05, z: 2.65 }, side: { x: 2.6, y: 3.3, z: 1.6 } },
+};
+
 /** Beams, projectiles, explosions, smoke, dust, debris and flashes. */
 export class Effects {
   readonly group = new Group();
@@ -146,6 +155,10 @@ export class Effects {
   private readonly o = new Object3D();
   private readonly timers = new Map<number, number>();
   private readonly color = new Color();
+  /** The player looks out of the cockpit. */
+  inside = false;
+  /** Above 0 while coolant is being released */
+  private venting = 0;
 
   constructor(sprites: Texture, fog: { near: number; far: number }, private readonly dust: number) {
     this.smoke = new SpriteBatch(sprites, 900, 0, false, fog);
@@ -307,7 +320,7 @@ export class Effects {
           break;
         }
         case 'flush':
-          this.emit(this.smoke, torsoPoint(e.unit, { x: spread(1.4), y: 1.5, z: 2 }), 1, { color: 0xe8f4ff, size: 1.2, speed: 1.5, life: 0.9, growth: 3, lift: 3, alpha: 0.35 });
+          this.vent(e.unit);
           break;
         case 'flares': {
           const at = torsoPoint(e.unit, { x: 0, y: 3, z: 2 });
@@ -355,6 +368,45 @@ export class Effects {
           break;
       }
     }
+  }
+
+  /** One simulation step of releasing coolant: jets of steam from the back and the sides, or steam rising past the canopy. */
+  private vent(u: Unit): void {
+    const start = this.venting <= 0;
+    this.venting = 0.25;
+    const { back, side } = VENTS[u.chassis.id] ?? VENTS.sakal!;
+    const k = Math.max(0.95, u.chassis.height / 9.4);
+    for (const s of [-1, 1]) {
+      if (this.inside) {
+        // At the edges of the view, so that the reticle stays clear
+        const { y, z } = u.chassis.eye;
+        if (start || Math.random() < 0.4) this.steam(u, { x: s * between(4.5, 7), y: y - 4, z: z - between(8, 11) }, { x: s * 0.5, y: 7, z: 2 }, { size: 1.6, growth: 2.6, life: 1.1, alpha: 0.4, drag: 0.8 });
+        continue;
+      }
+      const jets = [[{ ...back, x: s * back.x }, { x: s * 9, y: 1, z: 13 }], [{ ...side, x: s * side.x }, { x: s * 15, y: 2, z: 5 }]] as const;
+      for (const [at, v] of jets) {
+        // A dense jet, and a cloud that hangs in the air where it ends
+        for (let i = start ? 6 : 1; i > 0; i--) this.steam(u, at, v, { size: 0.8 * k, growth: 5 * k, life: 0.5, alpha: 0.8, drag: 2 });
+        if (Math.random() < 0.16) this.steam(u, at, v, { size: 1.2 * k, growth: 2.4 * k, life: 1.9, alpha: 0.38, drag: 2.4 });
+      }
+    }
+  }
+
+  /** A puff of steam that leaves a moving mech at a point in the direction `v`, both in torso space. */
+  private steam(u: Unit, at: Vec3, v: Vec3, p: Pick<Particle, 'size' | 'growth' | 'life' | 'alpha' | 'drag'>): void {
+    const from = torsoPoint(u, at);
+    const to = torsoPoint(u, { x: at.x + v.x + spread(1.6), y: at.y + v.y + spread(1.6), z: at.z + v.z + spread(1.6) });
+    const { mech } = u;
+    const [vx, vy, vz] = [to.x - from.x + mech.vx, to.y - from.y + mech.vy, to.z - from.z + mech.vz];
+    // Several steps may fall into one frame; this keeps their puffs apart.
+    const ahead = Math.random() / 40;
+    this.color.set(0xe4f3ff);
+    const { r, g, b } = this.color;
+    const tone = between(0.95, 1.15);
+    this.smoke.add({
+      ...p, x: from.x + vx * ahead, y: from.y + vy * ahead, z: from.z + vz * ahead, vx, vy, vz, size: p.size * between(0.7, 1.3), life: p.life * between(0.7, 1.2),
+      rotation: Math.random() * 6.28, spin: spread(1.5), r: r * tone, g: g * tone, b: b * tone, gravity: -2.5, age: 0,
+    });
   }
 
   /** A wall of smoke that stands for a while. */
@@ -657,6 +709,7 @@ export class Effects {
 
   update(projectiles: readonly Projectile[], dt: number): void {
     const { o } = this;
+    this.venting -= dt;
     let n = 0;
     for (const p of projectiles) {
       if (n >= 160) break;
