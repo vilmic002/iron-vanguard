@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { InputManager } from '../src/input/InputManager';
 import { Btn } from '../src/input/gamepad';
-import { groupLabel, setRightBumper, tabButtons } from '../src/input/layout';
+import { groupLabel, setRightBumper } from '../src/input/layout';
 
 afterEach(() => {
   setRightBumper(false);
@@ -57,10 +57,4 @@ it('the setting brings the right bumper back', () => {
   const { fire, flush } = input.poll(10).player;
   expect(fire).toEqual([false, false, true, false]);
   expect(flush).toBe(true);
-});
-
-it('tabs are switched by a matching pair of buttons', () => {
-  expect(tabButtons()).toEqual([Btn.LT, Btn.RT]);
-  setRightBumper(true);
-  expect(tabButtons()).toEqual([Btn.LB, Btn.RB]);
 });

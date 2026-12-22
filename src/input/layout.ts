@@ -15,6 +15,3 @@ export const usesRightBumper = () => rightBumper;
 /** Buttons of weapon groups 1 to 4 */
 export const triggers = (): readonly number[] => (rightBumper ? FULL : WITHOUT_RB);
 export const groupLabel = (group: Group): string => NAMES[triggers()[group - 1]!]!;
-
-/** Buttons for the previous and the next tab: always a matching pair. */
-export const tabButtons = (): readonly [number, number] => (rightBumper ? [Btn.LB, Btn.RB] : [Btn.LT, Btn.RT]);

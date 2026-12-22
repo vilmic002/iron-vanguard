@@ -8,7 +8,8 @@ import {
 import { t } from '../i18n';
 import { controllerPicture } from './controller';
 import { MISSIONS, MISSION_IDS, type MissionId } from '../sim/missions';
-import { groupLabel, usesRightBumper } from '../input/layout';
+import { Btn } from '../input/gamepad';
+import { groupLabel } from '../input/layout';
 import type { WeaponLine } from '../sim/battle';
 import { WEAPONS, type SlotType, type WeaponId } from '../sim/weapons';
 import type { Direction } from '../input/InputManager';
@@ -41,12 +42,23 @@ interface Control {
   info?: () => string;
   /** The mech as it would be after choosing this part */
   trial?: () => Loadout;
+  /** Runs when the highlight arrives here */
+  enter?: () => void;
 }
+
+/** What a button of the controller does on a page. Shown at the bottom; the D-pad never goes there. */
+interface Action {
+  button: number;
+  press: () => void;
+}
+const KEYS: Record<number, string> = { [Btn.A]: 'A', [Btn.B]: 'B', [Btn.X]: 'X', [Btn.Y]: 'Y', [Btn.View]: 'VIEW', [Btn.Menu]: 'MENU' };
 
 const money = (v: number) => `${Math.round(v).toLocaleString('en-US').replaceAll(',', ' ')} ₡`;
 const SIZE = ['', 'small', 'medium', 'large'];
 const TYPE: Record<SlotType, string> = { energy: 'energy', ballistic: 'ballistic', missile: 'missile' };
-const TABS = ['Mech', 'Weapons', 'Systems'] as const;
+/** The menus between which the shoulder buttons switch. The middle three are the hangar. */
+const TABS = ['Missions', 'Mech', 'Weapons', 'Systems', 'Settings'] as const;
+const SECTION_ORDER = ['la', 'lt', 'ct', 'rt', 'ra'] as const;
 const cycle = (v: number, by: number, n: number) => (v + by + n) % n;
 
 /** Menus as plain HTML, operated by controller, keyboard or touch. */
@@ -68,7 +80,11 @@ export class Menus {
   turning = 0;
   private focus = 0;
   private controls: Control[] = [];
-  private from: Page = 'title';
+  private actions: Action[] = [];
+  /** Where B leads from the pages that can be opened from several places */
+  private readonly parent = { lab: 'title' as Page, settings: 'title' as Page, controls: 'title' as Page };
+  /** Mech whose price has to be confirmed by a second press */
+  private confirming: ChassisId | null = null;
   private outcome: { settlement: Settlement; stats: string; weapons: readonly WeaponLine[] } | null = null;
   private copied = '';
 
@@ -78,11 +94,15 @@ export class Menus {
     this.view = host.save.current;
     this.watchDrag();
     this.root.addEventListener('click', (e) => {
+      const other = (e.target as HTMLElement).closest<HTMLElement>('[data-a], [data-t]');
+      if (other?.dataset.a) return this.run(this.actions[Number(other.dataset.a)]);
+      if (other?.dataset.t) return this.go(Number(other.dataset.t));
       const target = (e.target as HTMLElement).closest<HTMLElement>('[data-c]');
       if (!target) return;
       const control = this.controls[Number(target.dataset.c)];
       if (!control) return;
       this.focus = Number(target.dataset.c);
+      control.enter?.();
       const part = (e.target as HTMLElement).closest<HTMLElement>('[data-part]')?.dataset.part;
       if (part === 'extra') control.extra?.();
       else if (control.change) control.change(part === 'less' ? -1 : 1);
@@ -148,7 +168,7 @@ export class Menus {
       this.render();
       return;
     }
-    // Go to the nearest control in that direction as it lies on the screen.
+    // Go to the nearest control in that direction as it lies on the screen, but never out of the menu.
     const items = [...this.root.querySelectorAll<HTMLElement>('[data-c]')];
     const here = items.find((i) => Number(i.dataset.c) === this.focus)?.getBoundingClientRect();
     if (!here) return;
@@ -160,7 +180,10 @@ export class Menus {
       const dy = r.top + r.height / 2 - here.top - here.height / 2;
       const [along, across] = d === 'up' ? [-dy, dx] : d === 'down' ? [dy, dx] : d === 'left' ? [-dx, dy] : [dx, dy];
       if (along < 4) continue;
-      const s = along + Math.abs(across) * 2.5;
+      // Up and down stay in the column.
+      const vertical = d === 'up' || d === 'down';
+      if (vertical && Math.min(r.right, here.right) - Math.max(r.left, here.left) < 4) continue;
+      const s = along + Math.abs(across) * (vertical ? 1 : 2.5);
       if (s < score) {
         score = s;
         best = Number(item.dataset.c);
@@ -169,7 +192,10 @@ export class Menus {
     if (best < 0) return;
     this.focus = best;
     this.host.click('move');
-    this.mark();
+    const { enter } = this.controls[best]!;
+    if (!enter) return this.mark();
+    enter();
+    this.render();
   }
 
   confirm(): void {
@@ -181,34 +207,64 @@ export class Menus {
     this.render();
   }
 
-  extra(): void {
-    const control = this.controls[this.focus];
-    if (!control?.extra) return;
-    control.extra();
-    this.host.click('ok');
+  /** Any button other than A and the shoulders. */
+  other(index: number): void {
+    const action = this.actions.find((a) => a.button === index);
+    if (action) this.run(action);
+    else if (index === Btn.B) this.back();
+  }
+
+  private run(action: Action | undefined): void {
+    if (!action) return;
+    this.host.click(action.button === Btn.B ? 'move' : 'ok');
+    action.press();
     this.render();
   }
 
   back(): void {
-    if (this.page === 'title' || this.page === 'loading' || this.page === 'none') return;
-    this.host.click('move');
-    if (this.page === 'pause') this.host.resume();
-    else if (this.page === 'brief') this.open('missions', MISSION_IDS.indexOf(this.mission));
-    else if (this.page === 'lab' && this.picking) {
-      this.cancel();
-      this.render();
-    } else if (this.page === 'lab') this.leaveLab();
-    else if (this.page === 'settings' || this.page === 'controls') this.open(this.from);
-    else if (this.page === 'result') this.open('missions');
-    else this.open('title');
+    const { page } = this;
+    if (page === 'pause') this.host.resume();
+    else if (page === 'brief') this.open('missions', Math.max(0, MISSION_IDS.indexOf(this.mission)));
+    else if (page === 'lab') {
+      if (this.picking) this.cancel();
+      else this.leaveLab();
+    } else if (page === 'settings' || page === 'controls') this.open(this.parent[page]);
+    else if (page === 'result') this.open('missions');
+    else if (page === 'missions') this.open('title');
   }
 
+  /** The shoulder buttons switch between menus; while a part is being chosen, between the places for it. */
   shoulder(by: number): void {
-    if (this.page !== 'lab' || this.picking) return;
-    this.tab = cycle(this.tab, by, TABS.length);
-    this.focus = TABS.length;
+    if (this.picking) {
+      const { what } = this.picking;
+      const list = typeof what === 'string' ? this.bays().map((h) => h.id) : CHASSIS[this.view].moduleSlots ? Array.from({ length: CHASSIS[this.view].moduleSlots }, (_, i) => i) : [];
+      const i = cycle((list as (string | number)[]).indexOf(what), by, list.length);
+      this.returnTo += i - (list as (string | number)[]).indexOf(what);
+      this.picking = { what: list[i]! };
+      this.focus = 0;
+      this.host.click('move');
+      this.render();
+      return;
+    }
+    const now = this.page === 'missions' ? 0 : this.page === 'lab' ? this.tab : this.page === 'settings' && this.parent.settings !== 'pause' ? 4 : -1;
+    if (now >= 0) this.go(cycle(now, by, TABS.length));
+  }
+
+  /** Open one of the menus of the bar at the top. */
+  private go(tab: number): void {
     this.host.click('move');
-    this.render();
+    this.confirming = null;
+    this.picking = null;
+    if (tab === 0) this.open('missions');
+    else if (tab === 4) this.openSettings('title');
+    else {
+      if (this.page !== 'lab') {
+        this.parent.lab = 'title';
+        this.view = this.host.save.current;
+      }
+      this.tab = tab;
+      this.open('lab', tab === 1 ? CHASSIS_IDS.indexOf(this.view) : 0);
+    }
   }
 
   // ---- Pages ---------------------------------------------------------------------------------
@@ -222,6 +278,15 @@ export class Menus {
     return `<button class="b ${kind}" data-c="${this.add({ press })}">${t(label)}</button>`;
   }
 
+  private action(button: number, label: string, press: () => void, kind = ''): string {
+    this.actions.push({ button, press });
+    return `<button class="b act ${kind}" data-a="${this.actions.length - 1}"><kbd>${KEYS[button]}</kbd>${t(label)}</button>`;
+  }
+
+  private bar(active: number): string {
+    return `<div class="tabs"><kbd>LT</kbd>${TABS.map((name, i) => `<button class="tab ${i === active ? 'active' : ''}" data-t="${i}">${t(name)}</button>`).join('')}<kbd>RT</kbd><span>${money(this.host.save.credits)}</span></div>`;
+  }
+
   /** Row whose value changes with left and right. */
   private row(label: string, value: string, change: (by: number) => void, note = '', extra?: { label: string; run?: () => void }, info?: () => string): string {
     const id = this.add({ change, extra: extra?.run, info });
@@ -231,6 +296,7 @@ export class Menus {
 
   private render(): void {
     this.controls = [];
+    this.actions = [];
     this.start = -1;
     const { root } = this;
     root.className = this.page;
@@ -250,7 +316,7 @@ export class Menus {
       if (on) e.scrollIntoView({ block: 'nearest' });
     }
     const hint = this.root.querySelector('.detail');
-    if (hint) hint.innerHTML = (this.page === 'lab' && !this.picking && this.tried ? `${t('Last test, hits and damage:')} ${this.tried}<br>` : '') + (this.controls[this.focus]?.info?.() ?? '') || t(this.picking ? '' : usesRightBumper() ? 'LB and RB switch tabs, the right stick turns the mech' : 'LT and RT switch tabs, the right stick turns the mech');
+    if (hint) hint.innerHTML = (this.page === 'lab' && !this.picking && this.tried ? `${t('Last test, hits and damage:')} ${this.tried}<br>` : '') + (this.controls[this.focus]?.info?.() ?? '');
     const stats = this.root.querySelector('.stats');
     if (stats) stats.innerHTML = this.stats();
   }
@@ -272,11 +338,11 @@ export class Menus {
       return `<button class="card ${m.biome}" data-c="${this.add({ press })}"><small>${t(m.type)}</small><b>${t(m.name)}</b><span>${t(m.place)}</span>`
         + `<span class="threat">${'▮'.repeat(m.threat)}${'▯'.repeat(4 - m.threat)}</span><span>${id === 'arena' ? `${money(m.pay)} / mech` : money(m.pay)}</span>${done ? `<u>${t('done {0}×', done)}</u>` : ''}</button>`;
     }).join('');
-    return `<header><h2>${t('Missions')}</h2><span>${money(this.host.save.credits)}</span></header><div class="cards">${cards}</div>`
-      + `<div class="bottom">${this.button('Back', () => this.open('title'))}${this.button('Training', () => {
+    return `${this.bar(0)}<div class="cards">${cards}</div>`
+      + `<div class="bottom">${this.action(Btn.B, 'Back', () => this.back())}${this.action(Btn.Y, 'Training', () => {
         this.mission = 'training';
         this.open('brief');
-      })}${this.button('Hangar', () => this.openLab())}</div>`;
+      })}</div>`;
   }
 
   private brief(): string {
@@ -284,13 +350,14 @@ export class Menus {
     const { save, settings } = this.host;
     const l = save.loadouts[save.current];
     const bad = problems(l);
+    // First, so that it is highlighted when the page opens
+    const start = this.button('Launch', () => (bad.length ? this.openLab() : this.host.launch(this.mission)), 'main');
     // The training needs one for its last lesson.
     const choice = m.wingman && this.mission !== 'training';
     const wingman = choice ? this.row('Wingman', settings.wingman ? CHASSIS[m.wingman!].name : 'Stays home', () => {
       settings.wingman = !settings.wingman;
       this.host.store();
     }, settings.wingman ? '' : 'you fight alone') : '';
-    const start = this.button('Launch', () => (bad.length ? this.openLab() : this.host.launch(this.mission)), 'main');
     const level = this.row('Difficulty', DIFFICULTIES[save.difficulty]!.name, (by) => {
       save.difficulty = cycle(save.difficulty, by, DIFFICULTIES.length);
       this.host.store();
@@ -301,22 +368,22 @@ export class Menus {
     }, bad.length ? `<strong>${t(bad[0]!)}</strong>` : `${CHASSIS[save.current].tons} t`);
     return `<header><h2>${t(m.name)}</h2><span>${t(m.place)}</span></header><div class="sheet"><div class="text"><p>${t(m.brief)}</p><ul>${m.goals.map((g) => `<li>${t(g)}</li>`).join('')}</ul></div>`
       + `${choice ? '' : `<p class="small">Wingman: ${t(m.wingman ? CHASSIS[m.wingman].name : 'none')}</p>`}${level}${mech}${wingman}</div>`
-      + `<div class="bottom">${this.button('Back', () => this.back())}${this.button('Edit mech', () => this.openLab())}${start}</div>`;
+      + `<div class="bottom">${this.action(Btn.B, 'Back', () => this.back())}${this.action(Btn.Y, 'Edit mech', () => this.openLab())}${start}</div>`;
   }
 
   private openSettings(from: Page): void {
-    this.from = from;
+    this.parent.settings = from;
     this.open('settings');
   }
 
   private openControls(from: Page): void {
-    this.from = from;
+    this.parent.controls = from;
     this.open('controls');
   }
 
   private controls_(): string {
     return `<header><h2>${t('Controls')}</h2><span>${t('Press buttons to light them up. Back: Menu or a tap.')}</span></header>${controllerPicture()}`
-      + `<div class="bottom">${this.button('Back', () => this.back())}</div>`;
+      + `<div class="bottom">${this.action(Btn.Menu, 'Back', () => this.back())}</div>`;
   }
 
   /** Light up the buttons that are pressed on the picture of the controller. */
@@ -335,7 +402,8 @@ export class Menus {
       s[key] = !s[key];
       this.host.store();
     }, note);
-    return `<header><h2>${t('Settings')}</h2></header><div class="sheet scroll">`
+    const inside = this.parent.settings === 'pause';
+    return `${inside ? `<header><h2>${t('Settings')}</h2></header>` : this.bar(4)}<div class="sheet scroll">`
       + this.row('Resolution', QUALITIES[s.quality]!, (by) => {
         s.quality = cycle(s.quality, by, QUALITIES.length);
         this.host.store();
@@ -362,7 +430,7 @@ export class Menus {
         this.host.sample();
       }, 'plays a sample')
       + flag('intro', 'Opening scenes')
-      + `</div><div class="bottom">${this.button('Back', () => this.back())}</div>`;
+      + `</div><div class="bottom">${this.action(Btn.B, 'Back', () => this.back())}${inside ? '' : this.action(Btn.Y, 'Controls', () => this.openControls('settings'))}</div>`;
   }
 
   private pause(): string {
@@ -399,17 +467,18 @@ export class Menus {
   // ---- Workshop ------------------------------------------------------------------------------
 
   private openLab(): void {
-    this.from = this.page === 'result' ? 'missions' : this.page;
+    this.parent.lab = this.page === 'result' ? 'missions' : this.page;
     this.view = this.host.save.current;
-    this.tab = 0;
+    this.tab = 1;
     this.picking = null;
-    this.open('lab', TABS.length);
+    this.open('lab', CHASSIS_IDS.indexOf(this.view));
   }
 
   private leaveLab(): void {
     this.view = this.host.save.current;
     this.picking = null;
-    this.open(this.from === 'lab' ? 'title' : this.from);
+    this.confirming = null;
+    this.open(this.parent.lab);
   }
 
   /** Results of the last visit to the test range, shown in the workshop. */
@@ -417,7 +486,7 @@ export class Menus {
 
   backFromRange(weapons: readonly WeaponLine[]): void {
     this.tried = weapons.filter((w) => w.shots > 0).map((w) => `${t(WEAPONS[w.id].name)} ${Math.round((w.hits / w.shots) * 100)} %, ${Math.round(w.damage)}`).join(' · ');
-    this.open('lab', TABS.length);
+    this.open('lab', this.tab === 1 ? CHASSIS_IDS.indexOf(this.view) : 0);
   }
 
   private testMech(): void {
@@ -434,28 +503,16 @@ export class Menus {
     const c = CHASSIS[this.view];
     const l = this.loadout;
     const owned = save.owned.includes(this.view);
-    const side = `<div class="stage"></div><div class="turn"><i data-turn="-1">◀</i><i data-turn="1">▶</i></div><div class="name"><b>${t(c.name)}</b><span>${t(c.role)} · ${c.tons} t</span></div><div class="stats"></div>`;
-    if (this.picking) return `${side}<section>${this.picker(this.picking)}<div class="detail"></div><div class="bottom">${this.button('Cancel', () => this.cancel())}</div></section>`;
-    const tabs = TABS.map((tab, i) => {
-      const id = this.add({ press: () => { this.tab = i; } });
-      return `<button class="tab ${i === this.tab ? 'active' : ''}" data-c="${id}">${t(tab)}</button>`;
-    }).join('');
-    const body = [() => this.labMech(l), () => this.labWeapons(l), () => this.labSystems(l)][this.tab]!();
-    const bad = problems(l);
-    const ready = owned
-      ? this.button(bad.length ? bad[0]! : 'Done', () => (bad.length ? this.host.click('no') : this.leaveLab()), bad.length ? 'bad' : 'main')
-      : this.button(t('Buy for {0}', money(c.price)), () => {
-        if (buy(save, this.view)) {
-          save.current = this.view;
-          this.host.store();
-        } else this.host.click('no');
-      }, save.credits >= c.price ? 'main' : 'bad');
-    return `${side}<section><header>${tabs}<span>${money(save.credits)}</span></header>`
-      + `<div class="scroll">${body}</div><div class="detail"></div>`
-      + `<div class="bottom">${this.button('Back', () => this.leaveLab())}${owned ? this.button('Default loadout', () => {
+    const side = `${this.bar(this.tab)}<div class="stage"></div><div class="turn"><i data-turn="-1">◀</i><i data-turn="1">▶</i></div><div class="name"><b>${t(c.name)}</b><span>${t(c.role)} · ${c.tons} t</span></div><div class="stats"></div>`;
+    if (this.picking) return `${side}<section>${this.picker(this.picking)}<div class="detail"></div><div class="bottom">${this.action(Btn.B, 'Cancel', () => this.cancel())}<span class="hint"><kbd>A</kbd>${t('Install')}</span></div></section>`;
+    const body = [() => this.labMech(l), () => this.labWeapons(l), () => this.labSystems(l)][this.tab - 1]!();
+    const bad = problems(l)[0];
+    return `${side}<section><div class="scroll">${body}</div><div class="detail"></div>`
+      + `<div class="bottom">${bad ? `<strong>${t(bad)}</strong>` : ''}${this.action(Btn.View, 'Default loadout', () => {
         save.loadouts[this.view] = { ...defaultLoadout(this.view), paint: l.paint };
         this.host.store();
-      }) : ''}${this.button('Test range', () => this.testMech())}${ready}</div></section>`;
+      })}${this.tab === 2 ? this.action(Btn.X, 'Trigger', () => this.controls[this.focus]?.extra?.()) : ''}`
+      + `${this.action(Btn.Y, 'Test range', () => this.testMech(), bad ? 'bad' : '')}${this.action(Btn.B, owned ? 'Done' : 'Back', () => this.leaveLab())}</div></section>`;
   }
 
   /** Weight and performance under the mech; while a part is being chosen, what it would change. */
@@ -483,13 +540,28 @@ export class Menus {
       const c = CHASSIS[id];
       const owned = save.owned.includes(id);
       const control = this.add({
-        press: () => {
+        // Whichever mech is highlighted stands in the hangar, and is the one that goes out if it is owned.
+        enter: () => {
+          if (this.confirming !== id) this.confirming = null;
           this.view = id;
           if (!owned) return;
           save.current = id;
           this.host.store();
         },
-        info: () => (owned ? t('A takes this mech') : t('A shows this mech, then you can buy it')),
+        press: () => {
+          if (owned) return this.go(2);
+          if (save.credits < c.price) return this.host.click('no');
+          if (this.confirming !== id) {
+            this.confirming = id;
+            return;
+          }
+          this.confirming = null;
+          if (buy(save, id)) save.current = id;
+          this.host.store();
+        },
+        info: () => (owned ? t('Chosen for the next mission. A goes on to its weapons')
+          : save.credits < c.price ? t('You need {0} more. You can already try it on the test range', money(c.price - save.credits))
+            : this.confirming === id ? `<strong>${t('Press A again to buy it for {0}', money(c.price))}</strong>` : t('A buys this mech for {0}', money(c.price))),
       });
       const count = (type: SlotType) => c.hardpoints.filter((h) => h.type === type).length;
       const slots = (['energy', 'ballistic', 'missile'] as const).map((type) => `<q class="${type}">${count(type)}</q>`).join('');
@@ -525,7 +597,12 @@ export class Menus {
       return `<div class="bay ${h.type} s${h.size}" data-c="${control}"><span class="cells">${cells}</span><b>${w ? t(w.short) : t('empty')}</b>`
         + (w ? `<small>${w.tons} t</small><em data-part="extra">${groupLabel(group)}${l.chain?.includes(group) ? ' 1×1' : ''}</em>` : '') + '</div>';
     };
-    return `<div class="parts">${(['la', 'lt', 'ct', 'rt', 'ra'] as const).map((s) => `<div class="part ${s}"><h5>${t(SECTION_NAMES[s])}</h5>${hardpoints.filter((h) => h.section === s).map(bay).join('') || '<div class="bay none"></div>'}</div>`).join('')}</div>`;
+    return `<div class="parts">${SECTION_ORDER.map((s) => `<div class="part ${s}"><h5>${t(SECTION_NAMES[s])}</h5>${hardpoints.filter((h) => h.section === s).map(bay).join('') || '<div class="bay none"></div>'}</div>`).join('')}</div>`;
+  }
+
+  /** Hardpoints from left to right, as they lie on the screen. */
+  private bays(): Hardpoint[] {
+    return SECTION_ORDER.flatMap((s) => CHASSIS[this.view].hardpoints.filter((h) => h.section === s));
   }
 
   private labSystems(l: Loadout): string {
@@ -605,7 +682,7 @@ export class Menus {
       };
       rows = item('empty', [''], !now, fit(null), '') + MODULE_IDS.filter((id) => id === now || !l.modules.includes(id)).map((id) => item(MODULES[id].name, [`${MODULES[id].tons}`], id === now, fit(id), t(MODULES[id].text), isDevice(id) ? 'device' : '')).join('');
     }
-    return `<header><b>${title}</b><span>${t('A installs, B goes back')}</span></header><div class="scroll"><table class="picker"><tr><th></th>${head.map((x) => `<th>${t(x)}</th>`).join('')}</tr>${rows}</table></div>`;
+    return `<header><b>${title}</b><span class="places"><kbd>LT</kbd>${t(typeof what === 'string' ? 'other place' : 'other socket')}<kbd>RT</kbd></span></header><div class="scroll"><table class="picker"><tr><th></th>${head.map((x) => `<th>${t(x)}</th>`).join('')}</tr>${rows}</table></div>`;
   }
 }
 

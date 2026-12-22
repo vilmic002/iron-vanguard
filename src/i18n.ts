@@ -14,6 +14,14 @@ export function t(text: string, ...values: (string | number)[]): string {
 }
 
 export const SLOVAK: Record<string, string> = {
+  "Install": "Namontovať",
+  "Trigger": "Spúšť",
+  "other place": "iné miesto",
+  "other socket": "iná zásuvka",
+  "Chosen for the next mission. A goes on to its weapons": "Vybraný na ďalšiu misiu. A pokračuje k jeho zbraniam",
+  "You need {0} more. You can already try it on the test range": "Chýba ti {0}. Na strelnici si ho môžeš vyskúšať už teraz",
+  "Press A again to buy it for {0}": "Stlač A ešte raz a kúpiš ho za {0}",
+  "A buys this mech for {0}": "A kúpi tohto mecha za {0}",
   "Skyscraper": "Mrakodrap",
   "High-rise": "Výšková budova",
   "Apartment block": "Obytný blok",
