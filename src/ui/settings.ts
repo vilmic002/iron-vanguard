@@ -4,6 +4,8 @@ export interface Settings {
   /** Index into SENSITIVITIES */
   sensitivity: number;
   invert: boolean;
+  /** Whether the right trigger of the controller is used */
+  rightTrigger: boolean;
   /** Aim assist: index into ASSISTS */
   assist: number;
   vibration: boolean;
@@ -25,7 +27,7 @@ export const QUALITIES = ['Automatic', 'Full', 'Reduced'] as const;
 
 export const COMPUTERS = 4;
 
-export const DEFAULTS: Settings = { sensitivity: 3, invert: false, assist: 1, vibration: true, music: true, voice: true, computer: 0, language: 'en', crt: false, intro: true, quality: 0 };
+export const DEFAULTS: Settings = { sensitivity: 3, invert: false, rightTrigger: false, assist: 1, vibration: true, music: true, voice: true, computer: 0, language: 'en', crt: false, intro: true, quality: 0 };
 
 export function parseSettings(text: string | null): Settings {
   const s = { ...DEFAULTS };

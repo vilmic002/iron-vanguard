@@ -1,3 +1,4 @@
+import { usesRightTrigger } from '../input/layout';
 import { t } from '../i18n';
 import { Arena, type BuildingKind, type BuildingSpec } from './arena';
 import type { Battle, MissionScript } from './battle';
@@ -316,9 +317,9 @@ function lessons(): Lesson[] {
     },
     { text: 'R3: centre the torso', say: 'Press the right stick and the torso lines up with the legs.', done: (b) => Math.abs(b.player.mech.torsoYaw) < 0.05 },
     { text: 'X: select a target', say: 'There are targets ahead. Select one with X.', begin: (b) => [-30, 0, 30].forEach((x) => dummy(b, { x, z: 60 })), done: (b) => b.player.target !== null },
-    { text: 'RT, LT, RB, LB: destroy two targets', say: 'Each trigger fires its own weapon group. You set up the groups in the hangar.', done: (b) => b.record.kills >= 2 },
+    { text: 'Fire your weapon groups: destroy two targets', say: 'Each trigger fires its own weapon group. You set up the groups in the hangar.', done: (b) => b.record.kills >= 2 },
     {
-      text: 'B: hold to flush coolant', say: 'Firing heats the reactor. At full heat the mech shuts down. Coolant prevents it.',
+      text: usesRightTrigger() ? 'B: hold to flush coolant' : 'D-pad ←: hold to flush coolant', say: 'Firing heats the reactor. At full heat the mech shuts down. Coolant prevents it.',
       begin(b) {
         b.player.heat = Math.max(b.player.heat, b.player.heatCap * 0.72);
         memory = b.player.coolant;

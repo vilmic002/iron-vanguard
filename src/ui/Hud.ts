@@ -3,7 +3,8 @@ import type { Vision } from '../gfx/Filter';
 import { LENS, ZOOM } from '../gfx/World';
 import { FLYOVER, INTRO, DROP, BOOT } from '../gfx/cinema';
 import { MONITORS } from '../gfx/Cockpit';
-import { groupLabel, type Battle, type BattleEvent } from '../sim/battle';
+import { groupLabel, usesRightTrigger } from '../input/layout';
+import type { Battle, BattleEvent } from '../sim/battle';
 import { SECTION_NAMES, type SectionId } from '../sim/chassis';
 import type { MissionDef } from '../sim/missions';
 import { alive, centre, condition, mountAlive, type Mount, type Order, type Unit } from '../sim/unit';
@@ -403,7 +404,7 @@ export class Hud {
       const k = this.ready(m);
       const near = distance === null || distance <= m.spec.range;
       const color = !ok ? '#8a4a40' : k < 1 ? AMBER : near ? GREEN : DIM;
-      this.text(groupLabel[m.group], r.x + 13, y, 9, color, 'center', true);
+      this.text(groupLabel(m.group), r.x + 13, y, 9, color, 'center', true);
       c.fillStyle = FAINT;
       c.fillRect(r.x + 26, y - 4, 10, 8);
       c.fillStyle = color;
@@ -554,7 +555,7 @@ export class Hud {
       if (list.length === 0) continue;
       const k = Math.min(...list.map(this.ready));
       const near = !aimed || list.some((m) => m.spec.range >= b.aimDistance);
-      const [bx, by] = [x + 40 + (g % 2 ? 20 : 0), y - 8 + (g > 2 ? 12 : 0)];
+      const [bx, by] = [x + 40 + (g === 1 || g === (usesRightTrigger() ? 3 : 4) ? 20 : 0), y - 8 + (g > 2 ? 12 : 0)];
       c.fillStyle = FAINT;
       c.fillRect(bx, by, 18, 10);
       c.fillStyle = k < 1 ? AMBER : '#1fae48';
@@ -562,7 +563,7 @@ export class Hud {
       c.strokeStyle = near ? 'rgba(0,30,10,.8)' : RED;
       c.lineWidth = 1;
       c.strokeRect(bx, by, 18, 10);
-      this.text(groupLabel[g], bx + 9, by + 5.5, 7.5, near ? '#fff' : RED, 'center', true);
+      this.text(groupLabel(g), bx + 9, by + 5.5, 7.5, near ? '#fff' : RED, 'center', true);
     }
     // Height of the aim at the left, twist of the torso against the legs below
     const { torsoYaw, torsoPitch } = player.mech;

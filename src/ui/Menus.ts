@@ -8,7 +8,8 @@ import {
 import { t } from '../i18n';
 import { controllerPicture } from './controller';
 import { MISSIONS, MISSION_IDS, type MissionId } from '../sim/missions';
-import { groupLabel, type WeaponLine } from '../sim/battle';
+import { groupLabel } from '../input/layout';
+import type { WeaponLine } from '../sim/battle';
 import { WEAPONS, type SlotType } from '../sim/weapons';
 import type { Direction } from '../input/InputManager';
 import { ASSISTS, COMPUTERS, QUALITIES, SENSITIVITIES, type Settings } from './settings';
@@ -279,7 +280,7 @@ export class Menus {
 
   private settings(): string {
     const { settings: s } = this.host;
-    const flag = (key: 'vibration' | 'invert' | 'music' | 'voice' | 'crt' | 'intro', label: string, note = '') => this.row(label, s[key] ? 'On' : 'Off', () => {
+    const flag = (key: 'vibration' | 'invert' | 'rightTrigger' | 'music' | 'voice' | 'crt' | 'intro', label: string, note = '') => this.row(label, s[key] ? 'On' : 'Off', () => {
       s[key] = !s[key];
       this.host.store();
     }, note);
@@ -300,6 +301,7 @@ export class Menus {
         s.assist = cycle(s.assist, by, ASSISTS.length);
         this.host.store();
       }, 'pulls shots to the target')
+      + flag('rightTrigger', 'Right trigger (RT)', s.rightTrigger ? 'fires group 1' : 'off: RB LT LB B fire')
       + flag('invert', 'Invert vertical axis') + flag('vibration', 'Vibration', 'if controller and browser support it') + flag('crt', 'Old monitor picture', 'scanlines, mask, lower resolution')
       + flag('music', 'Music') + flag('voice', 'Voices')
       + this.row('Computer voice', `${s.computer + 1} / ${COMPUTERS}`, (by) => {
@@ -419,7 +421,7 @@ export class Menus {
       };
       const group = l.groups[h.id] ?? (id ? defaultGroup(id) : 1);
       return this.row(`${t(SECTION_NAMES[h.section])}<small>${t(TYPE[h.type])}, ${t(SIZE[h.size]!)}</small>`, id ? WEAPONS[id].name : `<s>${t('empty')}</s>`, change, id ? `${WEAPONS[id].tons} t` : '', id ? {
-        label: groupLabel[group] + (l.chain?.includes(group) ? ' 1×1' : ''),
+        label: groupLabel(group) + (l.chain?.includes(group) ? ' 1×1' : ''),
         run: () => {
           // All at once, one by one, then the next trigger
           const chain = l.chain ?? [];

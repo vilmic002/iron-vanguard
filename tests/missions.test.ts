@@ -25,7 +25,7 @@ describe('missions', () => {
       else if (l.startsWith('Right stick')) say({}, 0.3, { torsoYaw: 1 });
       else if (l.startsWith('R3')) say({}, 0.3, { centerTorso: true });
       else if (l.startsWith('X:')) b.selectTarget(), say({}, 0.3);
-      else if (l.startsWith('B:')) say({ flush: true }, 0.3);
+      else if (l.includes('coolant')) say({ flush: true }, 0.3);
       else if (l.startsWith('A:')) say({}, 0.3, { jets: true });
       else if (l.startsWith('Y:')) (b.cameraMode = b.cameraMode === 'chase' ? 'cockpit' : 'chase'), say({}, 0.3);
       else if (l.startsWith('D-pad')) b.selectTarget(), b.command('attack'), say({}, 0.3);

@@ -1,5 +1,6 @@
 declare const __VERSION__: string;
 import './ui/style.css';
+import { setRightTrigger, usesRightTrigger } from './input/layout';
 import { WebGLRenderer } from 'three';
 import { Sound } from './audio/Sound';
 import { BOOT, DROP, FLYOVER, INTRO, TOUCHDOWN, drop, flyover, orbit, type Shot } from './gfx/cinema';
@@ -102,6 +103,7 @@ function applySettings(): void {
   document.documentElement.lang = settings.language;
   input.sensitivity = SENSITIVITIES[settings.sensitivity]!;
   input.invert = settings.invert;
+  setRightTrigger(settings.rightTrigger);
   input.vibration = settings.vibration;
   if (session) session.battle.assist = settings.assist;
   sound.musicOn = settings.music;
@@ -213,7 +215,7 @@ function report(): string {
     `Last battle: ${whole.fps.toFixed(1)} fps, 1% low ${whole.low.toFixed(1)} (${whole.seconds.toFixed(0)} s), lowest resolution ${Math.round(lowest * 100)} %`,
     `Scene: ${drawn.calls} draw calls, ${drawn.triangles} triangles, ${canvas.width}×${canvas.height}${settings.crt ? ', CRT' : ''}`,
     `Screen: ${screen.width}×${screen.height}, window ${innerWidth}×${innerHeight}`,
-    `Controller: ${pad ? `${pad.id}, mapping ${pad.mapping || 'non-standard'}` : 'not connected'}`,
+    `Controller: ${pad ? `${pad.id}, mapping ${pad.mapping || 'non-standard'}, ${pad.buttons.length} buttons, axes ${pad.axes.map((v) => v.toFixed(1)).join(' ')}` : 'not connected'}, pressed so far: ${[...input.seen].sort((x, y) => x - y).join(' ') || 'none'}`,
     `Sound: ${sound.running ? 'running' : 'not running'}`,
     ...(history.length ? history.slice(-8) : ['No finished mission yet']),
   ].join('\n');
@@ -307,7 +309,8 @@ function buttons({ pressed, tapped, held, move, player }: InputFrame): void {
   }
   if (pressed.has(Btn.Up)) battle.command('attack');
   if (pressed.has(Btn.Down)) battle.command('follow');
-  if (pressed.has(Btn.Left)) battle.command('hold');
+  // Without the right trigger a long press releases coolant.
+  if ((usesRightTrigger() ? pressed : tapped).has(Btn.Left)) battle.command('hold');
   if (pressed.has(Btn.Right)) battle.command('free');
 }
 

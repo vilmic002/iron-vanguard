@@ -1,11 +1,11 @@
 import type { PlayerInput } from '../sim/battle';
 import type { MechControls } from '../sim/mech';
 import { Btn, aimCurve, applyDeadzone, isDown } from './gamepad';
+import { triggers, usesRightTrigger } from './layout';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 
 /** Weapon groups 1 to 4 */
-const TRIGGERS = [Btn.RT, Btn.LT, Btn.RB, Btn.LB] as const;
 const TRIGGER_KEYS = ['KeyJ', 'KeyK', 'KeyL', 'KeyU'] as const;
 /** Keys that act as controller buttons. */
 const KEY_BUTTONS: Record<string, number> = {
@@ -42,6 +42,8 @@ export class InputManager {
   private holds: number[] = [];
   /** Time when each button went down; negative once it counted as a long press. */
   private since = new Map<number, number>();
+  /** Every button that has worked so far, for the report */
+  readonly seen = new Set<number>();
   pad: Gamepad | null = null;
   /** Settings */
   sensitivity = 1;
@@ -112,12 +114,19 @@ export class InputManager {
         this.since.delete(i);
       }
       this.previous = down;
+      for (const b of down) this.seen.add(b);
       move ??= PAD_ARROWS.find(([b]) => down.has(b))?.[1] ?? null;
       if (!move && Math.hypot(lx, ly) > 0.55) move = Math.abs(lx) > Math.abs(ly) ? (lx > 0 ? 'right' : 'left') : ly > 0 ? 'down' : 'up';
-    } else this.previous.clear();
+    } else {
+      this.previous.clear();
+      this.since.clear();
+    }
 
-    const fire = TRIGGERS.map((b, i) => key(TRIGGER_KEYS[i]!) || (pad !== null && isDown(pad, b))) as [boolean, boolean, boolean, boolean];
-    const flush = key('KeyF') || (pad !== null && isDown(pad, Btn.B));
+    const buttons = triggers();
+    const fire = TRIGGER_KEYS.map((k, i) => key(k) || (pad !== null && isDown(pad, buttons[i]!))) as [boolean, boolean, boolean, boolean];
+    // Without the right trigger B fires, and coolant flows once D-pad left counts as a long press.
+    const cooling = usesRightTrigger() ? pad !== null && isDown(pad, Btn.B) : this.since.get(Btn.Left) === -1;
+    const flush = key('KeyF') || cooling;
     return { player: { controls, fire, flush }, pressed, tapped, held, move: this.repeat(move, now) };
   }
 

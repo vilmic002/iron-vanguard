@@ -2,7 +2,7 @@ import { createAi, think, velocity } from './ai';
 import { MAX_SLOPE, type Arena, type Building } from './arena';
 import { CHASE, cameraPose, type CameraMode } from './camera';
 import { VEHICLES, type SectionId, type VehicleId } from './chassis';
-import type { Group, Loadout } from './loadout';
+import type { Loadout } from './loadout';
 import { NO_CONTROLS, stepAircraft, stepMech, type MechControls } from './mech';
 import {
   alive, centre, createMechUnit, createVehicle, hitSection, mountAlive, muzzle, rayUnit, sectionAlive,
@@ -673,5 +673,3 @@ export interface WeaponLine {
   hits: number;
   damage: number;
 }
-
-export const groupLabel: Record<Group, string> = { 1: 'RT', 2: 'LT', 3: 'RB', 4: 'LB' };

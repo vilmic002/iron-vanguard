@@ -1,5 +1,6 @@
 import { t } from '../i18n';
 import { Btn } from '../input/gamepad';
+import { usesRightTrigger } from '../input/layout';
 
 /** Label beside the picture: buttons, action on a tap, action while held. */
 type Label = readonly [y: number, key: string, tap: string, hold: string, wireX: number, wireY: number];
@@ -15,7 +16,13 @@ const RIGHT: Label[] = [
   [178, 'Right stick', 'aim the torso', 'R3: centre torso', 448, 172], [210, 'Menu', 'pause', '', 432, 104],
 ];
 
-function label([y, key, tap, hold, wx, wy]: Label, left: boolean): string {
+/** What differs when the right trigger is not used: tap and hold by button. */
+const WITHOUT_RT: Record<string, readonly [string, string]> = {
+  RT: ['not used', ''], RB: ['weapon group 1', ''], LB: ['weapon group 3', ''], B: ['weapon group 4', ''], 'D-pad ← →': ['wingman: hold / free', '← hold: coolant'],
+};
+
+function label([y, key, usual, usualHold, wx, wy]: Label, left: boolean): string {
+  const [tap, hold] = (!usesRightTrigger() && WITHOUT_RT[key]) || [usual, usualHold];
   const x = left ? 232 : 568;
   const anchor = left ? 'end' : 'start';
   const name = `<tspan class="key">${t(key)}</tspan>`;
