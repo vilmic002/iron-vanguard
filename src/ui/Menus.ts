@@ -513,7 +513,7 @@ export class Menus {
     const { results, verdicts } = this.host.tested()!;
     const rows = results.map((r) => `<tr><th>${t(r.name)}</th><td class="${r.fps >= SMOOTH ? '' : 'bad'}">${r.fps.toFixed(0)}</td><td>${r.code.toFixed(1)} ms</td><td>${r.calls}</td><td>${Math.round(r.triangles / 1000)} k</td></tr>`).join('');
     return `<header><h2>${t('Performance test')}</h2></header><div class="sheet scroll"><div class="two"><table class="guns"><tr><td></td><td>fps</td><td>${t('game code')}</td><td>${t('commands')}</td><td>${t('triangles')}</td></tr>${rows}</table>`
-      + `<ul>${verdicts.map(([text, ...values]) => `<li>${t(text, ...values)}</li>`).join('') || `<li>${t('The test was stopped too early.')}</li>`}</ul></div></div>`
+      + `<ul>${verdicts.map(([text, ...values]) => `<li>${t(text, ...values.map((v) => (typeof v === 'string' ? t(v) : v)))}</li>`).join('') || `<li>${t('The test was stopped too early.')}</li>`}</ul></div></div>`
       + `<div class="bottom">${this.action(Btn.B, 'Back', () => this.back())}${this.action(Btn.X, 'Repeat', () => this.host.test())}${this.copyButton()}</div>`;
   }
 

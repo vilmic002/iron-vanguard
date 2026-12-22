@@ -6,11 +6,12 @@ import { SUPPORT } from '../sim/abilities';
 import type { Arena } from '../sim/arena';
 import type { Battle, BattleEvent, Projectile } from '../sim/battle';
 import { CHASE, cameraPose, type CameraMode } from '../sim/camera';
-import type { ChassisId } from '../sim/chassis';
+import { CHASSIS, CHASSIS_IDS, VEHICLES, type ChassisId } from '../sim/chassis';
+import { defaultLoadout } from '../sim/loadout';
 import type { MechState } from '../sim/mech';
 import type { MissionDef } from '../sim/missions';
 import { alive, type Unit } from '../sim/unit';
-import { clamp, distance2d, towards, wrapAngle, type Vec3 } from '../sim/vec';
+import { clamp, distance2d, towards, wrapAngle, type Vec2, type Vec3 } from '../sim/vec';
 import { BIOMES, type BiomeLook } from './biomes';
 import { Buildings } from './Buildings';
 import type { Filter, Vision } from './Filter';
@@ -170,8 +171,8 @@ export class World {
   }
 
   /** Change what there is to draw, to measure what the device can do. */
-  burden(trees: number, shadows: boolean): void {
-    this.scenery.thicken(trees);
+  burden(trees: number, shadows: boolean, at: Vec2): void {
+    this.scenery.thicken(trees, at);
     this.sun.castShadow = shadows;
   }
 
@@ -550,8 +551,20 @@ export class World {
   }
 
   /** Compile shaders ahead of the first frame. */
-  async prepare(): Promise<void> {
+  async prepare(player: UnitView): Promise<void> {
+    // Draw every kind of machine once, otherwise the picture stalls when the first of a kind appears in the battle.
+    const models = [ENEMY_PAINT, PAINTS[1]!].flatMap((paint) => [
+      ...CHASSIS_IDS.map((id) => new UnitModel(CHASSIS[id], defaultLoadout(id), paint)), ...Object.values(VEHICLES).map((c) => new UnitModel(c, null, paint)),
+    ]);
+    for (const { root } of models) {
+      root.position.set(player.mech.x, player.mech.y, player.mech.z);
+      root.traverse((o) => (o.frustumCulled = false));
+      this.scene.add(root);
+    }
     await this.renderer.compileAsync(this.scene, this.camera);
+    this.moveSun(player.mech);
+    this.show(false, player, 'cockpit');
+    for (const { root } of models) this.scene.remove(root);
   }
 
   dispose(): void {

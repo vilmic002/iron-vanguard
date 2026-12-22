@@ -22,7 +22,7 @@ import { BOMBS, SUPPORT_CHARGES, type SupportId } from './sim/abilities';
 import { MISSIONS, createArena, wingmanLoadout, type MissionId } from './sim/missions';
 import { along, bearing, distance2d, type Vec2 } from './sim/vec';
 import { alive, condition } from './sim/unit';
-import { Benchmark, LOADS, lines, verdicts } from './ui/Benchmark';
+import { Benchmark, lines, verdicts, type Load } from './ui/Benchmark';
 import { populate, sustain } from './sim/crowd';
 import { FrameStats } from './ui/FrameStats';
 import { Hud } from './ui/Hud';
@@ -118,13 +118,16 @@ interface Session {
   clock: number;
   /** The performance test instead of a mission */
   test: Benchmark | null;
+  /** What the test has put into the battle */
+  burden: Load | null;
   /** States at the previous simulation step, for smooth motion between steps. */
   before: Map<number, MechState>;
 }
 let session: Session | null = null;
 let stage: Stage = 'menu';
-/** The last performance test */
-let tested: Benchmark | null = null;
+/** The last performance test. It is stored after every part, because a phone that runs out of memory closes the game. */
+const TEST_KEY = 'iron-vanguard-test';
+let tested = Benchmark.parse(localStorage.getItem(TEST_KEY));
 /** Last results for the report. */
 const history: string[] = [];
 
@@ -141,8 +144,8 @@ const menus = new Menus(ui, {
     if (session) close(session.battle.phase === 'fighting');
   },
   click: (kind) => sound.click(kind),
-  test: () => void launch('timber', defaultLoadout('kondor'), true),
-  tested: () => (tested ? { results: tested.results, verdicts: verdicts(tested.results) } : null),
+  test: () => void examineOn(new Benchmark()),
+  tested: () => (tested ? { results: tested.results, verdicts: verdicts(tested) } : null),
   resolution: () => `${renderer.domElement.width}×${renderer.domElement.height}`,
   sample: () => sound.sample(),
   report,
@@ -170,7 +173,7 @@ let cruise: number | null = null;
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
 
 /** `trial` is a mech to try out instead of the chosen one; `test` measures the performance on the map of the mission. */
-async function launch(id: MissionId, trial?: Loadout, test = false): Promise<void> {
+async function launch(id: MissionId, trial?: Loadout, test: Benchmark | null = null): Promise<void> {
   if (stage === 'loading') return;
   session?.world.dispose();
   session = null;
@@ -182,12 +185,13 @@ async function launch(id: MissionId, trial?: Loadout, test = false): Promise<voi
   // Let the loading screen appear before the heavy work.
   await nextFrame();
   await nextFrame();
-  const mission = MISSIONS[id];
+  const place = test?.load ? TESTS[test.load.map] : null;
+  const mission = place ? { ...MISSIONS[id], size: place.size } : MISSIONS[id];
   const loadout = trial ?? save.loadouts[save.current];
   const arena = createArena(mission);
   arena.climb(0, 0);
   const battle = new Battle({
-    arena, loadout: structuredClone(loadout), start: test ? TEST_PLACE : mission.start, heading: mission.heading, script: test ? { start() {}, update() {} } : mission.script(),
+    arena, loadout: structuredClone(loadout), start: place?.at ?? mission.start, heading: mission.heading, script: test ? { start() {}, update() {} } : mission.script(),
     enemyPower: DIFFICULTIES[save.difficulty]!.power, seed: test ? 1 : Date.now() % 1e9, assist: settings.assist,
   });
   const wing = test ? null : settings.wingman || id === 'training' ? wingmanLoadout(mission) : null;
@@ -199,10 +203,10 @@ async function launch(id: MissionId, trial?: Loadout, test = false): Promise<voi
   battle.bumper = settings.rightBumper;
   hud.equip(loadout.chassis);
   const world = new World(renderer, arena, mission, loadout.chassis, filter, hud.screens);
-  session = { battle, world, mission: id, stage: settings.intro && id !== 'range' && !test ? 'intro' : 'fight', paused: false, map: false, aim: null, wheel: null, hush: false, clock: 0, test: test ? new Benchmark() : null, before: new Map() };
+  session = { battle, world, mission: id, stage: settings.intro && id !== 'range' && !test ? 'intro' : 'fight', paused: false, map: false, aim: null, wheel: null, hush: false, clock: 0, test, burden: null, before: new Map() };
   world.resize(renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight));
   hud.reset();
-  await world.prepare();
+  await world.prepare({ unit: battle.player, mech: battle.player.mech });
   stage = session.stage;
   if (stage === 'fight') begin(session);
   resolution.reset();
@@ -250,6 +254,8 @@ function close(abandoned: boolean): void {
     sound.setMusic('menu');
     if (s.test) {
       tested = s.test;
+      tested.running = false;
+      localStorage.setItem(TEST_KEY, tested.toString());
       needsResize = true;
       menus.open('test');
     } else menus.backFromRange(battle.weaponReport());
@@ -288,7 +294,7 @@ function report(): string {
     `Scene: ${drawn.calls} draw calls, ${drawn.triangles} triangles, ${canvas.width}×${canvas.height}${settings.crt ? ', CRT' : ''}`,
     `Screen: ${screen.width}×${screen.height}, window ${innerWidth}×${innerHeight}`,
     `Controller: ${pad ? `${pad.id}, mapping ${pad.mapping || 'non-standard'}, ${pad.buttons.length} buttons, axes ${pad.axes.map((v) => v.toFixed(1)).join(' ')}` : 'not connected'}, pressed so far: ${[...input.seen].sort((x, y) => x - y).join(' ') || 'none'}`,
-    ...(tested ? ['Performance test:', ...lines(tested.results)] : []),
+    ...(tested ? ['Performance test:', ...lines(tested)] : []),
     `Sound: ${sound.running ? 'running' : 'not running'}`,
     ...(history.length ? history.slice(-8) : ['No finished mission yet']),
   ].join('\n');
@@ -323,14 +329,21 @@ function adapt(elapsed: number): void {
 
 // ---- Performance test --------------------------------------------------------------------------
 
-/** At the crossroads in the middle of the forest */
-const TEST_PLACE = { x: 60, z: -20 };
+/** Where the test takes place: a crossroads in the forest, on a map four times as large as in the mission, and a street in the city */
+const TESTS = {
+  forest: { mission: 'timber', at: { x: 60, z: -20 }, size: 4032 },
+  city: { mission: 'harbor', at: { x: 30, z: 90 }, size: 2016 },
+} as const;
+
+const examineOn = (test: Benchmark) => launch(TESTS[test.load!.map].mission, defaultLoadout('kondor'), test);
 
 /** Turns the player once around during each part, so that every part shows the same view. */
 function examine(s: Session, test: Benchmark, elapsed: number): void {
   const { battle, world } = s;
+  const map = test.load?.map;
   if (test.add(elapsed, work, drawn)) {
     if (!test.load) return close(false);
+    if (test.load.map !== map) return void examineOn(test);
     prepare(s, test);
   }
   sustain(battle);
@@ -338,14 +351,17 @@ function examine(s: Session, test: Benchmark, elapsed: number): void {
   world.zoom = 0;
 }
 
-function prepare({ battle, world }: Session, test: Benchmark): void {
+function prepare(s: Session, test: Benchmark): void {
   const { load, index } = test;
   if (!load) return;
-  const last = test.results.at(-1);
-  if (load.trees !== (last?.trees ?? 1) || load.shadows !== (last?.shadows ?? true)) world.burden(load.trees, load.shadows);
-  if (load.units !== (last?.units ?? 0)) populate(battle, TEST_PLACE, load.units);
+  localStorage.setItem(TEST_KEY, test.toString());
+  const { battle, world, burden } = s;
+  const { at } = TESTS[load.map];
+  if (load.trees !== (burden?.trees ?? 1) || load.shadows !== (burden?.shadows ?? true)) world.burden(load.trees, load.shadows, at);
+  if (load.units !== (burden?.units ?? 0) || load.soldiers !== (burden?.soldiers ?? 0)) populate(battle, at, load.units, load.soldiers);
+  s.burden = load;
   battle.objectives = [];
-  battle.addObjective({ id: 'test', text: t('Performance test {0}/{1}: {2}', index + 1, LOADS.length, t(load.name)) });
+  battle.addObjective({ id: 'test', text: t('Performance test {0}: {1}', index + 1, t(load.name)) });
   needsResize = true;
 }
 
@@ -623,7 +639,7 @@ function frame(now: number): void {
     resize();
   }
   renderer.info.reset();
-  if (session?.test && stage === 'fight' && !session.paused && elapsed < 1000) examine(session, session.test, elapsed);
+  if (session?.test && stage === 'fight' && !session.paused && elapsed < 3000) examine(session, session.test, elapsed);
   if (session && stage !== 'loading') play(session, player, polled.look, dt);
   else {
     if (stage === 'menu') {

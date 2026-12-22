@@ -390,7 +390,7 @@ export function mechParts(c: Chassis, l: Loadout, p: Paint): MechParts {
   const known = cache.get(key);
   if (known) return known;
   // The hangar creates many variants; the oldest are dropped.
-  if (cache.size > 24) {
+  if (cache.size > 40) {
     const [oldest, parts] = cache.entries().next().value!;
     Object.values(parts).forEach((g) => g.dispose());
     cache.delete(oldest);

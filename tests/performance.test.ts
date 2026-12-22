@@ -3,12 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { Detail, isNear, type Item } from '../src/gfx/Detail';
 import { SLOVAK } from '../src/i18n';
 import { populate, sustain } from '../src/sim/crowd';
-import { NO_INPUT } from '../src/sim/battle';
+import { Battle, NO_INPUT } from '../src/sim/battle';
 import { defaultLoadout } from '../src/sim/loadout';
+import { MISSIONS, createArena } from '../src/sim/missions';
 import { alive } from '../src/sim/unit';
 import { Benchmark, LOADS, verdicts, type Load } from '../src/ui/Benchmark';
 import { LOWEST, Resolution } from '../src/ui/Resolution';
-import { DT, missionBattle } from './helpers';
+import { DT, idle } from './helpers';
 
 /** Play for some seconds on a device that needs `cost(scale)` milliseconds for a frame; the screen shows at most 60. */
 function play(r: Resolution, seconds: number, cost: (scale: number) => number): void {
@@ -71,53 +72,74 @@ describe('resolution', () => {
 });
 
 describe('performance test', () => {
-  const measure = (cost: (l: Load) => number) => {
+  const measure = (cost: (l: Load) => number, code = 4) => {
     const b = new Benchmark();
-    for (let i = 0; b.load && i < 1e6; i++) b.add(Math.max(1000 / 60, cost(b.load)), 4, { calls: 1, triangles: 1 });
+    for (let i = 0; b.load && i < 1e6; i++) b.add(Math.max(1000 / 60, cost(b.load)), code, { calls: 1, triangles: 1 });
     return b;
   };
-  const says = (b: Benchmark) => verdicts(b.results).map(([text, ...v]) => text.replace('{0}', String(v[0])));
+  const says = (b: Benchmark) => verdicts(b).map(([text, ...v]) => v.reduce<string>((s, x, i) => s.replace(`{${i}}`, String(x)), text));
 
-  it('measures every load once and ends', () => {
+  it('measures every load once on a device that is fast enough', () => {
     const b = measure(() => 10);
     expect(b.results.map((r) => r.name)).toEqual(LOADS.map((l) => l.name));
     expect(b.results[0]!.fps).toBeCloseTo(60, 0);
     expect(b.add(16, 1, { calls: 1, triangles: 1 })).toBe(false);
-    expect(says(b)).toContain('Trees at a smooth pace: 8+× as many as now.');
-    expect(says(b)).toContain('Machines in one battle at a smooth pace: 80+.');
+    expect(says(b)).toEqual(expect.arrayContaining(['Smooth up to 400+ machines.', 'Smooth up to 3000+ soldiers.', 'Smooth up to 32+× as many trees.']));
   });
 
-  it('names the limit', () => {
-    expect(says(measure((l) => 30 * l.scale ** 2))).toContain('The graphics chip is the limit: fewer pixels are faster.');
-    const slow = says(measure((l) => 17 + l.units / 10 + (l.trees > 2 ? 9 : 0)));
-    expect(slow).toContain('Machines in one battle at a smooth pace: 20.');
-    expect(slow).toContain('Trees at a smooth pace: 2× as many as now.');
-    expect(says(measure(() => 30))).toContain('The number of pixels is not the limit; drawing commands or the browser are.');
+  it('leaves out what would be heavier still', () => {
+    const b = measure((l) => 10 + l.units / 20);
+    const names = b.results.map((r) => r.name);
+    expect(names).toContain('300 machines');
+    expect(names).not.toContain('400 machines');
+    expect(names).toContain('3000 soldiers');
+    expect(says(b)).toContain('Smooth up to 200 machines.');
   });
 
-  it('says nothing after it was stopped at once', () => {
-    expect(verdicts([])).toEqual([]);
+  it('finds out what holds a battle back', () => {
+    const battle = (cost: (l: Load) => number) => (l: Load) => (l.units && l.soldiers ? cost(l) : 10);
+    expect(says(measure(battle((l) => 20 * l.scale)))).toContain('Forest battle, small: the graphics chip is the limit, fewer pixels help.');
+    expect(says(measure(battle((l) => (l.shadows ? 30 : 15))))).toContain('Forest battle, small: shadows are the limit.');
+    expect(says(measure(battle(() => 30), 25))).toContain('City battle, small: the game code is the limit.');
+    expect(says(measure(battle(() => 30), 5))).toContain('City battle, small: drawing commands or the browser are the limit.');
+  });
+
+  it('keeps the results when the device closes the game', () => {
+    const b = new Benchmark();
+    while (b.index < 3) b.add(16, 4, { calls: 1, triangles: 1 });
+    const again = Benchmark.parse(b.toString())!;
+    expect(again.results).toEqual(b.results);
+    expect(says(again)[0]).toContain('The game was closed during: 300 machines.');
+    b.running = false;
+    expect(Benchmark.parse(b.toString())!.closed).toBe(null);
+    expect([null, '', '{', '{}', '3'].map((x) => Benchmark.parse(x))).toEqual([null, null, null, null, null]);
+    expect(verdicts({ results: [], closed: null })).toEqual([]);
   });
 
   it('is translated', () => {
-    const texts = [...LOADS.map((l) => l.name), ...[(l: Load) => 30 * l.scale ** 2, () => 10, () => 30].flatMap((c) => verdicts(measure(c).results).map((v) => v[0]))];
+    const all = [measure((l) => (l.units ? 40 * l.scale : 30)), measure(() => 10), measure((l) => (l.shadows ? 30 : 15)), measure(() => 30, 25), measure(() => 30)];
+    const texts = [...LOADS.map((l) => l.name), ...all.flatMap((b) => [...b.results.map((r) => r.name), ...verdicts(b).map((v) => v[0])]), verdicts({ results: [], closed: 'x' })[0]![0]];
     expect(texts.filter((s) => !(s in SLOVAK))).toEqual([]);
   });
 
-  it('keeps the number of machines the same while they fight', () => {
-    const b = missionBattle('timber', defaultLoadout('kondor'), 1);
-    populate(b, { x: 60, z: -20 }, 40);
+  it('keeps the crowd the same while it fights', () => {
+    const b = new Battle({ arena: createArena(MISSIONS.timber), loadout: defaultLoadout('kondor'), start: { x: 60, z: -20 }, heading: 0, script: idle, enemyPower: 0.4, seed: 1 });
+    populate(b, { x: 60, z: -20 }, 100, 400);
     let shots = 0;
-    for (let i = 0; i < 20 * 60; i++) {
+    for (let i = 0; i < 12 * 60; i++) {
       sustain(b);
       b.step(NO_INPUT, DT);
       shots += b.takeEvents().filter((e) => e.type === 'fire').length;
     }
     expect(b.phase).toBe('fighting');
-    expect(b.units.filter((u) => !u.player && alive(u)).length).toBeGreaterThanOrEqual(38);
+    expect(b.units.filter((u) => !u.player && alive(u)).length).toBe(100);
+    // Carriers let soldiers out.
+    const soldiers = b.infantry.squads.flatMap((s) => s.soldiers).length;
+    expect(soldiers).toBeGreaterThanOrEqual(400);
+    expect(soldiers).toBeLessThan(520);
     expect(shots).toBeGreaterThan(200);
-    populate(b, { x: 60, z: -20 }, 0);
-    expect(b.units).toEqual([b.player]);
+    populate(b, { x: 60, z: -20 }, 0, 0);
+    expect([b.units, b.infantry.squads]).toEqual([[b.player], []]);
   });
 });
 

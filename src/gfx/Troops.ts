@@ -3,7 +3,7 @@ import type { Infantry } from '../sim/infantry';
 import type { Vec2 } from '../sim/vec';
 import { ShapeBuilder, coarsely } from './shapes';
 
-const MOST = 420;
+const MOST = 4000;
 /** Two steps of walking, and standing with the rifle at the shoulder */
 type Pose = 'left' | 'right' | 'aim';
 const POSES: readonly Pose[] = ['left', 'right', 'aim'];
@@ -76,8 +76,13 @@ export class Troops {
     this.meshes.forEach((mesh, i) => {
       mesh.count = n[i]!;
       mesh.visible = mesh.count > 0;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      if (!mesh.visible) return;
+      // Send only the part that is in use.
+      for (const a of [mesh.instanceMatrix, mesh.instanceColor!]) {
+        a.clearUpdateRanges();
+        a.addUpdateRange(0, mesh.count * a.itemSize);
+        a.needsUpdate = true;
+      }
     });
   }
 }

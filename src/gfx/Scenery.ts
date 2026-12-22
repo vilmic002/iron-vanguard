@@ -154,15 +154,15 @@ export class Scenery {
     return batch;
   }
 
-  /** Put more of everything next to what stands around, `times` as much altogether. Only for measuring; nobody can knock these over. */
-  thicken(times: number): void {
+  /** Put more trees next to those around a place, `times` as many altogether. Only for measuring; nobody can knock these over. */
+  thicken(times: number, at: Vec2): void {
     for (const batch of this.extra) batch.dispose();
     this.extra = [];
     const random = createRandom(7);
     const { terrain } = this.arena;
     for (const { kind, items } of this.kinds) {
       if (times <= 1 || !kind.breaks) continue;
-      const more = Array.from({ length: times - 1 }, () => items).flat().map((item): Item => {
+      const more = Array.from({ length: times - 1 }, () => items.filter((i) => distance2d(i, at) < 900)).flat().map((item): Item => {
         const [x, z] = [item.x + (random() - 0.5) * 36, item.z + (random() - 0.5) * 36];
         const { elements: e } = item.matrix;
         const matrix = item.matrix.clone().setPosition(x, e[13]! + terrain.height(x, z) - terrain.height(item.x, item.z), z);
