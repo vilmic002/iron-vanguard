@@ -122,7 +122,7 @@ export const MANEUVERS: readonly Maneuver[] = [
     place: (s) => hidden(s, s.habits.peek ? 70 : 110),
   },
   {
-    id: 'flank', time: 24, wait: 0, rest: 14, renew: 1.5,
+    id: 'flank', time: 24, wait: 0, rest: 14, renew: 3,
     wish({ battle, tactics, habits, target, mates, distance, preferred }) {
       if (!target || distance > Math.max(150, preferred * 2)) return 0;
       // Somebody has to keep the enemy busy in the meantime.
@@ -200,17 +200,23 @@ function around(s: Situation): Vec2 | null {
   const other = ai.plan ? undefined : mates.find((m) => doing(m, 'flank'));
   if (other?.ai!.plan!.side === side) side = -side;
   const far = Math.max(45, Math.min(distance, preferred));
+  let tries = 3;
   for (const turn of [0.7, 1, 0.4]) {
     for (const wide of [1, 1.35, 0.75]) {
       const a = mine + turn * side;
       const p = { x: t.x - Math.sin(a) * far * wide, z: t.z - Math.cos(a) * far * wide };
-      if (free(s, p) && reachable(s, p, distance2d(u.mech, p) * 2 + 40)) return p;
+      if (!free(s, p)) continue;
+      if (reachable(s, p, distance2d(u.mech, p) * 2 + 40)) return p;
+      if (--tries === 0) return null;
     }
   }
   return null;
 }
 
 export const tacticsOf = (u: Unit, battle: Battle): Tactics => (u.player ? LEVELS.plain : u.ai?.tactics ?? battle.tactics[u.team]);
+
+/** When somebody last searched for a place. Only one machine does so in each step, so that big battles do not stutter; the others wait for their turn. */
+const searched = new WeakMap<Battle, number>();
 
 /** Keep the plan up to date, or make a new one. Runs for every machine in each step, but looks at the map only now and then. */
 export function plan(u: Unit, battle: Battle, preferred: number, brawler: boolean, dt: number): Plan | null {
@@ -226,6 +232,7 @@ export function plan(u: Unit, battle: Battle, preferred: number, brawler: boolea
     mates: target ? battle.units.filter((m) => m !== u && m.team === u.team && !m.player && m.ai && alive(m) && m.target === target) : [],
   });
 
+  const busy = searched.get(battle) === battle.time;
   const p = ai.plan;
   if (p) {
     const { maneuver } = p;
@@ -235,8 +242,9 @@ export function plan(u: Unit, battle: Battle, preferred: number, brawler: boolea
     // Found where it hides
     const found = p.there > 0.7 && ai.canSee;
     let goes = target !== null && !found && (p.there > 0 ? p.there < maneuver.wait : p.left > 0);
-    if (goes && maneuver.renew > 0 && (p.renew <= 0 || distance2d(u.mech, p.to) < 10)) {
+    if (goes && !busy && maneuver.renew > 0 && (p.renew <= 0 || distance2d(u.mech, p.to) < 10)) {
       p.renew = maneuver.renew;
+      searched.set(battle, battle.time);
       const s = look();
       const to = maneuver.done?.(s) ? null : maneuver.place(s);
       if (to) p.to = to;
@@ -249,7 +257,7 @@ export function plan(u: Unit, battle: Battle, preferred: number, brawler: boolea
   }
 
   ai.decide -= dt;
-  if (ai.decide > 0 || u.mobility.maxSpeed <= 0) return null;
+  if (ai.decide > 0 || busy || u.mobility.maxSpeed <= 0) return null;
   ai.decide = tactics.pace * (0.8 + battle.random() * 0.4);
   // Whoever has an order, or comes close to strike, has made up its mind.
   if (brawler || ai.order === 'follow' || ai.order === 'hold') return null;
@@ -264,6 +272,7 @@ export function plan(u: Unit, battle: Battle, preferred: number, brawler: boolea
     best = m;
   }
   if (!best) return null;
+  searched.set(battle, battle.time);
   const to = best.place(s);
   if (!to) {
     // Nothing of the kind around here; do not search again at once.
