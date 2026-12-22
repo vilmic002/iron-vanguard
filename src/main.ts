@@ -1,4 +1,3 @@
-declare const __VERSION__: string;
 import './ui/style.css';
 import { setButton, setRightBumper } from './input/layout';
 import { GROUPS, SET_NAMES, assign, tidy } from './sim/sets';
@@ -30,6 +29,7 @@ import { Menus } from './ui/Menus';
 import { Resolution } from './ui/Resolution';
 import { SENSITIVITIES, parseSettings } from './ui/settings';
 import { applyFullScreenHeight } from './ui/viewport';
+import { VERSION } from './version';
 
 const STEP = 1 / 60;
 /** Time after the end of a battle before the result appears. */
@@ -286,7 +286,7 @@ function report(): string {
   const whole = fight.summary();
   const steady = settled.summary();
   return [
-    `Iron Vanguard ${__VERSION__}`,
+    `Iron Vanguard: ${VERSION.join(', ')}`,
     `UA: ${navigator.userAgent}`,
     `Home screen app: ${matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone ? 'yes' : 'no'}`,
     `Last battle: ${whole.fps.toFixed(1)} fps, 1% low ${whole.low.toFixed(1)} (${whole.seconds.toFixed(0)} s), lowest resolution ${Math.round(resolution.lowest * 100)} %${resolution.helped === null ? '' : resolution.helped ? ', fewer pixels helped' : ', fewer pixels did not help'}`,

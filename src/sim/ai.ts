@@ -3,6 +3,7 @@ import type { Battle } from './battle';
 import { NO_CONTROLS, type MechControls } from './mech';
 import { cloakReach, alive, centre, cloaked, condition, lowered, mountAlive, type Mount, type Order, type Unit } from './unit';
 import { CURIOUS, HUNTER, visibility } from './stealth';
+import { call, pinning, plan, tacticsOf, type Plan, type Tactics } from './tactics';
 import { bearing, clamp, distance2d, wrapAngle, type Random, type Vec2, type Vec3 } from './vec';
 
 export interface AiState {
@@ -44,6 +45,14 @@ export interface AiState {
   retreat: number;
   /** 0..1; better pilots aim more precisely and shoot more often. */
   skill: number;
+  /** Own level of cleverness, or null for that of its side */
+  tactics: Tactics | null;
+  /** What it has decided to do, seconds until the next decision, and until it may do the same again */
+  plan: Plan | null;
+  decide: number;
+  rests: Record<string, number>;
+  /** Keeps the enemy busy while others go round it. */
+  pins: boolean;
 }
 
 export interface AiOrders {
@@ -59,6 +68,7 @@ export function createAi(random: Random, skill = 0.5, sight = 420): AiState {
     hold: 0.8 + random() * 1.5, think: random() * 0.3, canSee: false, jump: 4 + random() * 10,
     error: { x: 0, y: 0, z: 0 }, retreat: 0, skill,
     notice: 0, seen: null, search: 0, lost: 0, contact: 0, patrol: null, leg: 0, pace: 0.35,
+    tactics: null, plan: null, decide: random() * 2, rests: {}, pins: false,
   };
 }
 
@@ -100,6 +110,7 @@ const axis = (v: number) => clamp(v, -1, 1);
 function chooseTarget(u: Unit, ai: AiState, battle: Battle): Unit | null {
   const hidden = (other: Unit) => cloaked(other) && distance2d(u.mech, other.mech) > cloakReach(other);
   if (ai.order === 'attack' && u.target && alive(u.target)) return u.target;
+  const { focus } = tacticsOf(u, battle);
   let best: Unit | null = null;
   let score = Infinity;
   for (const other of battle.units) {
@@ -108,7 +119,8 @@ function chooseTarget(u: Unit, ai: AiState, battle: Battle): Unit | null {
     const d = distance2d(u.mech, other.mech) * (u.chassis.id === 'flak' ? (other.mech.airborne ? 0.45 : 1.3) : 1);
     if (d > (ai.alerted ? ai.sight * 2 : ai.sight)) continue;
     // Prefer near targets, stay with the current one, and favour the player a little.
-    const s = d * (other === u.target ? 0.7 : 1) * (other.player ? 0.85 : 1) * (other.chassis.kind === 'mech' ? 1 : 1.25) * (other.hologram !== null ? 0.5 : 1);
+    const s = d * (other === u.target ? (ai.plan ? 0.4 : 0.7) : 1) * (other.player ? 0.85 : 1) * (other.chassis.kind === 'mech' ? 1 : 1.25) * (other.hologram !== null ? 0.5 : 1)
+      * (focus > 0 ? 1 - focus * 0.4 * (1 - condition(other)) : 1);
     if (s < score) {
       score = s;
       best = other;
@@ -188,7 +200,10 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
   ai.think -= dt;
   if (ai.think <= 0) {
     ai.think = 0.3;
+    const before = u.target;
     u.target = !battle.guarded || u.team === 0 || ai.sight >= HUNTER || ai.order === 'attack' ? chooseTarget(u, ai, battle) : ai.sight > 0 ? watch(u, ai, battle, 0.3) : null;
+    if (u.target && !before) call(u, battle);
+    ai.pins = !u.player && !ai.plan && pinning(u, battle);
     if (ai.siege?.dead) ai.siege = null;
     const goal = u.target ? centre(u.target) : ai.siege ? { x: ai.siege.x, y: ai.siege.y + ai.siege.h * 0.6, z: ai.siege.z } : null;
     const eye = { x: m.x, y: m.y + u.chassis.height * 0.75 - lowered(u), z: m.z };
@@ -223,8 +238,9 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
   reach /= power || 1;
   const preferred = clamp(reach * style.keep, style.near, style.far);
 
-  // Once in a fight a badly damaged light mech runs for cover.
-  if (style.nerve > 0 && ai.retreat === 0 && u.team === 1 && target && condition(u) < style.nerve) ai.retreat = 4.5;
+  const current = plan(u, battle, preferred, brawler, dt);
+  // Once in a fight a badly damaged light mech turns away; the cleverer ones look for real cover instead.
+  if (tacticsOf(u, battle).cover === 0 && style.nerve > 0 && ai.retreat === 0 && u.team === 1 && target && condition(u) < style.nerve) ai.retreat = 4.5;
   if (ai.retreat > 0) ai.retreat = Math.max(0.001, ai.retreat - dt);
 
   const controls: MechControls = { ...NO_CONTROLS };
@@ -242,14 +258,21 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
     else if (leader && alive(leader) && (ai.order === 'follow' ? distance2d(m, leader.mech) > 40 : ai.order === 'free' && leaderFar)) {
       course = path(`u${leader.id}`, leader.mech);
     } else if (ai.order === 'follow') throttle = 0;
-    else if (goalPoint) {
+    else if (current) {
+      const rest = distance2d(m, current.to);
+      const straight = bearing(m, current.to);
+      // The squares of the path finding are too coarse for the last stretch.
+      if (current.there > 0) throttle = 0;
+      else course = flies || (rest < 30 && arena.walkable(m, straight, rest, u.chassis.radius)) ? straight : path(`m${u.id}`, current.to) ?? straight;
+      if (current.maneuver.wait > 0 && rest < 30) throttle *= Math.max(0.3, rest / 30);
+    } else if (goalPoint) {
       const direct = bearing(m, goalPoint);
       if (ai.canSee && distance < preferred * 1.5) {
         // Circle; close in or back off to stay at the preferred distance.
         const offset = ai.retreat > 0.01 ? 2.7 : style.course[distance > preferred * 1.15 ? 0 : distance > preferred * 0.65 ? 1 : 2];
         course = flies ? direct + offset * ai.side : steer(u, direct + offset * ai.side, ai.side, battle);
         // Enemies walk a stretch, then stand and shoot, instead of running circles without a break.
-        if (u.team === 1 && u.chassis.kind === 'mech' && !brawler && ai.retreat <= 0.01 && distance < preferred * 1.15) throttle = ai.sideTimer < style.swing * 0.45 ? 0 : 0.8;
+        if (u.team === 1 && u.chassis.kind === 'mech' && !brawler && ai.retreat <= 0.01 && distance < preferred * 1.15) throttle = ai.sideTimer < style.swing * (ai.pins ? 0.75 : 0.45) ? 0 : 0.8;
       } else {
         course = path(target ? `u${target.id}` : `b${ai.siege!.id}`, goalPoint) ?? direct;
       }
@@ -300,8 +323,8 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
     }
     controls.throttle = throttle;
 
-    // Jump now and then in a fight, and always when stuck.
-    if (u.mobility.jetTime > 0) {
+    // Jump now and then in a fight, and always when stuck; but not on the way to a hiding place.
+    if (u.mobility.jetTime > 0 && !(current && current.maneuver.wait > 0 && ai.reverse <= 0)) {
       if (ai.jump <= 0 && m.fuel > 0.95 && ai.retreat <= 0.01 && ((target && ai.canSee) || ai.reverse > 0)) ai.jump = 9 + random() * 14 + (u.team === 1 ? 14 : 0);
       controls.jets = ai.jump > (u.team === 1 ? 22.4 : 8.4) && m.fuel > 0.25 && (!battle.guarded || target !== null || ai.reverse > 0);
     }
@@ -344,7 +367,7 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
       heat += w.spec.heat;
       if (fire.length >= style.volley && w.spec.shot !== 'bullet') break;
     }
-    if (fire.some((w) => w.spec.shot !== 'bullet' && !w.spec.flow)) ai.hold = 0.5 + (1.6 - ai.skill) * (0.4 + random());
+    if (fire.some((w) => w.spec.shot !== 'bullet' && !w.spec.flow)) ai.hold = (0.5 + (1.6 - ai.skill) * (0.4 + random())) * (ai.pins ? 0.85 : 1);
   }
   return { controls, aim, fire };
 }
