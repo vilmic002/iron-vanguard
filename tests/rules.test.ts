@@ -100,8 +100,9 @@ describe('movement', () => {
     const b = battle(defaultLoadout('rys'), arena);
     run(b, control({ jets: true }), 1.9);
     expect(b.player.mech.y).toBeGreaterThan(arena.buildings[0]!.y + 8);
-    run(b, control({ jets: true, throttle: 1 }), 1.6);
+    b.player.mech.z = -40;
     run(b, control({}), 4);
+    expect(b.player.mech.airborne).toBe(false);
     const roof = arena.buildings[0]!.y + arena.buildings[0]!.h;
     expect(b.player.mech.y).toBeCloseTo(roof);
     b.damageBuilding(arena.buildings[0]!, 1e4);
