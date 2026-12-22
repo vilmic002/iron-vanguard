@@ -3,7 +3,7 @@ import {
   InstancedBufferGeometry, InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, NormalBlending, Object3D, PointLight,
   ShaderMaterial, Vector3, type Texture,
 } from 'three';
-import { SMOKE } from '../sim/abilities';
+import { DECOY, SMOKE } from '../sim/abilities';
 import type { Building } from '../sim/arena';
 import type { BattleEvent, Projectile } from '../sim/battle';
 import { alive, condition, sectionAlive, torsoPoint, type Unit } from '../sim/unit';
@@ -320,6 +320,16 @@ export class Effects {
           if (e.device === 'smoke') this.screen(e.unit.mech);
           else if (e.device === 'repair') this.sparks(torsoPoint(e.unit, { x: 0, y: 2, z: 0 }), 14, 0x90d0ff);
           break;
+        case 'decoy':
+          // A ring of light that runs outwards with every call
+          this.flash(e.at, 0xffc040, 220, 0.25);
+          this.color.set(0xffb030);
+          for (let i = 0; i < 18; i++) {
+            const a = (i / 18) * 6.283;
+            const [x, z] = [Math.cos(a), Math.sin(a)];
+            this.fire.add({ x: e.at.x + x * 1.5, y: e.at.y + 1.6, z: e.at.z + z * 1.5, vx: x * 26, vy: 0, vz: z * 26, size: 1.1, growth: 1.5, rotation: a, spin: 0, r: this.color.r * 1.6, g: this.color.g * 1.6, b: this.color.b * 1.6, alpha: 0.8, gravity: 0, drag: 0.7, age: 0, life: 0.6 });
+          }
+          break;
         case 'pulse':
           this.flash(e.at, 0x80b8ff, 1600, 0.5);
           for (let i = 0; i < 46; i++) {
@@ -474,8 +484,8 @@ export class Effects {
     }
   }
 
-  /** Mines on the ground, each with a blinking light. */
-  mines(list: readonly (Vec3 & { age: number })[]): void {
+  /** Mines on the ground, each with a blinking light, and decoys. */
+  mines(list: readonly (Vec3 & { age: number })[], decoys: readonly (Vec3 & { age: number })[]): void {
     const { o } = this;
     const n = Math.min(48, list.length);
     for (let i = 0; i < n; i++) {
@@ -489,7 +499,19 @@ export class Effects {
       this.mined.setColorAt(i, this.color.set(0x4a4c40));
       if (m.age > 1.2 && (m.age + i * 0.13) % 1 < 0.06) this.emit(this.fire, { x: m.x, y: m.y + 0.8, z: m.z }, 1, { color: 0xff3020, power: 1.8, size: 1.3, speed: 0, life: 0.22, scatter: 0 });
     }
-    this.commit(this.mined, n);
+    const boxes = Math.min(48 - n, decoys.length);
+    for (let i = 0; i < boxes; i++) {
+      const d = decoys[i]!;
+      o.position.set(d.x, d.y + 0.6, d.z);
+      // It tumbles through the air and then lies still.
+      const turn = Math.max(0, DECOY.flight - d.age) * 9;
+      o.rotation.set(turn, i, turn * 0.6);
+      o.scale.set(1.1, 2.6, 1.1);
+      o.updateMatrix();
+      this.mined.setMatrixAt(n + i, o.matrix);
+      this.mined.setColorAt(n + i, this.color.set(0xc08a20));
+    }
+    this.commit(this.mined, n + boxes);
   }
 
   /** Exhaust of the dropship. */

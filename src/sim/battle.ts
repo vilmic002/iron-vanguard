@@ -3,7 +3,7 @@ import { createAi, think, velocity } from './ai';
 import { MAX_SLOPE, type Arena, type Building } from './arena';
 import { CHASE, cameraPose, type CameraMode } from './camera';
 import { SECTION_NAMES, VEHICLES, type ChassisId, type SectionId, type VehicleId } from './chassis';
-import { BARRAGE, BOMBS, BULWARK, EMP_RANGE, FLARES, MINES, REPAIR, SMOKE, SPECIALS, SPRINT, SUPPORT, SUPPORT_CHARGES, type SupportId } from './abilities';
+import { BARRAGE, BOMBS, BULWARK, DECOY, EMP_RANGE, FLARES, MINES, REPAIR, SMOKE, SPECIALS, SPRINT, SUPPORT, SUPPORT_CHARGES, type SupportId } from './abilities';
 import type { ToolId } from './tools';
 import { Contacts, SCAN } from './contacts';
 import { Infantry, type Squad } from './infantry';
@@ -50,7 +50,7 @@ export type BattleEvent =
   | { type: 'special' | 'specialOver' | 'flares' | 'scan' | 'staggered' | 'hologramOver'; unit: Unit }
   | { type: 'marked'; unit: Unit; on: boolean }
   | { type: 'support'; kind: SupportId; at: Vec3; yaw: number }
-  | { type: 'mine'; at: Vec3 }
+  | { type: 'mine' | 'decoy'; at: Vec3 }
   | { type: 'pulse'; at: Vec3; radius: number }
   | { type: 'objective' }
   | { type: 'stage'; step: number; steps: number; text: string }
@@ -174,6 +174,8 @@ export class Battle {
   readonly kit = { flares: FLARES.count as number, flareTimer: 0, flaring: 0, scan: 1, special: 1, working: 0, support: SUPPORT_CHARGES.count as number, supportTimer: 0 };
   /** Mines on the ground; they wait until an enemy comes near. */
   mines: { x: number; y: number; z: number; age: number }[] = [];
+  /** Boxes that make a noise: where each is, and where it was thrown from and to */
+  decoys: { x: number; y: number; z: number; age: number; from: Vec3; to: Vec3 }[] = [];
   /** Bombs and mines on their way: when and where each of them falls */
   private drops: { kind: SupportId; at: Vec2; time: number }[] = [];
   private barrage: { target: Unit | null; at: Vec3; shells: number; timer: number } | null = null;
@@ -681,6 +683,7 @@ export class Battle {
     } else kit.special = Math.min(1, kit.special + dt / SPECIALS[player.chassis.id as ChassisId].reload);
     this.stepBarrage(dt);
     this.stepSupport(dt);
+    this.stepDecoys(dt);
     for (const c of this.arena.clouds) c.left -= dt;
     this.arena.clouds = this.arena.clouds.filter((c) => c.left > 0);
   }
@@ -734,6 +737,7 @@ export class Battle {
       u.heat = Math.min(u.heatCap * 0.98, u.heat + 8);
     } else if (id === 'smoke') this.arena.clouds.push({ x: u.mech.x, z: u.mech.z, radius: SMOKE.radius, left: SMOKE.time });
     else if (id === 'emp') this.shock(u);
+    else if (id === 'decoy') this.lure(u);
     this.events.push({ type: 'device', unit: u, device: id });
   }
 
@@ -741,6 +745,29 @@ export class Battle {
   get quick(): DeviceId | null {
     const list = Object.keys(this.player.devices) as DeviceId[];
     return list.find((d) => d === this.tool) ?? list[0] ?? null;
+  }
+
+  /** Throw a decoy to the place that is aimed at, or as far as it flies. */
+  private lure(u: Unit): void {
+    const from = centre(u);
+    const far = Math.max(1, distance2d(from, u.aim) / DECOY.range);
+    const at = { x: from.x + (u.aim.x - from.x) / far, z: from.z + (u.aim.z - from.z) / far };
+    this.decoys.push({ ...from, age: 0, from, to: { ...at, y: this.arena.ground(at.x, at.z, 999) } });
+  }
+
+  private stepDecoys(dt: number): void {
+    for (const d of this.decoys) {
+      const before = d.age - DECOY.flight;
+      d.age += dt;
+      const k = Math.min(1, d.age / DECOY.flight);
+      const mix = (a: number, b: number) => a + (b - a) * k;
+      Object.assign(d, { x: mix(d.from.x, d.to.x), y: mix(d.from.y, d.to.y) + 4 * k * (1 - k) * 14, z: mix(d.from.z, d.to.z) });
+      const now = d.age - DECOY.flight;
+      if (now < 0 || Math.floor(now / DECOY.gap) === Math.floor(before / DECOY.gap)) continue;
+      this.disturb(d, DECOY.reach, DECOY.noise);
+      this.events.push({ type: 'decoy', at: { x: d.x, y: d.y, z: d.z } });
+    }
+    this.decoys = this.decoys.filter((d) => d.age < DEVICES.decoy.time);
   }
 
   /** Every enemy around shuts down, and missiles fall apart. */

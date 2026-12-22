@@ -4,7 +4,7 @@ import { LENS } from '../gfx/World';
 import { FLYOVER, INTRO, DROP, BOOT } from '../gfx/cinema';
 import { CABINS, MONITORS, type Layout, type MonitorId } from '../gfx/layouts';
 import { dyed, type Shape } from '../gfx/silhouette';
-import { BARRAGE, BOMBS, MINES, SPECIALS, SUPPORT, SUPPORT_CHARGES, type SupportId } from '../sim/abilities';
+import { BARRAGE, BOMBS, DECOY, MINES, SPECIALS, SUPPORT, SUPPORT_CHARGES, type SupportId } from '../sim/abilities';
 import { FADE, SCAN, type Contact } from '../sim/contacts';
 import { chart } from './chart';
 import { GEAR, SHIELD } from '../sim/loadout';
@@ -525,6 +525,17 @@ export class Hud {
       const [x, y, near] = spot(m);
       c.fillStyle = '#fff';
       if (near) c.fillRect(x - 0.8, y - 0.8, 1.6, 1.6);
+    }
+    for (const d of b.decoys) {
+      const [x, y, near] = spot(d);
+      if (!near) continue;
+      this.poly(AMBER, x, y - 3, x + 3, y, x, y + 3, x - 3, y);
+      const k = (d.age / DECOY.gap) % 1;
+      c.strokeStyle = `rgba(255,192,74,${0.8 * (1 - k)})`;
+      c.lineWidth = 1.2;
+      c.beginPath();
+      c.arc(x, y, 3 + k * 9, 0, 7);
+      c.stroke();
     }
     if (b.contacts.scanning > 0) {
       const wave = ((SCAN.time - b.contacts.scanning) * 0.8) % 1;

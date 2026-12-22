@@ -15,6 +15,7 @@ export const TOOLS: Record<ToolId, { name: string; text: string }> = {
   cloak: short('CLOAK', 'Almost invisible, again to switch it off'),
   repair: short('REPAIR DRONES', 'Restore up to 60 armor in 12 s'),
   emp: short('SHOCK PULSE', 'Shuts down every enemy within 95 m'),
+  decoy: short('DECOY', 'Thrown where you aim, its noise calls guards'),
   smoke: short('SMOKE LAUNCHER', 'A cloud that nobody sees through'),
 };
 

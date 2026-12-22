@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
 import { NO_INPUT } from '../src/sim/battle';
+import { DECOY } from '../src/sim/abilities';
+import { distance2d } from '../src/sim/vec';
 import { newSave, parseSave } from '../src/sim/campaign';
 import { CHASSIS, CHASSIS_IDS } from '../src/sim/chassis';
 import { GEAR_IDS, defaultLoadout, freeTons, problems } from '../src/sim/loadout';
@@ -67,4 +69,37 @@ it('never more than six on the wheel', () => {
     l.tools = GEAR_IDS.slice(0, CHASSIS[id].toolSlots);
     expect(toolsOf(missionBattle('range', l, 1).player).length).toBeLessThanOrEqual(6);
   }
+});
+
+it('a decoy calls guards to its place and not to the player', () => {
+  const l = defaultLoadout('lelek');
+  l.tools = ['decoy'];
+  const b = missionBattle('valley', l, 1);
+  const guard = b.hostiles().find((u) => u.chassis.id === 'scout')!;
+  const { mech } = b.player;
+  // Behind the guard, far enough not to be seen; the decoy goes to the side.
+  const back = guard.mech.heading;
+  mech.x = guard.mech.x + Math.sin(back) * 110;
+  mech.z = guard.mech.z + Math.cos(back) * 110;
+  mech.y = b.arena.terrain.height(mech.x, mech.z);
+  b.units = [b.player, guard];
+  b.radars = [];
+  guard.ai!.patrol = null;
+  guard.ai!.post = { x: guard.mech.x, z: guard.mech.z };
+  b.player.aim = { x: mech.x + Math.cos(back) * 400, y: mech.y, z: mech.z - Math.sin(back) * 400 };
+  b.activate('decoy');
+  const { to } = b.decoys[0]!;
+  expect(distance2d(to, mech)).toBeCloseTo(DECOY.range, 0);
+  const far = distance2d(guard.mech, to);
+  expect(far).toBeLessThan(DECOY.reach);
+  const calls = run(b, NO_INPUT, 14).filter((e) => e.type === 'decoy').length;
+  expect(calls).toBeGreaterThan(7);
+  expect(distance2d(guard.mech, to)).toBeLessThan(far * 0.5);
+  expect(guard.target).toBeNull();
+  expect(b.alarms).toBe(0);
+  run(b, NO_INPUT, 2);
+  expect(b.decoys).toEqual([]);
+  // Afterwards the guard goes back to its place.
+  run(b, NO_INPUT, 60);
+  expect(distance2d(guard.mech, guard.ai!.post!)).toBeLessThan(40);
 });

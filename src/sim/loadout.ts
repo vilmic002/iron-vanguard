@@ -23,6 +23,7 @@ export const GEAR = {
   repair: { name: 'Repair drones', tons: 2.5, text: 'Restore up to 60 armor in 12 s, worst part first' },
   emp: { name: 'Shock pulse', tons: 2, text: 'Shuts down every enemy within 95 m and destroys missiles' },
   smoke: { name: 'Smoke launcher', tons: 1.5, text: 'A cloud that nobody sees through for 13 s' },
+  decoy: { name: 'Decoy', tons: 1, text: 'Thrown where you aim, up to 160 m. Its noise calls guards within 230 m that have not seen you' },
 } as const;
 export type GearId = keyof typeof GEAR;
 export const GEAR_IDS = Object.keys(GEAR) as GearId[];
@@ -30,7 +31,7 @@ export const GEAR_IDS = Object.keys(GEAR) as GearId[];
 /** Gear that works for a while: seconds it works and seconds it recharges. */
 export const DEVICES = {
   shield: { time: 7, reload: 32 }, cloak: { time: 18, reload: 36 },
-  repair: { time: 12, reload: 50 }, emp: { time: 0.6, reload: 38 }, smoke: { time: 13, reload: 24 },
+  repair: { time: 12, reload: 50 }, emp: { time: 0.6, reload: 38 }, smoke: { time: 13, reload: 24 }, decoy: { time: 15, reload: 35 },
 } as const;
 export type DeviceId = keyof typeof DEVICES;
 export const isDevice = (id: string): id is DeviceId => id in DEVICES;

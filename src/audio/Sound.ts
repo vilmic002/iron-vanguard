@@ -420,6 +420,7 @@ export class Sound {
           if (e.device === 'smoke') this.hiss(900, 1.6, 0.4, HERE);
           else if (e.device === 'repair') this.tones([520, 660, 520, 660], 'triangle', 0.07, 0.12);
           else if (e.device === 'emp') break;
+          else if (e.device === 'decoy') this.hiss(1400, 0.25, 0.4, HERE, 'bandpass');
           else if (e.device === 'shield') this.tone('sine', 90, 420, 0.7, 0.2);
           else if (e.device === 'cloak') this.shimmer(true);
           break;
@@ -437,6 +438,12 @@ export class Sound {
           this.hiss(1600, 2.2, 0.35, HERE, 'bandpass', 1.1);
           this.effect('rockets', 0.8, HERE, 0.45, 1.5);
           break;
+        case 'decoy': {
+          const p = this.place(e.at, listener);
+          this.tone('square', 740, 700, 0.22, 0.16 * p.gain, p.pan);
+          this.tone('square', 555, 525, 0.3, 0.16 * p.gain, p.pan, 0.24);
+          break;
+        }
         case 'mine':
           this.tones([1900, 1900], 'square', 0.05, 0.05);
           break;

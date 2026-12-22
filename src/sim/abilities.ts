@@ -36,5 +36,7 @@ export const BOMBS = { count: 8, spacing: 13, gap: 0.11, damage: 22, blast: 17 }
 export const MINES = { count: 9, radius: 17, time: 180, trigger: 5.5, damage: 30, blast: 11 } as const;
 export const BARRAGE = { delay: 1.8, shells: 9, gap: 0.3, spread: 15, height: 170, range: 1100 } as const;
 export const SMOKE = { radius: 26, time: 13 } as const;
+/** A box thrown up to `range` metres that calls guards within `reach` to it, every `gap` seconds. */
+export const DECOY = { range: 160, flight: 1.1, gap: 1.4, reach: 230, noise: 0.3 } as const;
 export const EMP_RANGE = 95;
 export const REPAIR = { perSecond: 5, most: 0.8 } as const;

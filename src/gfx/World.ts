@@ -304,7 +304,7 @@ export class World {
     this.effects.units(battle.units, dt);
     this.effects.buildings(this.arena.buildings, dt);
     this.moveParts(dt);
-    this.effects.mines(battle.mines);
+    this.effects.mines(battle.mines, battle.decoys);
     this.troops.update(battle.infantry, this.camera.position);
     this.guide(battle, shot !== null);
     for (const p of this.planes) {
