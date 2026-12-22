@@ -1,0 +1,84 @@
+import { BackSide, Color, Mesh, Scene, ShaderMaterial, SphereGeometry, Vector3, type PMREMGenerator, type Texture } from 'three';
+import type { BiomeLook } from './biomes';
+
+const VERTEX = /* glsl */ `
+varying vec3 vDir;
+void main() {
+  vDir = position;
+  vec4 p = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.0);
+  gl_Position = p.xyww;
+}`;
+
+const FRAGMENT = /* glsl */ `
+uniform vec3 zenith, horizon, haze, sunColor, sunDir, cloudColor;
+uniform float clouds, stars, night, time;
+uniform sampler2D noiseMap;
+varying vec3 vDir;
+
+float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+
+void main() {
+  vec3 d = normalize(vDir);
+  float up = max(d.y, 0.0);
+  float toSun = max(dot(d, sunDir), 0.0);
+  float side = dot(normalize(d.xz + 1e-5), normalize(sunDir.xz)) * 0.5 + 0.5;
+  vec3 low = mix(haze, horizon, side);
+  vec3 c = mix(low, zenith, pow(smoothstep(0.0, 0.75, up), 0.55));
+
+  if (stars > 0.0) {
+    vec3 cell = floor(d * 190.0);
+    float h = hash(cell);
+    float dist = length(fract(d * 190.0) - 0.5);
+    c += stars * step(0.9965, h) * smoothstep(0.42, 0.0, dist) * (0.4 + fract(h * 911.0)) * smoothstep(0.0, 0.25, up + (1.0 - night));
+  }
+
+  if (clouds > 0.0 && d.y > 0.01) {
+    vec2 uv = d.xz / (d.y + 0.12);
+    float n = texture2D(noiseMap, uv * 0.09 + time * 0.0012).r * 0.65 + texture2D(noiseMap, uv * 0.27 - time * 0.002).r * 0.35;
+    float cover = smoothstep(0.62 - clouds * 0.2, 0.86 - clouds * 0.12, n);
+    float lit = 0.72 + 0.5 * pow(toSun, 3.0) - smoothstep(0.6, 0.95, n) * 0.28;
+    c = mix(c, cloudColor * lit, cover * smoothstep(0.01, 0.2, d.y) * 0.85);
+  }
+
+  float disc = night > 0.5 ? 0.99955 : 0.9994;
+  c += sunColor * (pow(toSun, 7.0) * 0.16 * (1.0 - night * 0.6) + pow(toSun, 90.0) * 0.3 * (1.0 - night * 0.7));
+  c += sunColor * smoothstep(disc - 0.0004, disc, toSun) * (night > 0.5 ? 1.0 : 4.0);
+  gl_FragColor = vec4(c, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+export class Sky {
+  readonly mesh: Mesh<SphereGeometry, ShaderMaterial>;
+
+  constructor(look: BiomeLook, noise: Texture) {
+    const u = (v: unknown) => ({ value: v });
+    this.mesh = new Mesh(new SphereGeometry(500, 40, 24), new ShaderMaterial({
+      vertexShader: VERTEX, fragmentShader: FRAGMENT, side: BackSide, depthWrite: false,
+      uniforms: {
+        zenith: u(new Color(look.zenith)), horizon: u(new Color(look.horizon)), haze: u(new Color(look.haze)),
+        sunColor: u(new Color(look.sun)), sunDir: u(new Vector3().copy(look.sunDir).normalize()), cloudColor: u(new Color(look.cloudColor)),
+        clouds: u(look.clouds), stars: u(look.stars), night: u(look.night ? 1 : 0), time: u(0), noiseMap: u(noise),
+      },
+    }));
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = -10;
+  }
+
+  set time(t: number) {
+    this.mesh.material.uniforms.time!.value = t;
+  }
+
+  /** Reflections and ambient light that match the sky. */
+  environment(generator: PMREMGenerator): Texture {
+    const scene = new Scene();
+    const copy = this.mesh.clone();
+    copy.material = this.mesh.material.clone();
+    copy.material.toneMapped = false;
+    copy.material.uniforms.noiseMap = this.mesh.material.uniforms.noiseMap!;
+    scene.add(copy);
+    const target = generator.fromScene(scene, 0.03, 1, 1000);
+    copy.material.dispose();
+    return target.texture;
+  }
+}

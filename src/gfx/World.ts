@@ -1,72 +1,119 @@
 import {
-  BufferAttribute, BufferGeometry, Color, DirectionalLight, Fog, HemisphereLight, IcosahedronGeometry,
-  InstancedMesh, Mesh, MeshStandardMaterial, Object3D, PCFShadowMap, PerspectiveCamera, Scene,
-  ACESFilmicToneMapping, Vector3, WebGLRenderer,
+  ACESFilmicToneMapping, Color, DirectionalLight, Fog, HemisphereLight, Mesh, PCFShadowMap, PMREMGenerator, PerspectiveCamera, Scene,
+  WebGLRenderer, type Material, type Object3D, type Texture,
 } from 'three';
-import type { BattleEvent, Projectile } from '../sim/battle';
-import { cameraPose, distance2d, type CameraMode } from '../sim/geometry';
-import { STRIDE, type MechState } from '../sim/mech';
-import type { Terrain } from '../sim/terrain';
+import type { Arena } from '../sim/arena';
+import type { Battle, BattleEvent, Projectile } from '../sim/battle';
+import { cameraPose, type CameraMode } from '../sim/camera';
+import type { ChassisId } from '../sim/chassis';
+import type { MechState } from '../sim/mech';
+import type { MissionDef } from '../sim/missions';
+import type { Unit } from '../sim/unit';
+import { distance2d } from '../sim/vec';
+import { BIOMES, type BiomeLook } from './biomes';
+import { Buildings } from './Buildings';
+import { Cockpit } from './Cockpit';
 import { Effects } from './Effects';
-import { MechModel } from './MechModel';
-
-const SKY = 0xd9a877;
-const SUN = new Vector3(-60, 75, -35);
-/** Rendering at the full 3x of an iPhone costs a lot and is barely visible. */
-const MAX_PIXEL_RATIO = 2;
+import { buildGround } from './Ground';
+import { BOSS_PAINT, ENEMY_PAINT, PAINTS } from './mechShapes';
+import { Scenery } from './Scenery';
+import { Sky } from './Sky';
+import { cloudTexture, groundSurfaces, spriteTexture } from './textures';
+import { UnitModel } from './UnitModel';
 
 export interface UnitView {
-  id: number;
-  player: boolean;
+  unit: Unit;
+  /** State interpolated between two simulation steps. */
   mech: MechState;
-  deadFor: number | null;
 }
 
+/** Vertical field of view in degrees. */
+const FOV = 54;
+const ZOOM = 3;
+let clouds: Texture | null = null;
+let sprites: Texture | null = null;
+
+/** Free the graphics memory of everything below an object, except textures shared between maps. */
+export function dispose(root: Object3D): void {
+  const materials = new Set<Material>();
+  root.traverse((o) => {
+    if (!(o instanceof Mesh) || o.userData.shared) return;
+    o.geometry.dispose();
+    for (const m of [o.material].flat() as Material[]) materials.add(m);
+  });
+  materials.forEach((m) => m.dispose());
+}
+
+/** The battlefield as the player sees it. One instance per battle. */
 export class World {
-  readonly renderer: WebGLRenderer;
   readonly scene = new Scene();
-  readonly camera = new PerspectiveCamera(62, 1, 0.3, 700);
-  private readonly sun = new DirectionalLight(0xffe2b8, 3.4);
-  private readonly models = new Map<number, MechModel>();
-  private readonly effects = new Effects(this.scene);
-  /** Camera shake strength, 0..1. */
+  readonly camera = new PerspectiveCamera(FOV, 2, 0.4, 1700);
+  zoom = false;
+  private zoomed = 1;
+  private readonly look: BiomeLook;
+  private readonly sky: Sky;
+  private readonly sun: DirectionalLight;
+  private readonly buildings: Buildings;
+  private readonly effects: Effects;
+  private readonly scenery: Scenery;
+  private readonly cockpit: Cockpit;
+  private readonly models = new Map<number, UnitModel>();
+  private readonly environment: Texture;
   private shake = 0;
+  private time = 0;
 
-  constructor(canvas: HTMLCanvasElement, private readonly terrain: Terrain) {
-    this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = PCFShadowMap;
-    this.renderer.toneMapping = ACESFilmicToneMapping;
-    this.scene.background = new Color(SKY);
-    this.scene.fog = new Fog(SKY, 120, 520);
-    this.scene.add(new HemisphereLight(0xffe6c8, 0x7a4a2c, 1.5));
+  constructor(private readonly renderer: WebGLRenderer, private readonly arena: Arena, mission: MissionDef, chassis: ChassisId) {
+    const look = (this.look = BIOMES[arena.terrain.biome]);
+    clouds ??= cloudTexture();
+    sprites ??= spriteTexture();
+    this.sky = new Sky(look, clouds);
+    const generator = new PMREMGenerator(renderer);
+    this.environment = this.sky.environment(generator);
+    generator.dispose();
+    this.scene.environment = this.environment;
+    this.scene.environmentIntensity = look.environment;
+    this.scene.fog = new Fog(new Color(look.horizon).lerp(new Color(look.haze), 0.5), look.fogNear, look.fogFar);
+    this.scene.add(new HemisphereLight(look.skyLight, look.groundLight, look.ambient));
 
+    this.sun = new DirectionalLight(look.sun, look.sunPower);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(1024, 1024);
-    this.sun.shadow.normalBias = 0.12;
-    Object.assign(this.sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 260 });
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.normalBias = 0.18;
+    this.sun.shadow.bias = -0.0003;
+    Object.assign(this.sun.shadow.camera, { left: -95, right: 95, top: 95, bottom: -95, near: 1, far: 420 });
     this.scene.add(this.sun, this.sun.target);
 
-    this.scene.add(this.buildGround(), this.buildRocks());
-    this.resize();
+    const surfaces = groundSurfaces(arena.terrain.biome);
+    this.buildings = new Buildings(arena, look.night);
+    this.effects = new Effects(sprites, { near: look.fogNear, far: look.fogFar }, look.dust);
+    this.scenery = new Scenery(arena, look, surfaces.rock, [mission.start, ...mission.flats]);
+    this.cockpit = new Cockpit(chassis);
+    this.camera.add(this.cockpit.group);
+    this.scene.add(this.sky.mesh, buildGround(arena.terrain, surfaces), this.buildings.group, this.scenery.group, this.effects.group, this.camera);
   }
 
-  /** Follow the laid-out canvas; window.innerHeight can be stale after a rotation on iOS. */
-  resize(): void {
-    const { clientWidth: w, clientHeight: h } = this.renderer.domElement;
-    if (w === 0 || h === 0) return;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
-    this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h;
+  resize(aspect: number): void {
+    this.camera.aspect = aspect;
+    this.fit();
+  }
+
+  private fit(): void {
+    this.camera.fov = FOV / this.zoomed;
     this.camera.updateProjectionMatrix();
+    this.cockpit.fit(this.camera.aspect, (this.camera.fov * Math.PI) / 180);
   }
 
-  handle(events: readonly BattleEvent[], player: MechState): void {
+  handle(events: readonly BattleEvent[], player: Unit): void {
     this.effects.handle(events);
     for (const e of events) {
-      if (e.type === 'impact' && e.target?.player) this.kick(e.weapon === 'cannon' ? 0.6 : 0.25);
-      else if (e.type === 'fire' && e.unit.player) this.kick(e.weapon === 'cannon' ? 0.4 : e.weapon === 'missiles' ? 0.12 : 0);
-      else if (e.type === 'destroyed') this.kick(e.unit.player ? 1 : 25 / (25 + distance2d(e.unit.mech, player)));
+      if (e.type === 'impact' && e.target === player) this.kick(Math.min(0.6, 0.12 + e.spec.damage * 0.02));
+      else if (e.type === 'fire' && e.unit === player) this.kick(e.spec.shot === 'shell' ? e.spec.size * 0.11 : e.spec.shot === 'slug' ? 0.4 : e.spec.shot === 'plasma' ? 0.25 : e.spec.type === 'missile' ? 0.05 : 0);
+      else if (e.type === 'land' && e.unit === player) this.kick(Math.min(0.8, e.speed * 0.035));
+      else if (e.type === 'destroyed') this.kick(e.unit === player ? 1 : 22 / (22 + distance2d(e.unit.mech, player.mech)));
+      else if (e.type === 'collapse') {
+        this.buildings.collapse(e.building);
+        this.kick(40 / (40 + distance2d(e.building, player.mech)));
+      }
     }
   }
 
@@ -74,111 +121,87 @@ export class World {
     this.shake = Math.min(1, this.shake + strength);
   }
 
-  render(units: readonly UnitView[], projectiles: readonly Projectile[], mode: CameraMode, dt: number): void {
-    const present = new Set(units.map((u) => u.id));
+  render(battle: Battle, views: readonly UnitView[], projectiles: readonly Projectile[], mode: CameraMode, dt: number): void {
+    this.time += dt;
+    const present = new Set(views.map((v) => v.unit.id));
     for (const [id, model] of this.models) {
       if (present.has(id)) continue;
       this.scene.remove(model.root);
       this.models.delete(id);
     }
-    for (const u of units) {
-      let model = this.models.get(u.id);
+    const ground = (x: number, z: number) => this.arena.terrain.height(x, z);
+    for (const { unit, mech } of views) {
+      let model = this.models.get(unit.id);
       if (!model) {
-        model = u.player ? new MechModel(0x66754a, 0xc9892b) : new MechModel(0x7d3f34, 0x3a3f46);
-        this.models.set(u.id, model);
+        const paint = unit.team === 0 ? PAINTS[unit.loadout?.paint ?? 1]! : unit.tag === 'boss' ? BOSS_PAINT : ENEMY_PAINT;
+        model = new UnitModel(unit.chassis, unit.loadout, paint);
+        this.models.set(unit.id, model);
         this.scene.add(model.root);
       }
-      model.update(u.mech, u.deadFor);
-      model.root.visible = !(u.player && mode === 'cockpit');
-      if (u.deadFor !== null) this.effects.smoulder(u.mech, dt);
+      // On roofs the feet stay level.
+      const onTerrain = Math.abs(ground(mech.x, mech.z) - mech.y) < 1.5;
+      model.update(mech, unit, onTerrain ? ground : null, dt);
+      model.root.visible = !(unit.player && mode === 'cockpit');
     }
+    this.effects.units(battle.units, dt);
     this.effects.update(projectiles, dt);
+    this.buildings.update(dt);
 
-    const player = units.find((u) => u.player)!.mech;
+    const player = views.find((v) => v.unit.player)!;
     this.placeCamera(player, mode, dt);
-    this.sun.target.position.set(player.x, player.y, player.z);
-    this.sun.position.copy(this.sun.target.position).add(SUN);
+    this.moveSun(player.mech);
+    this.sky.time = this.time;
+    this.scenery.update(this.time, this.camera.position, this.renderer.domElement.height * 0.9);
+    this.show();
+  }
+
+  show(): void {
+    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = this.look.exposure;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = PCFShadowMap;
     this.renderer.render(this.scene, this.camera);
   }
 
-  private placeCamera(p: MechState, mode: CameraMode, dt: number): void {
-    const pose = cameraPose(p, mode, this.terrain);
-    // Every footfall drops the view a little; this is most of what makes the mech feel heavy.
-    const phase = (p.walked / STRIDE) * Math.PI * 2;
-    const stride = Math.min(1, Math.abs(p.speed) / 6);
-    const weight = mode === 'cockpit' ? 1 : 0.55;
-    const bob = -(Math.abs(Math.cos(phase)) ** 3) * 0.38 * stride * weight;
-    const sway = Math.sin(phase) * 0.012 * stride * weight;
+  private moveSun(at: MechState): void {
+    // Snap to the shadow map grid, otherwise shadow edges crawl while walking.
+    const grid = 190 / 2048 * 8;
+    const x = Math.round(at.x / grid) * grid;
+    const z = Math.round(at.z / grid) * grid;
+    const y = Math.round(at.y / grid) * grid;
+    this.sun.target.position.set(x, y, z);
+    this.sun.position.copy(this.look.sunDir).normalize().multiplyScalar(210).add(this.sun.target.position);
+  }
 
-    this.shake = Math.max(0, this.shake - dt * 1.8);
+  private placeCamera({ unit, mech }: UnitView, mode: CameraMode, dt: number): void {
+    const pose = cameraPose(mech, unit.chassis, mode, this.arena);
+    const cycle = (mech.walked / unit.chassis.stride) * Math.PI * 2;
+    const stride = mech.airborne ? 0 : Math.min(1, Math.abs(mech.speed) / 6);
+    const weight = (mode === 'cockpit' ? 0.7 : 0.35) * (0.6 + unit.chassis.tons / 120);
+    const beat = Math.abs(Math.cos(cycle)) ** 3;
+    const sway = Math.sin(cycle) * 0.009 * stride * weight;
+
+    this.shake = Math.max(0, this.shake - dt * 1.9);
     const s = this.shake * this.shake;
-    const jitter = () => (Math.random() * 2 - 1) * s;
-    this.camera.position.set(pose.x + jitter() * 0.5, pose.y + bob + jitter() * 0.5, pose.z + jitter() * 0.5);
-    this.camera.rotation.set(pose.pitch + jitter() * 0.012, pose.yaw + jitter() * 0.012, sway + jitter() * 0.03, 'YXZ');
+    const jitter = () => (dt > 0 ? (Math.random() * 2 - 1) * s : 0);
+    this.camera.position.set(pose.x + jitter() * 0.45, pose.y - beat * 0.32 * stride * weight + jitter() * 0.45, pose.z + jitter() * 0.45);
+    this.camera.rotation.set(pose.pitch + jitter() * 0.012, pose.yaw + jitter() * 0.012, sway + jitter() * 0.025, 'YXZ');
+    this.cockpit.group.visible = mode === 'cockpit';
+    // The cockpit lags behind the view a little, which gives it weight.
+    this.cockpit.group.position.set(-sway * 1.2 + jitter() * 0.02, beat * 0.012 * stride * weight + jitter() * 0.03, 0);
+
+    const goal = this.zoom ? ZOOM : 1;
+    if (this.zoomed !== goal) {
+      this.zoomed += (goal - this.zoomed) * Math.min(1, dt * 12);
+      if (Math.abs(this.zoomed - goal) < 0.01) this.zoomed = goal;
+      this.fit();
+    }
   }
 
-  private buildGround(): Mesh {
-    const { cells, heights } = this.terrain;
-    const n = cells + 1;
-    const positions = new Float32Array(n * n * 3);
-    const colors = new Float32Array(n * n * 3);
-    const sand = new Color(0xc98e58);
-    const rock = new Color(0x8d4a30);
-    const color = new Color();
-    const cell = this.terrain.size / cells;
-    for (let j = 0; j < n; j++) {
-      for (let i = 0; i < n; i++) {
-        const k = j * n + i;
-        const h = heights[k]!;
-        positions.set([this.terrain.coord(i), h, this.terrain.coord(j)], k * 3);
-        const dx = heights[j * n + Math.min(cells, i + 1)]! - heights[j * n + Math.max(0, i - 1)]!;
-        const dz = heights[Math.min(cells, j + 1) * n + i]! - heights[Math.max(0, j - 1) * n + i]!;
-        const slope = Math.hypot(dx, dz) / (2 * cell);
-        // Horizontal bands suggest layered sandstone on cliffs.
-        const band = 0.92 + 0.08 * Math.sin(h * 1.7);
-        color.copy(sand).lerp(rock, Math.min(1, slope * 1.1)).multiplyScalar(band);
-        colors.set([color.r, color.g, color.b], k * 3);
-      }
-    }
-    const index: number[] = [];
-    for (let j = 0; j < cells; j++) {
-      for (let i = 0; i < cells; i++) {
-        const a = j * n + i;
-        index.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
-      }
-    }
-    const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new BufferAttribute(positions, 3));
-    geometry.setAttribute('color', new BufferAttribute(colors, 3));
-    geometry.setIndex(index);
-    geometry.computeVertexNormals();
-    const mesh = new Mesh(geometry, new MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }));
-    mesh.receiveShadow = true;
-    return mesh;
-  }
-
-  private buildRocks(): InstancedMesh {
-    const count = 400;
-    const rocks = new InstancedMesh(
-      new IcosahedronGeometry(1, 0),
-      new MeshStandardMaterial({ color: 0x9a5c3c, roughness: 1, flatShading: true }),
-      count,
-    );
-    const o = new Object3D();
-    let seed = 12345;
-    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    for (let i = 0; i < count; i++) {
-      const x = (random() - 0.5) * 700;
-      const z = (random() - 0.5) * 700;
-      const s = 0.4 + random() ** 3 * 2.6;
-      o.position.set(x, this.terrain.height(x, z) + s * 0.15, z);
-      o.rotation.set(random() * 6, random() * 6, 0);
-      o.scale.set(s, s * 0.7, s);
-      o.updateMatrix();
-      rocks.setMatrixAt(i, o.matrix);
-    }
-    rocks.castShadow = true;
-    rocks.receiveShadow = true;
-    return rocks;
+  dispose(): void {
+    for (const m of this.models.values()) this.scene.remove(m.root);
+    dispose(this.scene);
+    this.environment.dispose();
+    this.sun.shadow.map?.dispose();
   }
 }

@@ -1,64 +1,217 @@
 import {
-  AdditiveBlending, BoxGeometry, Color, DynamicDrawUsage, IcosahedronGeometry, InstancedMesh, Mesh,
-  MeshBasicMaterial, Object3D, Vector3, type Scene,
+  AdditiveBlending, BoxGeometry, BufferAttribute, Color, DynamicDrawUsage, Group, IcosahedronGeometry, InstancedBufferAttribute,
+  InstancedBufferGeometry, InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, NormalBlending, Object3D, PointLight,
+  ShaderMaterial, Vector3, type Texture,
 } from 'three';
 import type { BattleEvent, Projectile } from '../sim/battle';
-import { along, type Vec3 } from '../sim/geometry';
+import { alive, condition, sectionAlive, torsoPoint, type Unit } from '../sim/unit';
+import { along, type Vec3 } from '../sim/vec';
+import type { WeaponSpec } from '../sim/weapons';
 
-const MAX_PARTICLES = 500;
-const MAX_PROJECTILES = 80;
-const BEAM_LIFE = 0.22;
+const BEAM_LIFE = 0.26;
+const spread = (v: number) => (Math.random() * 2 - 1) * v;
+const between = (a: number, b: number) => a + Math.random() * (b - a);
 
 interface Particle {
-  position: Vector3;
-  velocity: Vector3;
-  color: Color;
+  x: number; y: number; z: number;
+  vx: number; vy: number; vz: number;
   size: number;
-  /** Size change per second. */
   growth: number;
+  rotation: number;
+  spin: number;
+  r: number; g: number; b: number;
+  alpha: number;
   gravity: number;
+  drag: number;
   age: number;
   life: number;
 }
 
-const FIRE = [0xfff0b0, 0xffb347, 0xff7a2a, 0xd9481c];
-const SMOKE = [0x4a4038, 0x5c5046, 0x38302b];
-const DUST = [0xc99a68, 0xb5834f, 0xd9ae7c];
+/** Camera-facing sprites in one draw call. */
+class SpriteBatch {
+  readonly mesh: Mesh;
+  private readonly list: Particle[] = [];
+  private readonly place: InstancedBufferAttribute;
+  private readonly tint: InstancedBufferAttribute;
+  private readonly turn: InstancedBufferAttribute;
+  private readonly geometry = new InstancedBufferGeometry();
 
-const pick = (colors: readonly number[]) => new Color(colors[Math.floor(Math.random() * colors.length)]!);
-const spread = (v: number) => (Math.random() * 2 - 1) * v;
+  constructor(texture: Texture, private readonly max: number, frame: 0 | 1, additive: boolean, fog: { near: number; far: number }) {
+    this.geometry.setAttribute('position', new BufferAttribute(new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]), 3));
+    this.geometry.setIndex([0, 1, 2, 0, 2, 3]);
+    const attribute = (name: string, size: number) => {
+      const a = new InstancedBufferAttribute(new Float32Array(max * size), size);
+      a.setUsage(DynamicDrawUsage);
+      this.geometry.setAttribute(name, a);
+      return a;
+    };
+    this.place = attribute('place', 4);
+    this.tint = attribute('tint', 4);
+    this.turn = attribute('turn', 1);
+    this.geometry.instanceCount = 0;
+    this.mesh = new Mesh(this.geometry, new ShaderMaterial({
+      transparent: true, depthWrite: false, blending: additive ? AdditiveBlending : NormalBlending,
+      uniforms: { sheet: { value: texture }, fogNear: { value: fog.near }, fogFar: { value: fog.far } },
+      vertexShader: /* glsl */ `
+        attribute vec4 place; attribute vec4 tint; attribute float turn;
+        varying vec2 vUv; varying vec4 vTint;
+        uniform float fogNear, fogFar;
+        void main() {
+          vec4 p = viewMatrix * vec4(place.xyz, 1.0);
+          float c = cos(turn), s = sin(turn);
+          p.xy += mat2(c, s, -s, c) * position.xy * place.w;
+          vUv = vec2((position.x + 0.5) * 0.5 + ${frame === 1 ? '0.5' : '0.0'}, position.y + 0.5);
+          vTint = tint;
+          vTint.a *= 1.0 - smoothstep(fogNear, fogFar, -p.z) * 0.85;
+          // Fade out right in front of the camera.
+          vTint.a *= smoothstep(1.5, 7.0, -p.z);
+          gl_Position = projectionMatrix * p;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D sheet; varying vec2 vUv; varying vec4 vTint;
+        void main() {
+          vec4 t = texture2D(sheet, vUv);
+          gl_FragColor = vec4(vTint.rgb * t.rgb, vTint.a * t.a);
+          #include <colorspace_fragment>
+        }`,
+    }));
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = additive ? 6 : 5;
+  }
 
-/** Weapon beams, projectiles, explosions and dust. Everything is pooled into a few draw calls. */
+  add(p: Particle): void {
+    if (this.list.length >= this.max) this.list.shift();
+    this.list.push(p);
+  }
+
+  update(dt: number): void {
+    let n = 0;
+    for (const p of this.list) {
+      p.age += dt;
+      if (p.age >= p.life) continue;
+      const drag = Math.exp(-p.drag * dt);
+      p.vx *= drag;
+      p.vy = p.vy * drag - p.gravity * dt;
+      p.vz *= drag;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      p.rotation += p.spin * dt;
+      this.list[n] = p;
+      const t = p.age / p.life;
+      this.place.setXYZW(n, p.x, p.y, p.z, p.size + p.growth * p.age);
+      this.tint.setXYZW(n, p.r, p.g, p.b, p.alpha * Math.min(1, p.age * 14 + 0.3) * (1 - t * t));
+      this.turn.setX(n, p.rotation);
+      n++;
+    }
+    this.list.length = n;
+    this.geometry.instanceCount = n;
+    this.place.needsUpdate = this.tint.needsUpdate = this.turn.needsUpdate = true;
+  }
+}
+
+interface Style {
+  color: number;
+  /** Multiplies the colour; above 1 it glows. */
+  power?: number;
+  size: number;
+  speed: number;
+  life: number;
+  growth?: number;
+  lift?: number;
+  gravity?: number;
+  drag?: number;
+  alpha?: number;
+  scatter?: number;
+}
+
+const BEAM_COLOR: Record<string, readonly [player: number, enemy: number]> = { laser: [0x3dff66, 0xff3522], pulse: [0x40c8ff, 0xffa020] };
+
+/** Beams, projectiles, explosions, smoke, dust, debris and flashes. */
 export class Effects {
-  private particles: Particle[] = [];
-  private readonly particleMesh: InstancedMesh;
-  private readonly projectileMesh: InstancedMesh;
-  private readonly beams: { mesh: Mesh<BoxGeometry, MeshBasicMaterial>; age: number }[] = [];
+  readonly group = new Group();
+  private readonly smoke: SpriteBatch;
+  private readonly fire: SpriteBatch;
+  private readonly shells: InstancedMesh;
+  private readonly debris: InstancedMesh;
+  private readonly chunks: { p: Vector3; v: Vector3; r: Vector3; size: number; age: number; life: number }[] = [];
+  private readonly beams: { core: Mesh<BoxGeometry, MeshBasicMaterial>; halo: Mesh<BoxGeometry, MeshBasicMaterial>; age: number; width: number }[] = [];
+  private readonly lights: { light: PointLight; age: number; life: number; power: number }[] = [];
   private readonly o = new Object3D();
-  private readonly shell = new Color(0xffe08a);
-  private readonly rocket = new Color(0xffc9a0);
-  private smokeTimer = 0;
+  private readonly timers = new Map<number, number>();
+  private readonly color = new Color();
 
-  constructor(scene: Scene) {
-    const pool = (geometry: BoxGeometry | IcosahedronGeometry, count: number) => {
-      const mesh = new InstancedMesh(geometry, new MeshBasicMaterial({ toneMapped: false }), count);
+  constructor(sprites: Texture, fog: { near: number; far: number }, private readonly dust: number) {
+    this.smoke = new SpriteBatch(sprites, 900, 0, false, fog);
+    this.fire = new SpriteBatch(sprites, 900, 1, true, fog);
+    const pool = (mesh: InstancedMesh) => {
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-      mesh.setColorAt(0, this.shell);
+      mesh.setColorAt(0, this.color);
       mesh.count = 0;
       mesh.frustumCulled = false;
-      scene.add(mesh);
       return mesh;
     };
-    this.particleMesh = pool(new IcosahedronGeometry(1, 0), MAX_PARTICLES);
-    this.projectileMesh = pool(new BoxGeometry(1, 1, 1), MAX_PROJECTILES);
-    for (let i = 0; i < 6; i++) {
-      const mesh = new Mesh(
-        new BoxGeometry(1, 1, 1),
-        new MeshBasicMaterial({ transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }),
-      );
-      mesh.visible = false;
-      scene.add(mesh);
-      this.beams.push({ mesh, age: BEAM_LIFE });
+    this.shells = pool(new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ toneMapped: false }), 160));
+    this.debris = pool(new InstancedMesh(new IcosahedronGeometry(1, 0), new MeshStandardMaterial({ roughness: 0.9, flatShading: true }), 120));
+    this.group.add(this.smoke.mesh, this.fire.mesh, this.shells, this.debris);
+    for (let i = 0; i < 26; i++) {
+      const make = () => {
+        const mesh = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
+        mesh.visible = false;
+        mesh.renderOrder = 7;
+        this.group.add(mesh);
+        return mesh;
+      };
+      this.beams.push({ core: make(), halo: make(), age: BEAM_LIFE, width: 1 });
+    }
+    for (let i = 0; i < 3; i++) {
+      const light = new PointLight(0xffffff, 0, 70, 1.6);
+      this.group.add(light);
+      this.lights.push({ light, age: 1, life: 1, power: 0 });
+    }
+  }
+
+  private emit(batch: SpriteBatch, at: Vec3, count: number, s: Style): void {
+    this.color.set(s.color);
+    const k = s.power ?? 1;
+    for (let i = 0; i < count; i++) {
+      const tone = between(0.8, 1.15) * k;
+      const scatter = s.scatter ?? s.size * 0.4;
+      batch.add({
+        x: at.x + spread(scatter), y: at.y + spread(scatter), z: at.z + spread(scatter),
+        vx: spread(s.speed), vy: spread(s.speed) * 0.8 + (s.lift ?? 0), vz: spread(s.speed),
+        size: s.size * between(0.6, 1.3), growth: s.growth ?? 0, rotation: Math.random() * 6.28, spin: spread(0.8),
+        r: this.color.r * tone, g: this.color.g * tone, b: this.color.b * tone, alpha: s.alpha ?? 1,
+        gravity: s.gravity ?? 0, drag: s.drag ?? 1.8, age: 0, life: s.life * between(0.6, 1.25),
+      });
+    }
+  }
+
+  private flash(at: Vec3, color: number, power: number, life: number): void {
+    const slot = this.lights.reduce((a, b) => (a.power * (1 - a.age / a.life) < b.power * (1 - b.age / b.life) ? a : b));
+    slot.light.position.set(at.x, at.y + 1, at.z);
+    slot.light.color.set(color);
+    Object.assign(slot, { age: 0, life, power });
+  }
+
+  private sparks(at: Vec3, count: number, color = 0xffc060): void {
+    this.emit(this.fire, at, count, { color, power: 2, size: 0.45, speed: 17, life: 0.45, gravity: 22, drag: 0.6, scatter: 0.2 });
+  }
+
+  private explosion(at: Vec3, scale: number, dark = true): void {
+    this.flash(at, 0xffa050, 900 * scale, 0.35 + scale * 0.12);
+    this.emit(this.fire, at, 1, { color: 0xffe0a0, power: 2.2, size: 9 * scale, speed: 0, life: 0.16 });
+    this.emit(this.fire, at, Math.ceil(7 * scale), { color: 0xff7a20, power: 1.5, size: 3.2 * scale, speed: 6 * scale, life: 0.45, growth: 5 });
+    this.sparks(at, Math.ceil(9 * scale));
+    if (dark) this.emit(this.smoke, at, Math.ceil(5 * scale), { color: 0x2c2826, size: 2.6 * scale, speed: 3.5 * scale, life: 1.7, growth: 2.4, lift: 2.5, alpha: 0.8 });
+  }
+
+  private scatter(at: Vec3, count: number, size: number, speed: number): void {
+    for (let i = 0; i < count && this.chunks.length < 120; i++) {
+      this.chunks.push({
+        p: new Vector3(at.x + spread(2), at.y + spread(2), at.z + spread(2)), v: new Vector3(spread(speed), between(0.3, 1.2) * speed, spread(speed)),
+        r: new Vector3(spread(8), spread(8), spread(8)), size: size * between(0.4, 1.2), age: 0, life: between(1.6, 3),
+      });
     }
   }
 
@@ -66,112 +219,240 @@ export class Effects {
     for (const e of events) {
       switch (e.type) {
         case 'fire':
-          if (e.weapon === 'laser') this.beam(e.from, e.to, e.unit.player ? 0x5dff8a : 0xff4b3a);
-          else this.burst(e.from, 5, FIRE, { size: 0.45, speed: 4, life: 0.14 });
-          if (e.weapon === 'missiles') this.burst(e.from, 3, SMOKE, { size: 0.5, speed: 2, life: 0.8, growth: 0.8 });
+          this.muzzle(e.spec, e.unit, e.from, e.to);
           break;
-        case 'impact': {
-          const big = e.weapon === 'cannon';
-          this.burst(e.at, big ? 14 : 7, FIRE, { size: big ? 0.7 : 0.45, speed: big ? 12 : 8, life: 0.35 });
-          this.burst(e.at, big ? 8 : 3, e.target ? SMOKE : DUST, { size: 0.6, speed: 4, life: 1, growth: 0.7, lift: 2 });
+        case 'impact':
+          this.hit(e.spec, e.at, e.target !== null, e.building !== null);
+          break;
+        case 'intercept':
+          this.beam(torsoPoint(e.unit, { x: 0, y: 2, z: 0 }), e.at, 0xffe080, 0.35);
+          this.explosion(e.at, 0.4, false);
+          break;
+        case 'section': {
+          const side = e.section[0] === 'l' ? -1 : e.section[0] === 'r' ? 1 : 0;
+          const at = torsoPoint(e.unit, { x: side * e.unit.chassis.radius * 0.8, y: e.section.endsWith('l') ? -2 : 1.5, z: 0 });
+          this.explosion(at, 0.9);
+          this.scatter(at, 9, 0.45, 11);
           break;
         }
         case 'destroyed': {
-          const at = { x: e.unit.mech.x, y: e.unit.mech.y + 6, z: e.unit.mech.z };
-          this.burst(at, 70, FIRE, { size: 1.7, speed: 22, life: 1 });
-          this.burst(at, 30, SMOKE, { size: 1.6, speed: 9, life: 2.6, growth: 1.2, lift: 4 });
+          const { x, y, z } = e.unit.mech;
+          const at = { x, y: y + e.unit.chassis.height * 0.6, z };
+          const k = e.unit.chassis.kind === 'mech' ? 1.5 + e.unit.chassis.tons / 70 : 1.4;
+          this.explosion(at, k);
+          this.scatter(at, 22, 0.55, 17);
+          this.emit(this.fire, at, 18, { color: 0xff6a18, power: 1.4, size: 4.5, speed: 9, life: 0.9, growth: 4, lift: 4 });
+          this.emit(this.smoke, at, 16, { color: 0x1e1b1a, size: 5, speed: 6, life: 4, growth: 3, lift: 5, alpha: 0.85 });
+          break;
+        }
+        case 'collapse': {
+          const b = e.building;
+          for (let i = 0; i < 26; i++) {
+            this.emit(this.smoke, { x: b.x + spread(b.w / 2), y: b.y + Math.random() * b.h * 0.6, z: b.z + spread(b.d / 2) }, 1, { color: 0x8a8076, size: 8, speed: 5, life: 4.5, growth: 4, lift: 1, alpha: 0.75 });
+          }
+          const at = { x: b.x, y: b.y + b.h * 0.4, z: b.z };
+          this.explosion(at, b.kind === 'fuel' ? 4 : 2.2);
+          if (b.kind === 'fuel') {
+            this.emit(this.fire, at, 30, { color: 0xff7818, power: 1.5, size: 8, speed: 13, life: 1.3, growth: 6, lift: 8 });
+            this.emit(this.smoke, at, 22, { color: 0x161413, size: 8, speed: 7, life: 5, growth: 5, lift: 8, alpha: 0.9 });
+          }
+          this.scatter(at, 26, 0.9, 15);
           break;
         }
         case 'step': {
           const { x, y, z } = e.unit.mech;
-          this.burst({ x, y: y + 0.3, z }, 4, DUST, { size: 0.35, speed: 4, life: 0.7, growth: 0.5 });
+          this.emit(this.smoke, { x, y: y + 0.4, z }, 5, { color: this.dust, size: 1.7, speed: 3.4, life: 1.1, growth: 1.8, lift: 0.5, alpha: 0.42, scatter: 1.6 });
           break;
         }
+        case 'land': {
+          if (e.speed < 3) break;
+          const { x, y, z } = e.unit.mech;
+          this.emit(this.smoke, { x, y: y + 0.5, z }, 18, { color: this.dust, size: 2.6, speed: 8, life: 1.5, growth: 2.5, alpha: 0.55, scatter: 2 });
+          break;
+        }
+        case 'flush':
+          this.emit(this.smoke, torsoPoint(e.unit, { x: spread(1.4), y: 1.5, z: 2 }), 1, { color: 0xe8f4ff, size: 1.2, speed: 1.5, life: 0.9, growth: 3, lift: 3, alpha: 0.35 });
+          break;
+        case 'shutdown':
+          this.emit(this.smoke, torsoPoint(e.unit, { x: 0, y: 2.5, z: 1.5 }), 9, { color: 0xc8ccd0, size: 1.6, speed: 2, life: 2.2, growth: 2.4, lift: 3, alpha: 0.5 });
+          break;
       }
     }
   }
 
-  smoulder(at: Vec3, dt: number): void {
-    this.smokeTimer += dt;
-    if (this.smokeTimer < 0.12) return;
-    this.smokeTimer = 0;
-    this.burst({ x: at.x, y: at.y + 2, z: at.z }, 1, SMOKE, { size: 0.8, speed: 1, life: 2.5, growth: 0.7, lift: 4 });
+  private muzzle(w: WeaponSpec, u: Unit, from: Vec3, to: Vec3): void {
+    switch (w.shot) {
+      case 'laser':
+      case 'pulse': {
+        const color = BEAM_COLOR[w.shot]![u.team];
+        this.beam(from, to, color, w.shot === 'pulse' ? 0.75 : 0.45 + w.size * 0.4);
+        this.emit(this.fire, from, 1, { color, power: 1.6, size: 2.4, speed: 0, life: 0.18 });
+        this.flash(from, color, 90, 0.15);
+        break;
+      }
+      case 'bullet': {
+        this.emit(this.fire, from, 1, { color: 0xffd070, power: 1.7, size: 1.1, speed: 0, life: 0.05 });
+        if (Math.random() < 0.6) this.beam(from, to, 0xffc860, 0.14, 0.06);
+        break;
+      }
+      case 'plasma':
+        this.emit(this.fire, from, 3, { color: 0x5aa8ff, power: 2, size: 3.4, speed: 1, life: 0.2 });
+        this.flash(from, 0x60a0ff, 380, 0.25);
+        break;
+      case 'slug':
+        this.emit(this.fire, from, 2, { color: 0x9ac0ff, power: 2, size: 3, speed: 1, life: 0.14 });
+        this.beam(from, to, 0xa0c4ff, 0.5, 0.16);
+        break;
+      default: {
+        const big = w.shot === 'shell' ? w.size * 0.55 : 0.7;
+        this.emit(this.fire, from, 2, { color: 0xffb040, power: 2, size: 2.3 * big, speed: 1.4, life: 0.1 });
+        this.emit(this.smoke, from, 2, { color: 0x8a8680, size: 1.2 * big, speed: 1.6, life: 0.9, growth: 2, alpha: 0.45, lift: 0.6 });
+        if (w.shot === 'shell') this.flash(from, 0xffb060, 160 * big, 0.12);
+      }
+    }
+  }
+
+  private hit(w: WeaponSpec, at: Vec3, metal: boolean, building: boolean): void {
+    switch (w.shot) {
+      case 'bullet':
+        if (metal || building) this.sparks(at, 1);
+        else if (Math.random() < 0.4) this.emit(this.smoke, at, 1, { color: this.dust, size: 0.7, speed: 1, life: 0.5, growth: 2, lift: 2, alpha: 0.5 });
+        return;
+      case 'laser':
+      case 'pulse':
+        this.emit(this.fire, at, 2, { color: 0xffa050, power: 1.8, size: 1.5 + w.size * 0.5, speed: 1, life: 0.28 });
+        this.sparks(at, metal ? 6 : 3);
+        this.emit(this.smoke, at, 1, { color: 0x605850, size: 1, speed: 1, life: 0.9, growth: 1.8, lift: 1.5, alpha: 0.5 });
+        return;
+      case 'plasma':
+        this.flash(at, 0x60a8ff, 700, 0.3);
+        this.emit(this.fire, at, 8, { color: 0x4a98ff, power: 2, size: 3.4, speed: 6, life: 0.4, growth: 3 });
+        this.sparks(at, 12, 0x90c8ff);
+        return;
+      default:
+        this.explosion(at, w.shot === 'shell' ? 0.35 + w.size * 0.22 : w.shot === 'slug' ? 1 : 0.42, w.shot !== 'guided' || Math.random() < 0.5);
+        if (!metal) this.emit(this.smoke, at, 2, { color: building ? 0x8a8278 : this.dust, size: 1.5, speed: 3, life: 1.3, growth: 2.6, lift: 4, alpha: 0.6 });
+    }
+  }
+
+  private beam(from: Vec3, to: Vec3, color: number, width: number, life = BEAM_LIFE): void {
+    const b = this.beams.reduce((oldest, x) => (x.age > oldest.age ? x : oldest));
+    b.age = BEAM_LIFE - life;
+    b.width = width;
+    const length = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
+    for (const mesh of [b.core, b.halo]) {
+      mesh.position.set((from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2);
+      mesh.lookAt(to.x, to.y, to.z);
+      mesh.scale.z = length;
+    }
+    b.halo.material.color.set(color);
+    b.core.material.color.set(color).lerp(this.color.set(0xffffff), 0.75);
+  }
+
+  /** Continuous effects of units: jump jets, damage smoke, burning wrecks, tank dust. */
+  units(units: readonly Unit[], dt: number): void {
+    if (dt <= 0) return;
+    for (const u of units) {
+      const m = u.mech;
+      let t = (this.timers.get(u.id) ?? Math.random() * 0.2) - dt;
+      if (alive(u) && m.thrusting) {
+        for (const side of [-0.8, 0.8]) {
+          const at = torsoPoint(u, { x: side, y: 0.6, z: 1.7 });
+          this.emit(this.fire, at, 1, { color: 0x70b0ff, power: 1.8, size: 1.9, speed: 0.6, life: 0.16, lift: -16, scatter: 0.15 });
+          this.emit(this.fire, { ...at, y: at.y - 1.2 }, 1, { color: 0xff8030, power: 1.3, size: 1.5, speed: 1, life: 0.26, lift: -20, scatter: 0.2 });
+          if (Math.random() < 0.5) this.emit(this.smoke, { ...at, y: at.y - 2.5 }, 1, { color: 0xb8b4ac, size: 1.3, speed: 1.4, life: 1.1, growth: 3, lift: -9, alpha: 0.3 });
+        }
+      }
+      if (t <= 0) {
+        t = 0.14;
+        if (!alive(u)) {
+          if (u.deadFor! < 30) {
+            const at = { x: m.x, y: m.y + 2, z: m.z };
+            this.emit(this.smoke, at, 1, { color: 0x1c1a19, size: 2.4, speed: 0.8, life: 4, growth: 2, lift: 4.5, alpha: 0.7, drag: 0.4 });
+            if (u.deadFor! < 18) this.emit(this.fire, at, 1, { color: 0xff6a18, power: 1.2, size: 2.3, speed: 0.8, life: 0.6, lift: 3, scatter: 1.3 });
+          }
+        } else if (u.chassis.kind === 'mech') {
+          const hurt = (['lt', 'rt', 'ct'] as const).filter((s) => !sectionAlive(u, s) || u.sections[s]!.core < u.sections[s]!.maxCore * 0.6);
+          if (hurt.length > 0 || condition(u) < 0.4) {
+            const x = hurt[0] === 'lt' ? -1.2 : hurt[0] === 'rt' ? 1.2 : 0;
+            this.emit(this.smoke, torsoPoint(u, { x, y: 2.5, z: 1 }), 1, { color: 0x2c2928, size: 1.3, speed: 0.7, life: 2, growth: 1.8, lift: 2.4, alpha: 0.6 });
+            if (Math.random() < 0.15) this.sparks(torsoPoint(u, { x, y: 2, z: -1 }), 5);
+          }
+        } else if (u.chassis.kind === 'tank' && Math.abs(m.speed) > 3) {
+          this.emit(this.smoke, { x: m.x + Math.sin(m.heading) * 3, y: m.y + 0.5, z: m.z + Math.cos(m.heading) * 3 }, 1, { color: this.dust, size: 1.8, speed: 1, life: 1.4, growth: 2, alpha: 0.4 });
+        }
+      }
+      this.timers.set(u.id, t);
+    }
   }
 
   update(projectiles: readonly Projectile[], dt: number): void {
     const { o } = this;
-    const count = Math.min(projectiles.length, MAX_PROJECTILES);
-    for (let i = 0; i < count; i++) {
-      const p = projectiles[i]!;
-      const cannon = p.weapon === 'cannon';
-      o.position.set(p.position.x, p.position.y, p.position.z);
-      const ahead = along(p.position, p.dir, 1);
+    let n = 0;
+    for (const p of projectiles) {
+      if (n >= 160) break;
+      const { shot, size } = p.spec;
+      const missile = p.spec.type === 'missile';
+      o.position.set(p.x, p.y, p.z);
+      const ahead = along(p, p.dir, 1);
       o.lookAt(ahead.x, ahead.y, ahead.z);
-      o.scale.set(cannon ? 0.35 : 0.25, cannon ? 0.35 : 0.25, cannon ? 5 : 1.1);
+      const w = missile ? 0.17 : shot === 'plasma' ? 0.55 : 0.12 + size * 0.07;
+      o.scale.set(w, w, missile ? 1 : shot === 'plasma' ? 2.2 : shot === 'slug' ? 12 : 4.5);
       o.updateMatrix();
-      this.projectileMesh.setMatrixAt(i, o.matrix);
-      this.projectileMesh.setColorAt(i, cannon ? this.shell : this.rocket);
-      if (!cannon && Math.random() < dt * 28) {
-        this.burst(p.position, 1, SMOKE, { size: 0.3, speed: 0.5, life: 0.7, growth: 0.5 });
+      this.shells.setMatrixAt(n, o.matrix);
+      this.shells.setColorAt(n, this.color.set(missile ? 0xd8d0c4 : shot === 'plasma' ? 0xb8dcff : shot === 'slug' ? 0xd0e0ff : 0xffdf90));
+      n++;
+      if (dt <= 0) continue;
+      if (missile) {
+        this.emit(this.fire, p, 1, { color: 0xff9040, power: 1.6, size: 0.9, speed: 0, life: 0.06, scatter: 0 });
+        if (Math.random() < dt * 42) this.emit(this.smoke, p, 1, { color: 0xc8c4bc, size: 0.7, speed: 0.4, life: 1.1, growth: 1.3, alpha: 0.42, scatter: 0.1 });
+      } else if (shot === 'plasma') {
+        this.emit(this.fire, p, 2, { color: 0x4a90ff, power: 1.8, size: 2.6, speed: 0.5, life: 0.2, scatter: 0.5 });
       }
     }
-    this.commit(this.projectileMesh, count);
+    this.commit(this.shells, n);
 
-    this.particles = this.particles.filter((p) => (p.age += dt) < p.life);
-    this.particles.forEach((p, i) => {
-      p.velocity.multiplyScalar(Math.exp(-2.2 * dt));
-      p.velocity.y -= p.gravity * dt;
-      p.position.addScaledVector(p.velocity, dt);
-      const fade = 1 - (p.age / p.life) ** 2;
-      o.position.copy(p.position);
-      o.rotation.set(i, p.age * 2 + i, 0);
-      o.scale.setScalar(Math.max(0.001, (p.size + p.growth * p.age) * fade));
+    let c = 0;
+    for (const k of this.chunks) {
+      k.age += dt;
+      if (k.age > k.life) continue;
+      k.v.y -= 20 * dt;
+      k.p.addScaledVector(k.v, dt);
+      this.chunks[c] = k;
+      o.position.copy(k.p);
+      o.rotation.set(k.r.x * k.age, k.r.y * k.age, k.r.z * k.age);
+      o.scale.set(k.size, k.size * 0.45, k.size * 0.8);
       o.updateMatrix();
-      this.particleMesh.setMatrixAt(i, o.matrix);
-      this.particleMesh.setColorAt(i, p.color);
-    });
-    this.commit(this.particleMesh, this.particles.length);
+      this.debris.setMatrixAt(c, o.matrix);
+      this.debris.setColorAt(c, this.color.set(0x3a3632));
+      c++;
+    }
+    this.chunks.length = c;
+    this.commit(this.debris, c);
 
     for (const b of this.beams) {
       b.age += dt;
-      b.mesh.visible = b.age < BEAM_LIFE;
-      b.mesh.material.opacity = 1 - b.age / BEAM_LIFE;
+      const t = b.age / BEAM_LIFE;
+      const on = t < 1;
+      b.core.visible = b.halo.visible = on;
+      if (!on) continue;
+      const w = b.width * (1 - t * 0.6);
+      b.core.scale.x = b.core.scale.y = w * 0.2;
+      b.halo.scale.x = b.halo.scale.y = w * 0.62;
+      b.core.material.opacity = 1 - t;
+      b.halo.material.opacity = (1 - t) * 0.55;
     }
+    for (const l of this.lights) {
+      l.age += dt;
+      l.light.intensity = Math.max(0, 1 - l.age / l.life) ** 2 * l.power;
+    }
+    this.smoke.update(dt);
+    this.fire.update(dt);
   }
 
   private commit(mesh: InstancedMesh, count: number): void {
     mesh.count = count;
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  }
-
-  private beam(from: Vec3, to: Vec3, color: number): void {
-    const b = this.beams.reduce((oldest, x) => (x.age > oldest.age ? x : oldest));
-    b.age = 0;
-    b.mesh.material.color.set(color);
-    const length = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
-    b.mesh.position.set((from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2);
-    b.mesh.lookAt(to.x, to.y, to.z);
-    b.mesh.scale.set(0.32, 0.32, length);
-  }
-
-  private burst(
-    at: Vec3, count: number, colors: readonly number[],
-    { size, speed, life, growth = 0, lift = 0 }: {
-      size: number; speed: number; life: number; growth?: number; lift?: number;
-    },
-  ): void {
-    for (let i = 0; i < count && this.particles.length < MAX_PARTICLES; i++) {
-      this.particles.push({
-        position: new Vector3(at.x + spread(size), at.y + spread(size), at.z + spread(size)),
-        velocity: new Vector3(spread(speed), spread(speed) * 0.7 + speed * 0.3 + lift, spread(speed)),
-        color: pick(colors),
-        size: size * (0.5 + Math.random()),
-        growth,
-        gravity: growth > 0 ? -1 : 9,
-        age: 0,
-        life: life * (0.6 + Math.random() * 0.6),
-      });
-    }
   }
 }
