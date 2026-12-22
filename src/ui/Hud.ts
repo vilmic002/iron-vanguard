@@ -2,7 +2,8 @@ import { t } from '../i18n';
 import type { Vision } from '../gfx/Filter';
 import { LENS } from '../gfx/World';
 import { FLYOVER, INTRO, DROP, BOOT } from '../gfx/cinema';
-import { MONITORS, type MonitorId } from '../gfx/Cockpit';
+import { CABINS, MONITORS, type Layout, type MonitorId } from '../gfx/layouts';
+import { dyed, type Shape } from '../gfx/silhouette';
 import { BARRAGE, BOMBS, MINES, SPECIALS, SUPPORT, SUPPORT_CHARGES, type SupportId } from '../sim/abilities';
 import { FADE, SCAN, type Contact } from '../sim/contacts';
 import { chart } from './chart';
@@ -16,9 +17,27 @@ import type { MissionDef } from '../sim/missions';
 import { cloakReach, cloaked, alive, centre, condition, mountAlive, type Mount, type Order, type Unit } from '../sim/unit';
 import { bearing, clamp, distance2d, wrapAngle, type Vec2, type Vec3 } from '../sim/vec';
 
-const GREEN = '#52ff74';
-const DIM = 'rgba(82,255,116,.5)';
-const FAINT = 'rgba(82,255,116,.16)';
+/** Colour of the instruments, which differs from mech to mech: full, half and faint; then title bar, letters on it, glass */
+let GREEN = '';
+let DIM = '';
+let FAINT = '';
+let BAR = '';
+let PALE = '';
+let GLASS = '';
+/** An undamaged part is green in every cabin, whatever the colour of the screens */
+const FIT = '#58e070';
+/** Any strength of that colour, and darker shades of it */
+let ink = (_strength: number, _dark = 1): string => '';
+function dye([r, g, b]: readonly [number, number, number]): void {
+  ink = (a, dark = 1) => `rgba(${Math.round(r * dark)},${Math.round(g * dark)},${Math.round(b * dark)},${a})`;
+  GREEN = ink(1);
+  DIM = ink(0.5);
+  FAINT = ink(0.16);
+  BAR = ink(0.88, 0.38);
+  GLASS = ink(0.62, 0.1);
+  PALE = `rgb(${[r, g, b].map((v) => Math.round(v + (255 - v) * 0.78)).join(',')})`;
+}
+dye(CABINS.sakal.ink);
 const AMBER = '#ffc04a';
 const RED = '#ff5340';
 const BLUE = '#7cc8ff';
@@ -38,6 +57,7 @@ interface Rect {
 export interface HudState {
   battle: Battle;
   mission: MissionDef;
+  shape: (u: Unit) => Shape | null;
   project: Project;
   /** Seconds since the start of the intro; null when it is over. */
   intro: number | null;
@@ -63,12 +83,6 @@ export interface HudState {
   speed: { fps: number; scale: number } | null;
 }
 
-/** Outline of each part of a mech in a box 20 wide and 24 high. */
-const DOLL: Record<SectionId, readonly number[]> = {
-  head: [8, 0, 12, 0, 13, 4, 7, 4], ct: [7, 5, 13, 5, 12, 14, 8, 14], lt: [3, 4.5, 6.4, 5, 7.2, 13, 4, 11.5], rt: [17, 4.5, 13.6, 5, 12.8, 13, 16, 11.5],
-  la: [0, 4.5, 2.4, 4.5, 3, 13, 0, 14.5], ra: [20, 4.5, 17.6, 4.5, 17, 13, 20, 14.5], ll: [5, 14.5, 9.4, 15, 8.6, 24, 3.6, 24], rl: [15, 14.5, 10.6, 15, 11.4, 24, 16.4, 24],
-};
-
 const PARTS: Record<SectionId, string> = { head: 'HEAD', ct: 'CENTRE TORSO', lt: 'LEFT TORSO', rt: 'RIGHT TORSO', la: 'LEFT ARM', ra: 'RIGHT ARM', ll: 'LEFT LEG', rl: 'RIGHT LEG' };
 
 /** The goal of the moment first, then what else is to be done, at last what is settled. */
@@ -87,6 +101,10 @@ export class Hud {
     return [id, canvas];
   })) as Record<MonitorId, HTMLCanvasElement>;
   readonly fresh = new Set<MonitorId>();
+  private layout: Layout = MONITORS;
+  private glass = '#031009';
+  private inside = false;
+  private shape: HudState['shape'] = () => null;
   private turn = 0;
   /** The whole monitor that is being painted, in the units of drawing */
   private place: Rect = { x: 0, y: 0, w: 1, h: 1 };
@@ -117,6 +135,18 @@ export class Hud {
   constructor(parent: HTMLElement) {
     this.canvas.id = 'hud';
     parent.append(this.canvas);
+  }
+
+  /** Take over the arrangement and the colours of the cabin of a mech. */
+  equip(chassis: ChassisId): void {
+    const { layout, ink: color, glass } = CABINS[chassis];
+    this.layout = layout;
+    this.glass = glass;
+    dye(color);
+    for (const [id, m] of Object.entries(layout) as [MonitorId, Rect][]) {
+      this.screens[id].width = Math.round(m.w * 874 * SHARP);
+      this.screens[id].height = Math.round(m.h * 402 * SHARP);
+    }
   }
 
   /** Match the size of the page. `insets` are the safe area in CSS pixels. */
@@ -231,6 +261,8 @@ export class Hud {
     }
     const { battle } = s;
     const { player } = battle;
+    this.inside = s.inside;
+    this.shape = s.shape;
     if (player.active > 0 && (player.device === 'shield' || player.device === 'cloak')) {
       // A coloured rim shows from inside that the shield or the cloak works.
       const g = c.createRadialGradient(w / 2, h / 2, h * 0.5, w / 2, h / 2, w * 0.56);
@@ -305,13 +337,13 @@ export class Hud {
   }
 
   /** Dark green glass with a bright title bar. */
-  private panel(r: Rect, title = '', color = '#d8ffe0'): void {
+  private panel(r: Rect, title = '', color = PALE): void {
     const { c } = this;
-    c.fillStyle = 'rgba(2,30,13,.62)';
+    c.fillStyle = GLASS;
     c.fillRect(r.x, r.y, r.w, r.h);
-    c.fillStyle = 'rgba(8,104,40,.88)';
+    c.fillStyle = BAR;
     c.fillRect(r.x, r.y, r.w, 12);
-    c.strokeStyle = 'rgba(60,220,100,.55)';
+    c.strokeStyle = ink(0.55, 0.88);
     c.lineWidth = 1;
     c.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
     if (title) this.text(title, r.x + r.w - 5, r.y + 6.5, 9, color, 'right', true);
@@ -341,7 +373,7 @@ export class Hud {
    * `every` frames; in the outside view it stands over the picture in the same place.
    */
   private paint(id: MonitorId, inside: boolean, every: number, phase: number, draw: (r: Rect) => void): void {
-    const m = MONITORS[id];
+    const m = (inside ? this.layout : MONITORS)[id];
     const pad = 3;
     if (!inside) {
       this.place = { x: m.x * this.w, y: m.y * this.h, w: m.w * this.w, h: m.h * this.h };
@@ -356,7 +388,7 @@ export class Hud {
     const c = (this.c = canvas.getContext('2d')!);
     c.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0);
     c.globalAlpha = 1;
-    c.fillStyle = '#031009';
+    c.fillStyle = this.glass;
     c.fillRect(0, 0, w, h);
     this.place = { x: 0, y: 0, w, h };
     draw({ x: pad, y: pad, w: w - pad * 2, h: h - pad * 2 });
@@ -373,7 +405,7 @@ export class Hud {
     const [cx, cy] = [r.x + r.w / 2, r.y + r.h / 2];
     const yaw = player.mech.heading + player.mech.torsoYaw;
     const range = b.radarRange;
-    c.fillStyle = 'rgba(4,58,24,.6)';
+    c.fillStyle = ink(0.6, 0.22);
     c.strokeStyle = DIM;
     c.lineWidth = 1;
     for (const k of [1, 0.5]) {
@@ -385,7 +417,7 @@ export class Hud {
     const fov = 0.86;
     this.line(DIM, 1, cx - Math.sin(fov) * R, cy - Math.cos(fov) * R, cx, cy, cx + Math.sin(fov) * R, cy - Math.cos(fov) * R);
     const sweep = this.time * 2.2;
-    for (let i = 0; i < 6; i++) this.line(`rgba(125,255,154,${0.3 - i * 0.05})`, 2, cx, cy, cx + Math.sin(sweep - i * 0.06) * R, cy - Math.cos(sweep - i * 0.06) * R);
+    for (let i = 0; i < 6; i++) this.line(ink(0.3 - i * 0.05), 2, cx, cy, cx + Math.sin(sweep - i * 0.06) * R, cy - Math.cos(sweep - i * 0.06) * R);
     // Legs point this way
     const a = player.mech.torsoYaw;
     this.line(AMBER, 2, cx, cy, cx - Math.sin(-a) * -R * 0.36, cy - Math.cos(a) * R * 0.36);
@@ -503,44 +535,44 @@ export class Hud {
     const pace = speed / (player.mobility.maxSpeed || 1);
     this.column(cx + R + 6, top, 8, tall, Math.abs(pace), () => (pace < 0 ? AMBER : GREEN));
     this.text(`${Math.round(Math.abs(speed) * 3.6)}`, cx + R + 6, r.y + r.h - 8, 12, pace < -0.02 ? AMBER : GREEN, 'left', true);
-    this.text('km/h', cx + R + 19, top + tall - 5, 8, DIM);
+    if (cx + R + 44 < r.x + r.w) this.text('km/h', cx + R + 19, top + tall - 5, 8, DIM);
   }
 
   private health(v: number): string {
-    return v > 0.66 ? GREEN : v > 0.33 ? AMBER : RED;
+    return v > 0.66 ? FIT : v > 0.33 ? AMBER : RED;
   }
 
-  private doll(u: Unit, x: number, y: number, size: number, struck?: Map<SectionId, { age: number; breach: boolean }>): void {
+  /** Outline of the real model, each part in the colour of its condition, fitted into a box. */
+  private doll(u: Unit, box: Rect, struck?: Map<SectionId, { age: number; breach: boolean }>): void {
     const { c } = this;
+    const shape = this.shape(u);
+    if (!shape) return;
     const base = c.globalAlpha;
-    const k = size / 24;
-    if (u.chassis.kind !== 'mech') {
-      const color = this.health(condition(u));
-      c.strokeStyle = color;
-      c.lineWidth = 1.5;
-      c.strokeRect(x + 2 * k, y + 12 * k, 16 * k, 7 * k);
-      c.strokeRect(x + 6 * k, y + 6 * k, 8 * k, 6 * k);
-      this.line(color, 2, x + 10 * k, y + 8 * k, x + 10 * k, y + 1 * k);
-      return;
-    }
-    for (const [id, p] of Object.entries(DOLL) as [SectionId, readonly number[]][]) {
-      const s = u.sections[id]!;
-      const armor = s.armor / (s.maxArmor || 1);
+    const h = Math.min(box.h, box.w / shape.aspect);
+    const w = h * shape.aspect;
+    const [x, y] = [box.x + (box.w - w) / 2, box.y + (box.h - h) / 2];
+    const show = (id: SectionId, color: string, alpha: number) => {
+      const picture = dyed(shape, id, color);
+      if (!picture) return;
+      c.globalAlpha = base * alpha;
+      c.drawImage(picture, x, y, w, h);
+    };
+    const whole = u.chassis.kind !== 'mech';
+    for (const id of ['ct', 'lt', 'rt', 'head', 'll', 'rl', 'la', 'ra'] as const) {
+      const s = u.sections[id];
+      if (!s || !shape.parts[id]) continue;
+      const armor = whole ? condition(u) : s.armor / (s.maxArmor || 1);
       const dead = s.core <= 0;
-      const at = p.map((v, i) => (i % 2 ? y : x) + v * k);
-      const left = (s.armor + s.core) / (s.maxArmor + s.maxCore);
-      const color = dead ? '#3c3c3c' : armor > 0.75 ? '#58e070' : armor > 0.4 ? '#e8d23c' : armor > 0 ? '#ff9a2c' : Math.sin(this.time * 9) > -0.2 ? '#ff4a30' : '#a02414';
-      c.globalAlpha = base * (dead ? 0.4 : 0.5 + left * 0.4);
-      this.poly(color, ...at);
-      c.globalAlpha = base;
-      this.line(dead ? '#666' : 'rgba(0,20,8,.9)', 1, ...at, at[0]!, at[1]!);
+      show(id, dead ? '#4a4a4a' : armor > 0.75 ? FIT : armor > 0.4 ? '#f0e040' : armor > 0 ? '#ff9a2c' : Math.sin(this.time * 9) > -0.2 ? '#ff4a30' : '#a02414', dead ? 0.35 : 1);
       const hit = struck?.get(id);
       const life = hit?.breach ? 0.9 : 0.28;
-      if (!hit || hit.age > life) continue;
-      c.globalAlpha = base * (1 - hit.age / life);
-      this.poly('#fff', ...at);
-      c.globalAlpha = base;
+      if (hit && hit.age <= life) {
+        c.globalCompositeOperation = 'lighter';
+        show(id, '#ffffff', 1 - hit.age / life);
+        c.globalCompositeOperation = 'source-over';
+      }
     }
+    c.globalAlpha = base;
   }
 
   /** Own mech: condition of every part, coolant, and what the D-pad does. */
@@ -550,16 +582,22 @@ export class Hud {
     this.panel(r, `${t(u.name)}  ${Math.round(now * 100)} %`, this.health(now));
     const coolant = u.coolant / (u.modules.includes('coolant') ? 2 : 1);
     if (hints) {
-      const size = Math.min(r.h - 34, 66);
-      const wide = (size * 20) / 24;
-      this.doll(u, r.x + 5, r.y + 17, size);
+      if (r.h > r.w * 1.1) {
+        // A tall screen: the mech above, the functions below
+        const tall = r.h * 0.36;
+        this.doll(u, { x: r.x + 6, y: r.y + 16, w: r.w - 12, h: tall });
+        this.bar(r.x + 8, r.y + tall + 21, r.w - 16, 4, coolant, '#7fe4ff');
+        this.directions({ x: r.x + 6, y: r.y + tall + 29, w: r.w - 10, h: r.h - tall - 31 }, b);
+        return;
+      }
+      const wide = Math.min(62, r.w * 0.37);
+      this.doll(u, { x: r.x + 4, y: r.y + 15, w: wide + 2, h: r.h - 33 });
       this.bar(r.x + 5, r.y + r.h - 7, wide, 4, coolant, '#7fe4ff');
       this.text('COOL.', r.x + 5 + wide / 2, r.y + r.h - 13, 7.5, '#a8ecff', 'center');
       this.directions({ x: r.x + wide + 12, y: r.y + 14, w: r.w - wide - 14, h: r.h - 15 }, b);
       return;
     }
-    const size = Math.min(r.h - 18, (r.w * 0.62 * 24) / 20);
-    this.doll(u, r.x + r.w * 0.4 - (size * 20) / 48, r.y + 15, size);
+    this.doll(u, { x: r.x + 6, y: r.y + 15, w: r.w - 40, h: r.h - 18 });
     const x = r.x + r.w - 24;
     this.column(x, r.y + 17, 14, r.h - 34, coolant, () => '#7fe4ff');
     this.text('COOL.', r.x + r.w - 4, r.y + r.h - 9, 8, '#a8ecff', 'right');
@@ -575,8 +613,8 @@ export class Hud {
     const step = Math.min(14, (r.h - 15) / (u.mounts.length + (u.device ? 1 : 0)));
     const size = Math.min(10, step - 1);
     this.panel(r);
-    this.text('WEAPON', r.x + 42, r.y + 6.5, 8.5, '#d8ffe0');
-    this.text('RANGE', r.x + w - 5, r.y + 6.5, 8.5, '#d8ffe0', 'right');
+    this.text('WEAPON', r.x + 42, r.y + 6.5, 8.5, PALE);
+    this.text('RANGE', r.x + w - 5, r.y + 6.5, 8.5, PALE, 'right');
     const distance = b.aimed ? b.aimDistance : u.target && alive(u.target) ? distance2d(u.target.mech, u.mech) : null;
     [...u.mounts].sort((p, q) => p.group - q.group).forEach((m, i) => {
       const y = r.y + 13 + step * (i + 0.5);
@@ -620,19 +658,19 @@ export class Hud {
   /** Name, condition and current order of the wingman. */
   private wingman(r: Rect, b: Battle): void {
     const u = b.wingmen[0];
-    this.c.fillStyle = this.ordered < 1.4 && Math.sin(this.ordered * 18) > 0 ? 'rgba(180,140,20,.9)' : 'rgba(8,104,40,.8)';
+    this.c.fillStyle = this.ordered < 1.4 && Math.sin(this.ordered * 18) > 0 ? 'rgba(180,140,20,.9)' : BAR;
     this.c.fillRect(r.x, r.y, r.w, r.h);
     const order: Record<Order, string> = { free: 'FREE', attack: 'ATTACK', follow: 'FOLLOW', hold: 'HOLD' };
     const y = r.y + 8;
-    this.text(u ? u.chassis.name : 'WINGMAN', r.x + 5, y, 9.5, '#d8ffe0', 'left', true);
-    if (u) this.text(`${Math.round(condition(u) * 100)} %`, r.x + 104, y, 9.5, this.health(condition(u)), 'right');
-    this.text(u ? order[u.ai!.order] : 'LOST', r.x + r.w - 5, y, 9.5, u ? '#d8ffe0' : RED, 'right', true);
+    this.text(u ? u.chassis.name : 'WINGMAN', r.x + 5, y, 9.5, PALE, 'left', true);
+    if (u) this.text(`${Math.round(condition(u) * 100)} %`, r.x + Math.min(104, r.w * 0.62), y, r.w < 150 ? 8 : 9.5, this.health(condition(u)), 'right');
+    this.text(u ? order[u.ai!.order] : 'LOST', r.x + r.w - 5, y, 9.5, u ? PALE : RED, 'right', true);
   }
 
   /** Half of the width of the compass, which leaves room for the watch state before the weapons. */
   private compassHalf(b: Battle): number {
     const usual = Math.min(150, this.w * 0.17);
-    return b.watched ? Math.min(usual, this.w * (MONITORS.weapons.x - 0.5) - 12 - 68 - 12) : usual;
+    return b.watched ? Math.min(usual, this.w * ((this.inside && this.layout.weapons.y < 0.4 ? this.layout : MONITORS).weapons.x - 0.5) - 12 - 68 - 12) : usual;
   }
 
   private compass(b: Battle): void {
@@ -697,15 +735,16 @@ export class Hud {
       if (i) this.line(FAINT, 1, r.x, y, r.x + r.w, y);
       // A small cross with one arm lit
       for (const [i, j] of [[0, -1], [1, 0], [0, 1], [-1, 0], [0, 0]] as const) {
-        c.fillStyle = i === dx && j === dy ? '#fff' : 'rgba(82,255,116,.28)';
+        c.fillStyle = i === dx && j === dy ? '#fff' : ink(0.28);
         c.fillRect(r.x + 7 + i * 4 - 1.8, y + step / 2 + j * 4 - 1.8, 3.6, 3.6);
       }
-      this.text(tap, r.x + 18, y + step * 0.29, 9, a, 'left', true);
+      const size = Math.min(9, step * 0.46, (r.w - 32) / (Math.max(9, t(hold).length) * 0.61));
+      this.text(tap, r.x + 18, y + step * 0.29, size, a, 'left', true);
       // A bar before the name stands for keeping it pressed.
       if (!hold) return;
       c.fillStyle = z;
       c.fillRect(r.x + 18, y + step * 0.74 - 1.2, 9, 2.4);
-      this.text(hold, r.x + 31, y + step * 0.74, 9, z);
+      this.text(hold, r.x + 31, y + step * 0.76, size, z);
     });
   }
 
@@ -812,7 +851,7 @@ export class Hud {
     s.supports.forEach((kind, i) => {
       const at = x + (i - (s.supports.length - 1) / 2) * (wide + 8) - wide / 2;
       const on = kind === aim.kind;
-      c.fillStyle = on ? 'rgba(180,140,20,.8)' : 'rgba(2,30,13,.65)';
+      c.fillStyle = on ? 'rgba(180,140,20,.8)' : GLASS;
       c.fillRect(at, high, wide, 34);
       this.text(SUPPORT[kind].name, at + 8, high + 11, 10.5, on ? '#fff' : GREEN, 'left', true);
       const { kit } = b;
@@ -917,7 +956,7 @@ export class Hud {
       // One field for each stage of the mission
       const wide = (r.w - 12) / main.steps!;
       for (let i = 0; i < main.steps!; i++) {
-        c.fillStyle = i + 1 < main.step! ? GREEN : i + 1 === main.step ? AMBER : 'rgba(120,200,140,.25)';
+        c.fillStyle = i + 1 < main.step! ? GREEN : i + 1 === main.step ? AMBER : ink(0.25);
         c.fillRect(r.x + 6 + i * wide, r.y + 2, wide - 3, 3);
       }
       r = { ...r, y: r.y + 6, h: r.h - 6 };
@@ -930,7 +969,7 @@ export class Hud {
       c.font = `${size}px ${FONT}`;
       for (const o of list) {
         const color = o.state === 'done' ? DIM : o.state === 'failed' ? RED : o.bonus ? BLUE : o.step ? AMBER : GREEN;
-        const far = o.state === 'active' && o.marker ? ` ${Math.round(distance2d(b.player.mech, o.marker))} m` : '';
+        const far = o.state === 'active' && o.marker ? ` ${Math.round(distance2d(b.player.mech, o.marker))}\u00a0m` : '';
         let line = o.state === 'done' ? '✓' : o.state === 'failed' ? '✕' : o.bonus ? '◇' : '◆';
         let gap = size * 0.35;
         for (const word of `${t(o.text)}${o.progress && o.state === 'active' ? ` ${o.progress}` : ''}${far}`.split(' ')) {
@@ -945,7 +984,7 @@ export class Hud {
       }
       const tall = rows.reduce((sum, v) => sum + size * 1.18 + v.gap, 0);
       if (tall <= r.h) break;
-      if (size > 8.5) size -= 0.5;
+      if (size > 7) size -= 0.5;
       else if (list.some((o) => o.state === 'done')) {
         list = list.filter((o) => o.state !== 'done');
         size = 10.5;
@@ -973,14 +1012,16 @@ export class Hud {
     const contact = b.contacts.get(target);
     const { cycled } = b;
     this.panel(r, t(target.name).toUpperCase(), RED);
-    if (cycled) this.text(`${cycled.index}/${cycled.count}`, r.x + 5, r.y + 6.5, 9, '#d8ffe0', 'left', true);
+    if (cycled) this.text(`${cycled.index}/${cycled.count}`, r.x + 5, r.y + 6.5, 9, PALE, 'left', true);
     else if (contact?.marked) this.text('◇', r.x + 5, r.y + 6.5, 10, '#fff', 'left', true);
     if (contact && !b.contacts.live(target)) {
       this.text('CONTACT LOST', r.x + r.w / 2, r.y + r.h / 2, 11, Math.sin(this.time * 6) > 0 ? AMBER : DIM, 'center', true);
       this.text(t('last seen {0} m away', Math.round(distance2d(b.player.mech, contact))), r.x + r.w / 2, r.y + r.h / 2 + 15, 8.5, AMBER, 'center');
       return;
     }
-    const box = { x: r.x + 4, y: r.y + 15, w: r.w * 0.5, h: r.h - 31 };
+    // On a tall screen the picture stands above the outline, otherwise beside it.
+    const upright = r.h > r.w * 1.1;
+    const box = upright ? { x: r.x + 4, y: r.y + 15, w: r.w - 8, h: (r.h - 34) * 0.52 } : { x: r.x + 4, y: r.y + 15, w: r.w * 0.5, h: r.h - 31 };
     if (live) {
       const { place } = this;
       c.clearRect(box.x, box.y, box.w, box.h);
@@ -989,9 +1030,7 @@ export class Hud {
     c.strokeStyle = DIM;
     c.lineWidth = 1;
     c.strokeRect(box.x, box.y, box.w, box.h);
-    const room = r.w * 0.5 - 10;
-    const size = Math.min(r.h - 32, (room * 24) / 20);
-    this.doll(target, box.x + box.w + 3 + (room - (size * 20) / 24) / 2, r.y + 16, size, this.struck);
+    this.doll(target, upright ? { x: r.x + 6, y: box.y + box.h + 4, w: r.w - 12, h: r.y + r.h - 18 - box.y - box.h } : { x: box.x + box.w + 3, y: r.y + 15, w: r.w * 0.5 - 10, h: r.h - 31 }, this.struck);
     const y = r.y + r.h - 7;
     const left = condition(target);
     this.text(`${Math.round(distance2d(b.player.mech, target.mech))} m`, box.x, y, 9.5, GREEN);
@@ -1050,7 +1089,7 @@ export class Hud {
     const { player, aimed } = b;
     const color = aimed ? RED : GREEN;
     if (zoom) {
-      c.strokeStyle = 'rgba(60,220,100,.85)';
+      c.strokeStyle = ink(0.85, 0.88);
       c.lineWidth = 1.5;
       c.strokeRect(LENS.x * this.w, LENS.y * this.h, LENS.w * this.w, LENS.h * this.h);
       this.text(`${zoom}×`, (LENS.x + LENS.w) * this.w - 6, LENS.y * this.h + 9, 10, GREEN, 'right');

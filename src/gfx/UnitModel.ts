@@ -8,6 +8,7 @@ import { cloaked, sectionAlive, type Unit } from '../sim/unit';
 import { clamp, wrapAngle, type Vec3 } from '../sim/vec';
 import type { WeaponSpec } from '../sim/weapons';
 import { LEGS, mechParts, vehicleParts, type Paint } from './mechShapes';
+import { silhouette, type Shape } from './silhouette';
 import { armorSurface } from './textures';
 
 /** In the thermal view all running machines shine. */
@@ -118,7 +119,9 @@ export class UnitModel {
   private readonly nod = new Spring(110, 10);
   private readonly rock = new Spring(110, 10);
 
-  constructor(private readonly chassis: Chassis, loadout: Loadout | null, paint: Paint) {
+  private outline: Shape | null = null;
+
+  constructor(private readonly chassis: Chassis, private readonly loadout: Loadout | null, private readonly paint: Paint) {
     const m = shared();
     const mesh = (g: BufferGeometry, material: MeshStandardMaterial | MeshBasicMaterial = m.armor) => {
       const x = new Mesh(g, material);
@@ -161,6 +164,25 @@ export class UnitModel {
         this.root.add(this.rotor);
       }
     }
+  }
+
+  /** Its outline for the instruments, standing still. */
+  shape(): Shape {
+    if (this.outline) return this.outline;
+    const still = this.legs.length ? new UnitModel(this.chassis, this.loadout, this.paint) : this;
+    if (still !== this) {
+      const rest: MechState = { x: 0, y: 0, z: 0, heading: 0, torsoYaw: 0, torsoPitch: 0, speed: 0, cycle: 0, vx: 0, vy: 0, vz: 0, airborne: false, thrusting: false, fuel: 1, crouch: 0 };
+      for (let i = 0; i < 40; i++) still.update(rest, null, null, 0.05);
+    }
+    still.root.updateMatrixWorld(true);
+    const pieces: Parameters<typeof silhouette>[2][number][] = [];
+    still.root.traverse((o) => {
+      if (!(o instanceof Mesh) || o === still.glow || o === still.bubble) return;
+      const arm = still.arms.find((a) => a.mesh === o);
+      const leg = still.legs.find((l) => l.thigh === o || l.shin === o || l.foot === o);
+      pieces.push({ mesh: o, section: arm ? (arm.side < 0 ? 'la' : 'ra') : leg ? (leg.side < 0 ? 'll' : 'rl') : 'torso' });
+    });
+    return (this.outline = silhouette(this.chassis, still.root.matrixWorld, pieces));
   }
 
   /** A copy of an arm that has been shot off, placed where the arm was. */

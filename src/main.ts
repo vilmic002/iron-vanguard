@@ -177,6 +177,7 @@ async function launch(id: MissionId, trial?: Loadout): Promise<void> {
     u.ai!.leader = battle.player;
     u.mech.heading = mission.heading;
   }
+  hud.equip(loadout.chassis);
   const world = new World(renderer, arena, mission, loadout.chassis, filter, hud.screens);
   session = { battle, world, mission: id, stage: settings.intro && id !== 'range' ? 'intro' : 'fight', paused: false, map: false, aim: null, hush: false, clock: 0, before: new Map() };
   world.resize(renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight));
@@ -610,7 +611,7 @@ function play(s: Session, pad: PlayerInput, dt: number): void {
   sound.update(battle, running && s.stage === 'fight', running ? engines : 0, dt);
   hud.handle(events, player);
   hud.draw({
-    battle, mission: MISSIONS[s.mission], project: (p, lens) => world.project(p, lens), intro: intro ? s.clock : null, outro: s.stage === 'outro' ? s.clock : null,
+    battle, mission: MISSIONS[s.mission], shape: (u) => world.shape(u), project: (p, lens) => world.project(p, lens), intro: intro ? s.clock : null, outro: s.stage === 'outro' ? s.clock : null,
     power, inside, zoom: world.zoomed ? world.zoom : 0, vision: world.vision, cruise: cruise !== null, paused: s.paused, hints: settings.hints, map: s.map && s.stage === 'fight', aim: s.stage === 'fight' && s.aim ? { ...run(s.aim), kind: s.aim.kind, drawing: s.aim.from !== null, cursor: s.aim, view: s.aim.view } : null, supports: supports(battle),
     speed: settings.fps ? { fps: shownFps, scale: share() } : null,
   }, step);

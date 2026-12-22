@@ -43,7 +43,7 @@ export interface Squad extends Vec2 {
 
 /** Radius around a hit in which people fall. */
 const SPLASH: Record<ShotKind, number> = {
-  laser: 2.2, pulse: 1.8, bullet: 1.7, shell: 5, slug: 3, plasma: 6, rocket: 5, guided: 5, scatter: 2, arc: 7, mortar: 10,
+  laser: 2.2, pulse: 1.8, bullet: 1.7, shell: 5, slug: 3, plasma: 6, rocket: 6.4, guided: 5, scatter: 2, arc: 7, mortar: 10,
   beam: 2.2, prism: 2.4, flame: 4.2, swarm: 4.5, lance: 3, blade: 6, saw: 4, hammer: 9,
 };
 const SIGHT = 150;
@@ -65,7 +65,7 @@ export class Infantry {
     gunner.power = team === 1 ? b.enemyPower : 0.75;
     const soldiers = Array.from({ length: o.size ?? SQUAD_SIZE }, (_, i): Soldier => {
       // A loose crowd that keeps its distances
-      const [a, r] = [i * 2.4 + b.random(), 1.6 + Math.sqrt(i) * 2.1];
+      const [a, r] = [i * 2.4 + b.random(), 1.4 + Math.sqrt(i) * 1.6];
       const [dx, dz] = [Math.cos(a) * r, Math.sin(a) * r];
       return { x: at.x + dx, y: b.arena.terrain.height(at.x + dx, at.z + dz), z: at.z + dz, dx, dz, heading: b.random() * 6.28, walked: b.random(), moving: false, down: null, vx: 0, vy: 0, vz: 0 };
     });

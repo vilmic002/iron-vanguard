@@ -14,7 +14,9 @@ import { clamp, distance2d, towards, wrapAngle, type Vec3 } from '../sim/vec';
 import { BIOMES, type BiomeLook } from './biomes';
 import { Buildings } from './Buildings';
 import type { Filter, Vision } from './Filter';
-import { Cockpit, MONITORS, type MonitorId } from './Cockpit';
+import { Cockpit } from './Cockpit';
+import { MONITORS, type MonitorId } from './layouts';
+import type { Shape } from './silhouette';
 import type { Shot } from './cinema';
 import { Dropship } from './Dropship';
 import { Effects } from './Effects';
@@ -376,12 +378,17 @@ export class World {
     renderer.shadowMap.autoUpdate = true;
   }
 
+  /** Outline of a unit for the instruments */
+  shape(u: Unit): Shape | null {
+    return this.models.get(u.id)?.shape() ?? null;
+  }
+
   /** Live picture of the target, seen from the player's side: `r` is its place on the left monitor. */
   picture(unit: Unit | null, player: Unit, r: { x: number; y: number; w: number; h: number } | null, inside: boolean): void {
     const model = unit && this.models.get(unit.id);
     this.cockpit.frame(model && inside ? r : null, this.look.night ? 2.6 : 1.15);
     if (!model || !r) return;
-    const m = MONITORS.left;
+    const m = inside ? this.cockpit.cabin.layout.left : MONITORS.left;
     const { x, y, z } = model.root.position;
     const middle = { x, y: y + unit.chassis.height * 0.5, z };
     const { dir } = towards(middle, { x: player.mech.x, y: middle.y, z: player.mech.z });
