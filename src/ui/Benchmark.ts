@@ -2,7 +2,7 @@
 export interface Load {
   name: string;
   /** Loads of one series grow; when one is not smooth, the rest of the series is left out. */
-  series: 'base' | 'machines' | 'soldiers' | 'trees' | 'forest' | 'city' | 'why';
+  series: 'base' | 'again' | 'machines' | 'soldiers' | 'trees' | 'forest' | 'city' | 'long' | 'why';
   map: 'forest' | 'city';
   /** Share of the usual full resolution, which is two pixels per point; 1.5 is every pixel of an iPhone */
   scale: number;
@@ -12,6 +12,8 @@ export interface Load {
   /** Machines and soldiers that fight around the player */
   units: number;
   soldiers: number;
+  /** Milliseconds of measuring, if not the usual */
+  time?: number;
 }
 
 export interface Measured extends Load {
@@ -28,18 +30,25 @@ export interface Measured extends Load {
 
 const FOREST = { map: 'forest', scale: 1, shadows: true, trees: 1, units: 0, soldiers: 0 } as const;
 const CITY = { ...FOREST, map: 'city' } as const;
+/** The empty forest between heavy loads shows whether the phone itself has slowed down. */
+const emptyForest = (n: number): Load => ({ ...FOREST, series: 'again', name: `Empty forest ${n}` });
 /** All of one map stand together, since changing the map takes a while. */
 export const LOADS: readonly Load[] = [
-  { ...FOREST, series: 'base', name: 'Map 4× as large' },
-  ...[100, 200, 300, 400].map((units): Load => ({ ...FOREST, series: 'machines', name: `${units} machines`, units })),
-  ...[500, 1000, 2000, 3000].map((soldiers): Load => ({ ...FOREST, series: 'soldiers', name: `${soldiers} soldiers`, soldiers })),
-  ...[16, 32].map((trees): Load => ({ ...FOREST, series: 'trees', name: `Trees ${trees}×`, trees })),
-  { ...FOREST, series: 'forest', name: 'Forest battle, small', scale: 1.5, trees: 4, units: 100, soldiers: 500 },
-  { ...FOREST, series: 'forest', name: 'Forest battle, large', scale: 1.5, trees: 4, units: 200, soldiers: 1000 },
-  { ...FOREST, series: 'forest', name: 'Forest battle, huge', scale: 1.5, trees: 8, units: 400, soldiers: 2000 },
   { ...CITY, series: 'base', name: 'City at night' },
   { ...CITY, series: 'city', name: 'City battle, small', scale: 1.5, units: 100, soldiers: 500 },
   { ...CITY, series: 'city', name: 'City battle, large', scale: 1.5, units: 200, soldiers: 1000 },
+  { ...FOREST, series: 'base', name: 'Map 4× as large' },
+  ...[100, 200, 300, 400].map((units): Load => ({ ...FOREST, series: 'machines', name: `${units} machines`, units })),
+  emptyForest(1),
+  ...[1000, 3000].map((soldiers): Load => ({ ...FOREST, series: 'soldiers', name: `${soldiers} soldiers`, soldiers })),
+  ...[8, 16].map((trees): Load => ({ ...FOREST, series: 'trees', name: `Trees ${trees}×`, trees })),
+  emptyForest(2),
+  { ...FOREST, series: 'forest', name: 'Forest battle, small', scale: 1.5, trees: 4, units: 100, soldiers: 500 },
+  { ...FOREST, series: 'forest', name: 'Forest battle, large', scale: 1.5, trees: 4, units: 200, soldiers: 1000 },
+  { ...FOREST, series: 'forest', name: 'Forest battle, huge', scale: 1.5, trees: 8, units: 400, soldiers: 2000 },
+  emptyForest(3),
+  // As large as a mission could be, for a whole minute
+  ...[1, 2, 3, 4].map((n): Load => ({ ...FOREST, series: 'long', name: `Long battle ${n}/4`, units: 60, soldiers: 300, time: 14_000 })),
 ];
 
 /** Fewer frames per second than this no longer feel smooth. */
@@ -72,7 +81,7 @@ export class Benchmark {
 
   /** Share of the present part that is over, 0..1 */
   get part(): number {
-    return Math.min(1, this.total / MEASURE);
+    return Math.min(1, this.total / (this.load?.time ?? MEASURE));
   }
 
   /** Count a frame. Returns whether the next load begins. */
@@ -88,13 +97,13 @@ export class Benchmark {
     this.frames.push(ms);
     this.total += ms;
     this.code += code;
-    if (this.total < MEASURE) return false;
+    if (this.total < (load.time ?? MEASURE)) return false;
     const n = this.frames.length;
     const sorted = [...this.frames].sort((a, b) => a - b);
     const fps = (1000 * n) / this.total;
     this.results.push({ ...load, fps, worst: sorted[Math.floor(n * 0.95)]!, hitch: this.hitch, code: this.code / n, calls: drawn.calls, triangles: drawn.triangles });
     this.queue.shift();
-    if (fps < SMOOTH && load.series !== 'base' && load.series !== 'why') {
+    if (fps < SMOOTH && !['base', 'again', 'long', 'why'].includes(load.series)) {
       this.queue = this.queue.filter((l) => l.series !== load.series);
       // Find out what holds a battle back.
       if (load.series === load.map) {
@@ -149,9 +158,17 @@ export function verdicts({ results, closed }: Pick<Benchmark, 'results' | 'close
   };
   if (of('machines').length) list.push(['Smooth up to {0} machines.', most('machines', 'units')]);
   if (of('soldiers').length) list.push(['Smooth up to {0} soldiers.', most('soldiers', 'soldiers')]);
-  if (of('trees').length) list.push(['Smooth up to {0}× as many trees.', of('trees')[0]!.fps < SMOOTH ? 8 : most('trees', 'trees')]);
+  if (of('trees').length) list.push(['Smooth up to {0}× as many trees.', of('trees')[0]!.fps < SMOOTH ? '1–4' : most('trees', 'trees')]);
   if (of('forest').length) list.push(['Forest battle at the sharpest picture: smooth up to {0} machines with {1} soldiers.', most('forest', 'units'), most('forest', 'soldiers')]);
   if (of('city').length) list.push(['City battle at the sharpest picture: smooth up to {0} machines with {1} soldiers.', most('city', 'units'), most('city', 'soldiers')]);
+  const empty = [...of('base').filter((r) => r.map === 'forest'), ...of('again')];
+  const slowest = Math.min(...empty.map((r) => r.fps));
+  if (empty.length > 1) {
+    list.push(slowest < empty[0]!.fps * 0.92 ? ['The phone itself slows down under a heavy load: the empty forest fell from {0} to {1} fps.', Math.round(empty[0]!.fps), Math.round(slowest)]
+      : ['The phone kept its pace: the empty forest was as fast after the heavy loads.']);
+  }
+  const long = of('long');
+  if (long.length > 1) list.push(['A minute with 60 machines and 300 soldiers: {0} fps at first, {1} at the end.', Math.round(long[0]!.fps), Math.round(long.at(-1)!.fps)]);
   results.forEach((r, i) => {
     const [pixels, dark] = [results[i + 1], results[i + 2]];
     if (r.series !== r.map || r.fps >= SMOOTH || pixels?.series !== 'why' || dark?.series !== 'why') return;

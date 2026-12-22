@@ -29,6 +29,8 @@ export interface DetailOptions {
   cell?: number;
   /** Room around the squares for things that fall over */
   margin?: number;
+  /** Distance up to which the fine ones throw shadows; all of them without it */
+  shade?: number;
   /** Whether the distant ones throw shadows too */
   distantShadows?: boolean;
   shadows?: boolean;
@@ -60,6 +62,7 @@ export function isNear(p: { x: number; z: number }, w: Watcher, reach: number): 
 /** Many copies of a few models: fine ones around the player and simple ones farther away. */
 export class Detail {
   readonly meshes: InstancedMesh[] = [];
+  /** Fine models: first those that throw shadows, one mesh for each variant, then those that do not */
   private readonly near: InstancedMesh[];
   private readonly cells: Cell[];
   private last: Watcher | null = null;
@@ -70,17 +73,17 @@ export class Detail {
     const make = (g: BufferGeometry, n: number, casts: boolean) => {
       const mesh = new InstancedMesh(g, material, Math.max(1, n));
       mesh.castShadow = casts;
-      mesh.receiveShadow = shadows;
+      mesh.receiveShadow = shadows && g !== coarse;
       mesh.count = 0;
       mesh.visible = false;
       this.meshes.push(mesh);
       return mesh;
     };
-    this.near = fine.map((g, variant) => {
-      const mesh = make(g, items.filter((i) => i.variant === variant).length, shadows);
+    this.near = (o.shade === undefined ? [shadows] : [shadows, false]).flatMap((casts) => fine.map((g, variant) => {
+      const mesh = make(g, items.filter((i) => i.variant === variant).length, casts);
       mesh.frustumCulled = false;
       return mesh;
-    });
+    }));
     const parts = new Map<string, Item[]>();
     for (const i of items) {
       const key = `${Math.floor(i.x / cell)} ${Math.floor(i.z / cell)}`;
@@ -105,6 +108,8 @@ export class Detail {
     item.matrix.copy(matrix);
     if (!item.mesh) return;
     item.mesh.setMatrixAt(item.index, matrix);
+    // Send only this one, not thousands of others.
+    item.mesh.instanceMatrix.addUpdateRange(item.index * 16, 16);
     item.mesh.instanceMatrix.needsUpdate = true;
   }
 
@@ -113,7 +118,9 @@ export class Detail {
     const still = last && Math.hypot(w.x - last.x, w.z - last.z) < STEP && w.zoom === last.zoom && (w.zoom <= 1 || Math.abs(wrapAngle(w.yaw - last.yaw)) < WINDOW / 4);
     if (still) return;
     this.last = { ...w };
-    const { reach } = this.o;
+    const { reach, shade = Infinity } = this.o;
+    const variants = this.near.length / (this.o.shade === undefined ? 1 : 2);
+    const fine = (i: Item) => this.near[i.variant + (Math.hypot(i.x - w.x, i.z - w.z) < shade ? 0 : variants)]!;
     const put = (mesh: InstancedMesh | null, item: Item) => {
       item.mesh = mesh;
       if (!mesh) return;
@@ -123,15 +130,19 @@ export class Detail {
     };
     const finish = (mesh: InstancedMesh) => {
       mesh.visible = mesh.count > 0;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      for (const a of [mesh.instanceMatrix, mesh.instanceColor]) {
+        if (!a || !mesh.count) continue;
+        a.clearUpdateRanges();
+        a.addUpdateRange(0, mesh.count * a.itemSize);
+        a.needsUpdate = true;
+      }
     };
     for (const mesh of this.near) mesh.count = 0;
     for (const c of this.cells) {
       const far = w.zoom <= 1 && Math.hypot(c.x - w.x, c.z - w.z) - c.radius > reach;
       if (far && c.settled) continue;
       if (c.mesh) c.mesh.count = 0;
-      for (const i of c.items) put(!far && isNear(i, w, reach) ? this.near[i.variant]! : c.mesh, i);
+      for (const i of c.items) put(!far && isNear(i, w, reach) ? fine(i) : c.mesh, i);
       if (c.mesh) finish(c.mesh);
       c.settled = far;
     }

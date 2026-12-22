@@ -34,7 +34,7 @@ Hotové a hrané na iPhone s ovládačom:
 
 ## Čo hra ešte nemá
 
-- [ ] nájsť hranicu iPhonu druhým, ťažším testom výkonu; prvý prešiel na 60 fps aj s 80 strojmi, 8× stromami a obrazom 150 %
+- [ ] overiť na iPhone výkon po zľavnení tieňov a dlhú bitku v teste výkonu. Zatiaľ namerané (22. 12.): mesto zvládlo 200 strojov a 1000 vojakov na 60 fps, les 200 strojov na 55 fps, 300 už len na 26; po dlhej záťaži spomalil zrejme sám telefón
 - [ ] väčšie bitky proti ľuďom: frakcie, misie v tyle, obsadzovanie základní, väčšie a zložitejšie mapy
 - [ ] kampaň, v ktorej misie na seba nadväzujú a majú následky
 - [ ] vyváženie starších misií; vzorom je Timberline na Hard: ťažká, ale dobrá
@@ -48,7 +48,7 @@ Hotové a hrané na iPhone s ovládačom:
 
 ## Test výkonu
 
-Nastavenia → X. Trvá asi dve minúty: otáča mechom na štvornásobnej lesnej mape a potom v nočnom meste a pridáva stroje, vojakov a stromy, kým obraz neklesne pod 50 fps. Potom skúsi, či pomôže menšie rozlíšenie alebo vypnuté tiene. Výsledok sa dá skopírovať a prežije aj zatvorenie hry. Záťaže sú v `src/ui/Benchmark.ts`.
+Nastavenia → X. Trvá asi tri minúty: otáča mechom v nočnom meste a na štvornásobnej lesnej mape a pridáva stroje, vojakov a stromy, kým obraz neklesne pod 50 fps. Prázdny les medzi tým ukáže, či nespomalil sám telefón, a na konci je minúta bežnej bitky. Potom skúsi, či pomôže menšie rozlíšenie alebo vypnuté tiene. Výsledok sa dá skopírovať a prežije aj zatvorenie hry. Záťaže sú v `src/ui/Benchmark.ts`.
 
 ## Hlásenia z hry
 

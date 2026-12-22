@@ -84,7 +84,7 @@ describe('performance test', () => {
     expect(b.results.map((r) => r.name)).toEqual(LOADS.map((l) => l.name));
     expect(b.results[0]!.fps).toBeCloseTo(60, 0);
     expect(b.add(16, 1, { calls: 1, triangles: 1 })).toBe(false);
-    expect(says(b)).toEqual(expect.arrayContaining(['Smooth up to 400+ machines.', 'Smooth up to 3000+ soldiers.', 'Smooth up to 32+× as many trees.']));
+    expect(says(b)).toEqual(expect.arrayContaining(['Smooth up to 400+ machines.', 'Smooth up to 3000+ soldiers.', 'Smooth up to 16+× as many trees.', 'The phone kept its pace: the empty forest was as fast after the heavy loads.']));
   });
 
   it('leaves out what would be heavier still', () => {
@@ -106,7 +106,7 @@ describe('performance test', () => {
 
   it('keeps the results when the device closes the game', () => {
     const b = new Benchmark();
-    while (b.index < 3) b.add(16, 4, { calls: 1, triangles: 1 });
+    while (b.index < 6) b.add(16, 4, { calls: 1, triangles: 1 });
     const again = Benchmark.parse(b.toString())!;
     expect(again.results).toEqual(b.results);
     expect(says(again)[0]).toContain('The game was closed during: 300 machines.');
@@ -114,6 +114,17 @@ describe('performance test', () => {
     expect(Benchmark.parse(b.toString())!.closed).toBe(null);
     expect([null, '', '{', '{}', '3'].map((x) => Benchmark.parse(x))).toEqual([null, null, null, null, null]);
     expect(verdicts({ results: [], closed: null })).toEqual([]);
+  });
+
+  it('tells a phone that slows down from a load that is too heavy', () => {
+    const b = new Benchmark();
+    let heat = 0;
+    while (b.load) {
+      heat += b.load.units / 1e5;
+      b.add(1000 / 60 + heat, 4, { calls: 1, triangles: 1 });
+    }
+    expect(says(b).join()).toMatch(/The phone itself slows down under a heavy load: the empty forest fell from 5\d to 4\d fps/);
+    expect(says(b).join()).toMatch(/A minute with 60 machines and 300 soldiers: \d+ fps at first, \d+ at the end/);
   });
 
   it('is translated', () => {
@@ -185,6 +196,19 @@ describe('levels of detail', () => {
       tree.mesh!.getMatrixAt(tree.index, seen);
       seen.elements.forEach((e, i) => expect(e).toBeCloseTo(fallen.elements[i]!, 5));
     }
+  });
+
+  it('lets only close trees throw shadows, and sends only the one that moved', () => {
+    const list = items();
+    const d = new Detail([new BoxGeometry(), new BoxGeometry()], new BoxGeometry(), new MeshBasicMaterial(), list, { reach: 150, shade: 100 });
+    d.update(eye);
+    check(d, list);
+    for (const i of list) expect(i.mesh!.castShadow).toBe(Math.hypot(i.x, i.z) < 100);
+    const tree = list.find((i) => i.mesh!.castShadow)!;
+    const { instanceMatrix } = tree.mesh!;
+    // Everything that was sorted has to be sent, also when one of them moves before that.
+    d.move(tree, tree.matrix.clone());
+    expect(instanceMatrix.updateRanges).toEqual([{ start: 0, count: tree.mesh!.count * 16 }, { start: tree.index * 16, count: 16 }]);
   });
 
   it('shows distant things finely only in the zoom window', () => {

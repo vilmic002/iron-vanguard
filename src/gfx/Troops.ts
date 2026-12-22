@@ -34,11 +34,12 @@ const UNIFORMS = [[0x5f7a68, 0x54705e, 0x6a8272], [0x7a5a44, 0x6c4c3a, 0x86664c]
 export class Troops {
   readonly group = new Group();
   private readonly material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
-  private readonly meshes = [...POSES.map((p) => soldier(p)), ...POSES.map((p) => coarsely(() => soldier(p)))].map((g) => {
+  private readonly meshes = [...POSES.map((p) => soldier(p)), ...POSES.map((p) => coarsely(() => soldier(p)))].map((g, i) => {
     const mesh = new InstancedMesh(g, this.material, MOST);
     mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     mesh.setColorAt(0, UNIFORMS[0]![0]!);
-    mesh.castShadow = true;
+    // From afar the shadow of a man cannot be seen.
+    mesh.castShadow = i < POSES.length;
     mesh.frustumCulled = false;
     mesh.count = 0;
     this.group.add(mesh);

@@ -91,6 +91,7 @@ function plane(): Group {
 /** The battlefield as the player sees it. One instance per battle. */
 export class World {
   readonly scene = new Scene();
+  private frame = 0;
   readonly camera = new PerspectiveCamera(FOV, 2, 0.4, 1700);
   zoom: (typeof ZOOMS)[number] = 0;
   vision: Vision = 0;
@@ -141,6 +142,8 @@ export class World {
 
     this.sun = new DirectionalLight(look.sun, look.sunPower);
     this.sun.castShadow = true;
+    // Drawn anew for every other picture only, which nobody can see but which halves their cost.
+    this.sun.shadow.autoUpdate = false;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.normalBias = 0.18;
     this.sun.shadow.bias = -0.0003;
@@ -295,6 +298,7 @@ export class World {
       // On roofs the feet stay level.
       const onTerrain = Math.abs(ground(mech.x, mech.z) - mech.y) < 1.5;
       model.update(mech, unit, onTerrain ? ground : null, dt);
+      model.shade(distance2d(mech, this.camera.position) < 55);
       model.root.visible = !(unit.player && mode === 'cockpit' && !shot);
     }
     this.effects.units(battle.units, dt);
@@ -425,6 +429,7 @@ export class World {
   }
 
   private show(inside: boolean, player: UnitView, mode: CameraMode): void {
+    if (this.frame++ % 2 === 0) this.sun.shadow.needsUpdate = true;
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = this.look.exposure * [1, this.look.night ? 4 : 0.75, this.look.night ? 1.5 : 0.3][this.vision]!;
     this.renderer.shadowMap.enabled = true;

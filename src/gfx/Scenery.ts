@@ -46,7 +46,9 @@ interface Kind {
   breaks?: boolean;
 }
 const CELL = 16;
-/** Up to here trees have all their branches; also the reach of the shadows. */
+/** Side of the square with shadows is 190 m; what is farther than this from its middle hardly ever throws one into it. */
+const SHADE = 105;
+/** Up to here trees have all their branches. */
 const REACH = 150;
 const cellOf = (x: number, z: number) => Math.floor(x / CELL) * 1000 + Math.floor(z / CELL);
 const turned = new Matrix4();
@@ -148,7 +150,7 @@ export class Scenery {
 
   private draw(kind: Kind, items: readonly Item[]): Detail {
     // Room for trees that fall over
-    const o: DetailOptions = { reach: kind.reach, margin: kind.breaks ? 12 : 0 };
+    const o: DetailOptions = { reach: kind.reach, shade: SHADE, margin: kind.breaks ? 12 : 0 };
     const batch = new Detail(kind.fine, kind.coarse, kind.material, items, o);
     this.group.add(...batch.meshes);
     return batch;

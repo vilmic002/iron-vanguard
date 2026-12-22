@@ -166,6 +166,13 @@ export class UnitModel {
     }
   }
 
+  /** Whether legs and arms throw shadows too; from afar those of the body are enough. */
+  shade(all: boolean): void {
+    const casts = all && !this.hidden;
+    for (const { thigh, shin, foot } of this.legs) thigh.castShadow = shin.castShadow = foot.castShadow = casts;
+    for (const { mesh } of this.arms) mesh.castShadow = casts;
+  }
+
   /** Its outline for the instruments, standing still. */
   shape(): Shape {
     if (this.outline) return this.outline;
