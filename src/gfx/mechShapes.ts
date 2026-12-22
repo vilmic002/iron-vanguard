@@ -3,6 +3,7 @@ import type { Chassis } from '../sim/chassis';
 import type { Loadout } from '../sim/loadout';
 import { barrelLength } from '../sim/unit';
 import { WEAPONS, type WeaponSpec } from '../sim/weapons';
+import { beamColor } from './Effects';
 import { ShapeBuilder } from './shapes';
 
 export interface Paint {
@@ -226,7 +227,7 @@ function weaponShape(b: ShapeBuilder, g: ShapeBuilder, w: WeaponSpec, at: { x: n
       .barrel(0.15 * k, length, [x, y, z], { color: METAL })
       .barrel(0.21 * k, 0.28, [x, y, z - length * 0.35], { color: DARK }).barrel(0.21 * k, 0.28, [x, y, z - length * 0.62], { color: DARK })
       .barrel(0.2 * k, 0.24, [x, y, z - length + 0.24], { color: DARK });
-    g.barrel(0.12 * k, 0.04, [x, y, z - length], { color: w.shot === 'plasma' ? 0x60b0ff : w.shot === 'pulse' ? 0x60ff80 : 0xff5040, sides: 10 });
+    g.barrel(0.12 * k, 0.04, [x, y, z - length], { color: w.shot === 'plasma' ? 0x90d0ff : beamColor(w), sides: 10 });
     return;
   }
   b.box(0.56 * k, 0.56 * k, 1.2 * k, [x, y, z + 0.1], { color: p.second });

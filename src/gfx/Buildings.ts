@@ -130,7 +130,7 @@ export class Buildings {
   constructor(arena: Arena, night: boolean) {
     const office = facadeSurface('office');
     const flat = facadeSurface('flat');
-    const metal = armorSurface();
+    const metal = armorSurface('plain');
     const lit = night ? 1.5 : 0.12;
     const facade = (s: typeof office) => new MeshStandardMaterial({
       map: s.map, normalMap: s.normal, emissiveMap: s.glow, emissive: new Color(lit, lit, lit), vertexColors: true, roughness: 0.75, metalness: 0.05,

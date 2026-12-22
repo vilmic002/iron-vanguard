@@ -20,8 +20,8 @@ export interface MechState extends Vec3 {
   torsoPitch: number;
   /** Signed forward speed in m/s. */
   speed: number;
-  /** Signed distance walked; drives the leg animation. */
-  walked: number;
+  /** Position in the walk cycle: one full unit is two steps. Runs backwards in reverse. */
+  cycle: number;
   vx: number;
   vy: number;
   vz: number;
@@ -45,9 +45,12 @@ export const NO_CONTROLS: MechControls = {
 const REVERSE = 0.55;
 const JET_RECHARGE = 7;
 
+/** Distance covered by two steps. Mechs lengthen their steps as they speed up. */
+export const strideAt = (c: Chassis, speed: number) => c.stride * (0.55 + 0.45 * Math.min(1, Math.abs(speed) / 20));
+
 export function createMech(arena: Arena, x: number, z: number, heading = 0): MechState {
   return {
-    x, y: arena.terrain.height(x, z), z, heading, torsoYaw: 0, torsoPitch: 0, speed: 0, walked: 0,
+    x, y: arena.terrain.height(x, z), z, heading, torsoYaw: 0, torsoPitch: 0, speed: 0, cycle: 0,
     vx: 0, vy: 0, vz: 0, airborne: false, fuel: 1, thrusting: false,
   };
 }
@@ -57,6 +60,8 @@ export function stepMech(m: MechState, c: MechControls, u: Mobility, arena: Aren
   const spec = u.chassis;
   const agility = 1 - 0.35 * Math.min(1, Math.abs(m.speed) / (u.maxSpeed || 1));
   m.heading -= c.turn * spec.turnRate * agility * dt;
+  // Shuffle the feet when turning on the spot.
+  if (!m.airborne && Math.abs(m.speed) < 2) m.cycle += (Math.abs(c.turn) * spec.turnRate * dt * (1 - Math.abs(m.speed) / 2)) / 1.1;
 
   if (c.centerTorso) {
     m.torsoYaw = approach(m.torsoYaw, 0, spec.torsoRate * dt);
@@ -109,7 +114,7 @@ function walk(m: MechState, c: MechControls, u: Mobility, arena: Arena, dt: numb
     const drop = m.y - y;
     m.x = nx;
     m.z = nz;
-    m.walked += Math.sign(distance) * length;
+    m.cycle += (Math.sign(distance) * length) / strideAt(u.chassis, m.speed);
     if (slide) m.speed *= 1 - 1.5 * dt;
     if (drop > 0.5 + length * 1.3) takeOff(m, 0);
     else m.y = y;

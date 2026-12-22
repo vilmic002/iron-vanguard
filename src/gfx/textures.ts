@@ -80,10 +80,10 @@ export interface Surface {
 }
 
 /** Armor plates: panel lines, rivets, vents, two-tone camouflage, scratches and grime. */
-let armor: Surface | null = null;
-export const armorSurface = (): Surface => (armor ??= drawArmor());
+const plates: { camo?: Surface; plain?: Surface } = {};
+export const armorSurface = (style: 'camo' | 'plain' = 'camo'): Surface => (plates[style] ??= drawArmor(style === 'camo'));
 
-function drawArmor(): Surface {
+function drawArmor(camouflage: boolean): Surface {
   const size = 1024;
   const [ca, a] = canvas(size);
   const [, h] = canvas(size);
@@ -93,7 +93,7 @@ function drawArmor(): Surface {
     for (let x = 0; x < size; x++) {
       const u = x / size;
       const v = y / size;
-      const camo = tileFbm(u, v, 4, 5, 3) > 0.52 ? 0.68 : 1;
+      const camo = camouflage && tileFbm(u, v, 4, 5, 3) > 0.52 ? 0.68 : 1;
       const grime = 0.78 + tileFbm(u, v, 8, 9, 5) * 0.4;
       const c = Math.min(255, 214 * camo * grime);
       image.data.set([c, c, c, 255], (y * size + x) * 4);
@@ -202,7 +202,10 @@ function groundLayer(size: number, colors: readonly [Rgb, Rgb], seed: number, he
   return { map: finish(new CanvasTexture(c), true), normal: normals(h, size, strength) };
 }
 
+const grounds = new Map<BiomeId, { soil: Surface; rock: Surface }>();
 export function groundSurfaces(biome: BiomeId): { soil: Surface; rock: Surface } {
+  const known = grounds.get(biome);
+  if (known) return known;
   const look = GROUND[biome];
   const soil = groundLayer(512, look.soil, 3, (u, v) => {
     const base = tileFbm(u, v, 6, 11, 5);
@@ -216,7 +219,9 @@ export function groundSurfaces(biome: BiomeId): { soil: Surface; rock: Surface }
     const crack = Math.abs(tileFbm(u, v, 7, 25, 4) * 2 - 1);
     return tileFbm(u, v, 8, 41, 5) * 0.55 + strata * 0.35 * look.layers + Math.min(1, crack * 5) * 0.35;
   }, 7);
-  return { soil, rock };
+  const surfaces = { soil, rock };
+  grounds.set(biome, surfaces);
+  return surfaces;
 }
 
 export interface Facade extends Surface {

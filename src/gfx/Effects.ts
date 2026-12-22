@@ -125,7 +125,9 @@ interface Style {
   scatter?: number;
 }
 
-const BEAM_COLOR: Record<string, readonly [player: number, enemy: number]> = { laser: [0x3dff66, 0xff3522], pulse: [0x40c8ff, 0xffa020] };
+/** Lasers are told apart by size: red, green, blue. */
+export const LASER_COLORS = [0xff3522, 0x3dff55, 0x3f8cff] as const;
+export const beamColor = (w: WeaponSpec) => (w.shot === 'pulse' ? 0xb060ff : LASER_COLORS[w.size - 1]!);
 
 /** Beams, projectiles, explosions, smoke, dust, debris and flashes. */
 export class Effects {
@@ -219,7 +221,7 @@ export class Effects {
     for (const e of events) {
       switch (e.type) {
         case 'fire':
-          this.muzzle(e.spec, e.unit, e.from, e.to);
+          this.muzzle(e.spec, e.from, e.to);
           break;
         case 'impact':
           this.hit(e.spec, e.at, e.target !== null, e.building !== null);
@@ -280,11 +282,11 @@ export class Effects {
     }
   }
 
-  private muzzle(w: WeaponSpec, u: Unit, from: Vec3, to: Vec3): void {
+  private muzzle(w: WeaponSpec, from: Vec3, to: Vec3): void {
     switch (w.shot) {
       case 'laser':
       case 'pulse': {
-        const color = BEAM_COLOR[w.shot]![u.team];
+        const color = beamColor(w);
         this.beam(from, to, color, w.shot === 'pulse' ? 0.75 : 0.45 + w.size * 0.4);
         this.emit(this.fire, from, 1, { color, power: 1.6, size: 2.4, speed: 0, life: 0.18 });
         this.flash(from, color, 90, 0.15);
@@ -310,6 +312,16 @@ export class Effects {
         if (w.shot === 'shell') this.flash(from, 0xffb060, 160 * big, 0.12);
       }
     }
+  }
+
+  /** Exhaust of the dropship. */
+  thrust(at: Vec3, scale: number): void {
+    this.emit(this.fire, at, 2, { color: 0x80b8ff, power: 1.8, size: 2.4 * scale, speed: 1, life: 0.2, lift: -26 * scale, scatter: 0.3 });
+    this.emit(this.fire, { ...at, y: at.y - 2 * scale }, 2, { color: 0xff8a38, power: 1.3, size: 2 * scale, speed: 1.6, life: 0.36, lift: -26 * scale, scatter: 0.4 });
+  }
+
+  dustCloud(at: Vec3, count: number, size: number): void {
+    this.emit(this.smoke, at, count, { color: this.dust, size, speed: size * 4, life: 1.8, growth: 3, lift: 1, alpha: 0.4, scatter: size });
   }
 
   private hit(w: WeaponSpec, at: Vec3, metal: boolean, building: boolean): void {

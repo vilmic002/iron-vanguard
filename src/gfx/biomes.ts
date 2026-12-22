@@ -36,13 +36,13 @@ export const BIOMES: Record<BiomeId, BiomeLook> = {
     fogNear: 110, fogFar: 900, exposure: 0.92, dust: 0xe8f0fa, weather: 'snow', night: false,
   },
   city: {
-    zenith: 0x060a18, horizon: 0x3a3548, haze: 0x5b3f36, sun: 0x9db8ff, sunPower: 1.35, sunDir: new Vector3(-0.45, 0.65, -0.5),
-    skyLight: 0x5a78b8, groundLight: 0x5a4030, ambient: 1.15, environment: 0.7, clouds: 0.75, cloudColor: 0x4a4350, stars: 0.35,
+    zenith: 0x060a18, horizon: 0x4a4258, haze: 0x6b4a3c, sun: 0x9db8ff, sunPower: 2, sunDir: new Vector3(-0.45, 0.65, -0.5),
+    skyLight: 0x5a78b8, groundLight: 0x5a4030, ambient: 2.1, environment: 1.1, clouds: 0.75, cloudColor: 0x4a4350, stars: 0.35,
     fogNear: 90, fogFar: 760, exposure: 1.25, dust: 0x6a645c, weather: 'none', night: true,
   },
   moon: {
     zenith: 0x010103, horizon: 0x07080c, haze: 0x07080c, sun: 0xffffff, sunPower: 4.2, sunDir: new Vector3(0.6, 0.45, -0.6),
-    skyLight: 0x8aa0c8, groundLight: 0x505058, ambient: 0.42, environment: 0.4, clouds: 0, cloudColor: 0, stars: 1,
+    skyLight: 0x8aa0c8, groundLight: 0x505058, ambient: 1.1, environment: 0.6, clouds: 0, cloudColor: 0, stars: 1,
     fogNear: 500, fogFar: 1500, exposure: 1.05, dust: 0x9c9ca0, weather: 'none', night: true,
   },
 };

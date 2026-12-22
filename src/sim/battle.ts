@@ -1,6 +1,6 @@
 import { createAi, think, velocity } from './ai';
 import { MAX_SLOPE, type Arena, type Building } from './arena';
-import { cameraPose, type CameraMode } from './camera';
+import { CHASE, cameraPose, type CameraMode } from './camera';
 import type { SectionId, VehicleId } from './chassis';
 import type { Group, Loadout } from './loadout';
 import { NO_CONTROLS, stepMech, type MechControls } from './mech';
@@ -300,13 +300,12 @@ export class Battle {
 
   private move(u: Unit, controls: MechControls, dt: number): void {
     const m = u.mech;
-    const half = u.chassis.stride / 2;
-    const before = Math.floor(m.walked / half);
+    const before = Math.floor(m.cycle * 2);
     const limping = u.chassis.kind === 'mech' && (!sectionAlive(u, 'll') || !sectionAlive(u, 'rl'));
     const mobility = limping ? { ...u.mobility, maxSpeed: u.mobility.maxSpeed * 0.45 } : u.mobility;
     const landing = stepMech(m, controls, mobility, this.arena, dt);
     if (landing > 0) this.events.push({ type: 'land', unit: u, speed: landing });
-    if (u.chassis.kind === 'mech' && Math.floor(m.walked / half) !== before) this.events.push({ type: 'step', unit: u });
+    if (u.chassis.kind === 'mech' && Math.floor(m.cycle * 2) !== before) this.events.push({ type: 'step', unit: u });
     if (m.thrusting) u.heat += dt * 1.5;
   }
 
@@ -324,7 +323,7 @@ export class Battle {
     const pose = cameraPose(mech, chassis, this.cameraMode, this.arena);
     const dir = direction(pose.yaw, pose.pitch);
     // Ignore everything between the chase camera and the front of the mech.
-    const skip = this.cameraMode === 'chase' ? chassis.height * 1.75 + 5 : 3;
+    const skip = this.cameraMode === 'chase' ? chassis.height * CHASE + 5 : 3;
     const origin = along(pose, dir, skip);
     const hit = this.arena.ray(origin, dir, AIM_RANGE);
     let distance = hit?.distance ?? AIM_RANGE;

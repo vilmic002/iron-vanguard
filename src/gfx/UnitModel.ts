@@ -1,8 +1,12 @@
-import { Color, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, type BufferGeometry, type Object3D } from 'three';
+import {
+  Color, Euler, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, type BufferGeometry, type Object3D,
+} from 'three';
 import type { Chassis } from '../sim/chassis';
 import type { Loadout } from '../sim/loadout';
-import type { MechState } from '../sim/mech';
+import { strideAt, type MechState } from '../sim/mech';
 import { sectionAlive, type Unit } from '../sim/unit';
+import { clamp, wrapAngle, type Vec3 } from '../sim/vec';
+import type { WeaponSpec } from '../sim/weapons';
 import { LEGS, mechParts, vehicleParts, type Paint } from './mechShapes';
 import { armorSurface } from './textures';
 
@@ -18,15 +22,54 @@ function shared() {
   });
 }
 
+/** Damped spring that settles at a goal; gives heavy parts their inertia. */
+class Spring {
+  value = 0;
+  velocity = 0;
+  constructor(private readonly stiffness: number, private readonly damping: number) {}
+
+  step(goal: number, dt: number): number {
+    // Small steps keep stiff springs stable at low frame rates.
+    for (let left = Math.min(dt, 0.1); left > 1e-5; left -= 1 / 120) {
+      const h = Math.min(left, 1 / 120);
+      this.velocity += ((goal - this.value) * this.stiffness - this.velocity * this.damping) * h;
+      this.value += this.velocity * h;
+    }
+    return this.value;
+  }
+}
+
+/** Sink of the body after each footfall: 0 when a foot lands, 1 a third of a step later. */
+export const dip = (cycle: number) => Math.sin(Math.PI * (((cycle * 2) % 1) + (cycle < 0 ? 1 : 0)) ** 0.6);
+
+/** Place of a foot relative to the body: right, up, back, and its turn. */
+interface Foot {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
 interface Leg {
   thigh: Object3D;
   shin: Object3D;
   foot: Object3D;
   side: number;
   phase: number;
+  /** World position while the foot carries weight. */
+  anchor: { x: number; z: number; yaw: number } | null;
+  /** Where the foot left the ground. */
+  from: Foot;
+  now: Foot;
 }
 
-const UP_SPEED = 3;
+const SHOULDER: Record<string, number> = { rys: 1.35, sakal: 2.45, kondor: 1.85, kolos: 3.15 };
+const FALLS = [[1.38, 0], [-1.3, 0], [0.5, 1.25], [0.5, -1.25]] as const;
+const q1 = new Quaternion();
+const q2 = new Quaternion();
+const euler = new Euler();
+const smooth = (t: number) => t * t * (3 - 2 * t);
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /** Model of a unit: a walking mech, a tank or a turret. */
 export class UnitModel {
@@ -34,17 +77,24 @@ export class UnitModel {
   private readonly body = new Group();
   private readonly top = new Group();
   private readonly legs: Leg[] = [];
-  private readonly arms: { la?: Mesh; ra?: Mesh } = {};
+  private readonly arms: { mesh: Mesh; side: number; push: Spring }[] = [];
   private readonly glow: Mesh;
   private burnt = false;
-  private lean = 0;
-  private lastSpeed = 0;
+  private last: { speed: number; heading: number; airborne: boolean; vy: number } | null = null;
+  private turning = 0;
   private air = 0;
-  private bump = 0;
+  private slump = 0;
+  private time = Math.random() * 10;
+  private readonly lean = new Spring(60, 11);
+  private readonly roll = new Spring(60, 11);
+  private readonly crouch = new Spring(70, 9);
+  /** Torso rocking from recoil and hits. */
+  private readonly nod = new Spring(110, 10);
+  private readonly rock = new Spring(110, 10);
 
   constructor(private readonly chassis: Chassis, loadout: Loadout | null, paint: Paint) {
     const m = shared();
-    const mesh = (g: BufferGeometry, material = m.armor as MeshStandardMaterial | MeshBasicMaterial) => {
+    const mesh = (g: BufferGeometry, material: MeshStandardMaterial | MeshBasicMaterial = m.armor) => {
       const x = new Mesh(g, material);
       x.castShadow = x.receiveShadow = material !== m.glow;
       return x;
@@ -54,23 +104,25 @@ export class UnitModel {
     if (loadout) {
       const parts = mechParts(chassis, loadout, paint);
       const spec = LEGS[chassis.id]!;
-      this.body.add(mesh(parts.hips));
       this.glow = mesh(parts.glow, m.glow);
-      this.arms.la = mesh(parts.armL);
-      this.arms.ra = mesh(parts.armR);
-      this.top.add(mesh(parts.torso), this.glow, this.arms.la, this.arms.ra);
+      this.body.add(mesh(parts.hips));
+      this.top.add(mesh(parts.torso), this.glow);
+      for (const [g, side] of [[parts.armL, -1], [parts.armR, 1]] as const) {
+        const arm = mesh(g);
+        this.top.add(arm);
+        this.arms.push({ mesh: arm, side, push: new Spring(160, 16) });
+      }
       for (const side of [-1, 1]) {
-        const thigh = mesh(parts.thigh);
-        const shin = mesh(parts.shin);
-        const foot = mesh(parts.foot);
+        const [thigh, shin, foot] = [mesh(parts.thigh), mesh(parts.shin), mesh(parts.foot)];
         thigh.position.set(side * spec.spread, 0, 0);
-        thigh.scale.x = shin.scale.x = 1;
+        thigh.rotation.order = 'ZXY';
         shin.position.y = -spec.thigh;
         foot.position.y = -spec.shin;
         thigh.add(shin);
         shin.add(foot);
         this.body.add(thigh);
-        this.legs.push({ thigh, shin, foot, side, phase: side < 0 ? 0 : 0.5 });
+        const rest = { x: side * spec.spread, y: 0, z: 0, yaw: 0 };
+        this.legs.push({ thigh, shin, foot, side, phase: side < 0 ? 0 : 0.5, anchor: null, from: rest, now: { ...rest } });
       }
     } else {
       const parts = vehicleParts(chassis, paint);
@@ -80,98 +132,215 @@ export class UnitModel {
     }
   }
 
-  /** `ground` gives the terrain height, so that feet follow slopes. */
-  update(m: MechState, unit: Unit | null, ground: ((x: number, z: number) => number) | null, dt: number): void {
-    const { root, body, top, chassis } = this;
-    root.position.set(m.x, m.y, m.z);
-    root.rotation.set(0, m.heading, 0, 'YXZ');
-    const dead = unit?.deadFor ?? null;
-
-    if (chassis.kind !== 'mech') {
-      body.position.y = chassis.hip;
-      top.rotation.set(m.torsoPitch * 0.8, m.torsoYaw, 0, 'YXZ');
-      if (chassis.kind === 'tank' && ground) {
-        const l = 2.6;
-        const [s, c] = [Math.sin(m.heading), Math.cos(m.heading)];
-        const pitch = Math.atan2(ground(m.x - s * l, m.z - c * l) - ground(m.x + s * l, m.z + c * l), l * 2);
-        const roll = Math.atan2(ground(m.x + c * 2, m.z - s * 2) - ground(m.x - c * 2, m.z + s * 2), 4);
-        root.rotation.set(pitch, m.heading, roll, 'YXZ');
-      }
-      if (dead !== null) {
-        this.burn();
-        const t = Math.min(1, dead * 2);
-        top.rotation.z = t * 0.35;
-        top.rotation.x = -t * 0.2;
-        body.position.y = chassis.hip - t * 0.3;
-      }
-      return;
-    }
-
-    if (this.arms.la) this.arms.la.visible = !unit || sectionAlive(unit, 'la');
-    if (this.arms.ra) this.arms.ra.visible = !unit || sectionAlive(unit, 'ra');
-
-    const acceleration = dt > 0 ? (m.speed - this.lastSpeed) / dt : 0;
-    this.lastSpeed = m.speed;
-    this.lean += (Math.max(-0.1, Math.min(0.1, -acceleration * 0.006)) - this.lean) * Math.min(1, dt * 5);
-    this.air += ((m.airborne ? 1 : 0) - this.air) * Math.min(1, dt * 7);
-
-    const spec = LEGS[chassis.id]!;
-    const stride = Math.min(1, Math.abs(m.speed) / UP_SPEED) * (1 - this.air);
-    const cycle = m.walked / chassis.stride;
-    const beat = Math.abs(Math.cos(cycle * Math.PI * 2));
-    this.bump = beat ** 3 * 0.34 * stride;
-    const crouch = 0.12 + stride * 0.14;
-    const hip = chassis.hip - crouch - this.bump;
-    body.position.set(Math.sin(cycle * Math.PI * 2) * 0.16 * stride, hip, 0);
-    body.rotation.set(this.lean, 0, Math.sin(cycle * Math.PI * 2) * 0.025 * stride);
-    top.rotation.set(m.torsoPitch, m.torsoYaw, 0, 'YXZ');
-
-    const reach = spec.thigh + spec.shin - 0.03;
-    const step = Math.min(chassis.stride * 0.3, reach * 0.62);
-    const [sin, cos] = [Math.sin(m.heading), Math.cos(m.heading)];
-    for (const leg of this.legs) {
-      const p = (((cycle + leg.phase) % 1) + 1) % 1;
-      const duty = 0.56;
-      const planted = p < duty;
-      const t = planted ? p / duty : (p - duty) / (1 - duty);
-      let z = planted ? -step + 2 * step * t : step - 2 * step * (t * t * (3 - 2 * t));
-      let lift = planted ? 0 : Math.sin(t * Math.PI) * reach * 0.27;
-      z *= stride;
-      lift *= stride;
-      const toe = planted ? 0 : Math.sin(t * Math.PI) * 0.5 * stride;
-      if (this.air > 0.01) {
-        z += (leg.side * 0.35 + 0.5 - z) * this.air;
-        lift += (0.75 - lift) * this.air;
-      }
-      let slope = 0;
-      if (ground && !m.airborne && dead === null) {
-        const wx = m.x + cos * leg.side * spec.spread + sin * z;
-        const wz = m.z - sin * leg.side * spec.spread + cos * z;
-        slope = Math.max(-1.1, Math.min(1.1, ground(wx, wz) - m.y));
-      }
-      this.solve(leg, z, spec.ankle + lift + slope - hip, toe - this.air * 0.4);
-    }
-
-    if (dead !== null) {
-      if (dead > 0.12) this.burn();
-      const fall = Math.min(1, dead / 1.5) ** 2.2;
-      root.rotation.x = fall * 1.36;
-      root.position.y += fall * chassis.radius * 0.5;
-      top.rotation.z = fall * 0.3;
-    }
+  /** Kick of a weapon; the arm that holds it slides back. */
+  recoil(w: WeaponSpec, from: Vec3): void {
+    const strength = w.shot === 'shell' ? w.size : w.shot === 'slug' ? 3 : w.shot === 'plasma' ? 1.5 : w.type === 'missile' ? 0.22 : w.shot === 'bullet' ? 0.16 : 0;
+    if (strength === 0) return;
+    const { x, z } = this.root.position;
+    const yaw = this.root.rotation.y + this.top.rotation.y;
+    const side = (from.x - x) * Math.cos(yaw) - (from.z - z) * Math.sin(yaw);
+    const k = strength * (60 / (this.chassis.tons + 25));
+    this.nod.velocity += k * 0.3;
+    this.rock.velocity -= Math.sign(side) * k * 0.16;
+    const arm = this.arms.find((a) => a.side === Math.sign(side) && Math.abs(side) > this.chassis.radius * 0.72);
+    if (arm) arm.push.velocity += strength * 2.4;
   }
 
-  /** Two-bone inverse kinematics in the plane of the leg. */
-  private solve(leg: Leg, z: number, y: number, toe: number): void {
-    const { thigh: a, shin: b } = LEGS[this.chassis.id]!;
-    const d = Math.max(Math.abs(a - b) + 0.05, Math.min(a + b - 0.02, Math.hypot(z, y)));
-    const toFoot = Math.atan2(-z, -y);
-    const hipAngle = Math.acos((a * a + d * d - b * b) / (2 * a * d));
-    const knee = Math.PI - Math.acos((a * a + b * b - d * d) / (2 * a * b));
-    const forward = this.chassis.legs === 'human' ? 1 : -1;
-    leg.thigh.rotation.x = toFoot + hipAngle * forward - this.lean;
-    leg.shin.rotation.x = -knee * forward;
-    leg.foot.rotation.x = -(leg.thigh.rotation.x + leg.shin.rotation.x) - toe;
+  flinch(damage: number, at: Vec3): void {
+    const { x, z } = this.root.position;
+    const yaw = this.root.rotation.y + this.top.rotation.y;
+    const k = Math.min(1.2, damage * 0.045) * (70 / (this.chassis.tons + 20));
+    this.nod.velocity += k * Math.sign(-(at.x - x) * Math.sin(yaw) - (at.z - z) * Math.cos(yaw) || 1) * 0.8;
+    this.rock.velocity -= k * Math.sign((at.x - x) * Math.cos(yaw) - (at.z - z) * Math.sin(yaw) || 1) * 0.6;
+  }
+
+  /** `ground` gives the terrain height, so that feet follow slopes. */
+  update(m: MechState, unit: Unit | null, ground: ((x: number, z: number) => number) | null, dt: number): void {
+    const last = this.last ?? { speed: m.speed, heading: m.heading, airborne: m.airborne, vy: 0 };
+    const acceleration = dt > 0 ? (m.speed - last.speed) / dt : 0;
+    const turn = dt > 0 ? wrapAngle(m.heading - last.heading) / dt : 0;
+    this.turning += (turn - this.turning) * Math.min(1, dt * 9);
+    if (last.airborne && !m.airborne) this.crouch.velocity += Math.min(9, 1.5 - last.vy * 0.42);
+    this.last = { speed: m.speed, heading: m.heading, airborne: m.airborne, vy: m.airborne ? m.vy : 0 };
+    this.time += dt;
+
+    this.root.position.set(m.x, m.y, m.z);
+    this.root.rotation.set(0, m.heading, 0, 'YXZ');
+    const nod = this.nod.step(0, dt);
+    const rock = this.rock.step(0, dt);
+    if (this.chassis.kind === 'mech') this.updateMech(m, unit, ground, acceleration, nod, rock, dt);
+    else this.updateVehicle(m, unit, ground, acceleration, nod, rock, dt);
+  }
+
+  private updateVehicle(m: MechState, unit: Unit | null, ground: ((x: number, z: number) => number) | null, acceleration: number, nod: number, rock: number, dt: number): void {
+    const { root, body, top, chassis } = this;
+    body.position.y = chassis.hip;
+    top.rotation.set(m.torsoPitch * 0.8, m.torsoYaw, 0, 'YXZ');
+    if (chassis.kind === 'tank') {
+      let pitch = this.lean.step(clamp(acceleration * 0.006, -0.08, 0.08), dt) + nod * 0.5;
+      let roll = this.roll.step(clamp(this.turning * m.speed * 0.004, -0.06, 0.06), dt) + rock * 0.4;
+      // Rattle over rough ground
+      pitch += Math.sin(this.time * 17) * 0.004 * Math.min(1, Math.abs(m.speed) / 6);
+      if (ground) {
+        const l = 2.6;
+        const [s, c] = [Math.sin(m.heading), Math.cos(m.heading)];
+        pitch += Math.atan2(ground(m.x - s * l, m.z - c * l) - ground(m.x + s * l, m.z + c * l), l * 2);
+        roll += Math.atan2(ground(m.x + c * 2, m.z - s * 2) - ground(m.x - c * 2, m.z + s * 2), 4);
+      }
+      root.rotation.set(pitch, m.heading, roll, 'YXZ');
+    } else top.rotation.x += nod;
+    const dead = unit?.deadFor ?? null;
+    if (dead === null) return;
+    this.burn();
+    const t = Math.min(1, dead * 2.2);
+    // The turret is thrown up and lands crooked.
+    top.position.y = Math.max(0, dead * 7 - dead * dead * 9);
+    top.rotation.z = t * 0.35;
+    top.rotation.x = -t * 0.2;
+    body.position.y = chassis.hip - t * 0.3;
+  }
+
+  private updateMech(m: MechState, unit: Unit | null, ground: ((x: number, z: number) => number) | null, acceleration: number, nod: number, rock: number, dt: number): void {
+    const { root, body, top, chassis } = this;
+    const spec = LEGS[chassis.id]!;
+    const dead = unit?.deadFor ?? null;
+    const ease = (rate: number) => Math.min(1, dt * rate);
+    this.air += ((m.airborne ? 1 : 0) - this.air) * ease(m.airborne ? 6 : 14);
+    this.slump += ((unit?.shutdown || dead !== null ? 1 : 0) - this.slump) * ease(unit?.shutdown ? 2.2 : 3.5);
+
+    const speed = Math.abs(m.speed);
+    const pace = Math.min(1, speed / 4) * (1 - this.air);
+    const run = Math.min(1, speed / 24) * (1 - this.air);
+    const shuffle = Math.min(1, Math.abs(this.turning) * 1.6) * (1 - pace) * (1 - this.air);
+    const effort = Math.max(pace, shuffle * 0.45);
+    const weight = 0.7 + chassis.tons / 160;
+    const wave = Math.sin(m.cycle * Math.PI * 2);
+    const breath = Math.sin(this.time * 1.1);
+
+    const press = clamp(this.crouch.step(0, dt), -0.25, 1.5);
+    const buckle = dead === null ? 0 : Math.min(1, dead / 0.5) * 0.9;
+    const hip = chassis.hip - 0.14 - pace * 0.2 - dip(m.cycle) * 0.32 * weight * effort - press - this.slump * 0.4 - buckle + breath * 0.012;
+    const lean = this.lean.step(clamp(-acceleration * 0.0065, -0.13, 0.13) - run * 0.07 * Math.sign(m.speed) - this.air * clamp(m.speed * 0.012, -0.16, 0.16), dt);
+    const roll = this.roll.step(clamp(this.turning * m.speed * 0.0055, -0.11, 0.11) - wave * 0.028 * effort, dt);
+    // Weight moves over the leg that stands; the hips turn with the stride.
+    const swing = Math.cos(m.cycle * Math.PI * 2) * 0.075 * pace;
+    body.position.set(-wave * 0.2 * spec.spread * effort, hip, 0);
+    body.rotation.set(lean, swing, roll, 'YXZ');
+    top.rotation.set(
+      m.torsoPitch - lean * 0.75 + nod - this.slump * 0.2 - press * 0.1 + breath * 0.004, m.torsoYaw - swing, rock - roll * 0.6, 'YXZ',
+    );
+
+    for (const arm of this.arms) {
+      arm.mesh.visible = !unit || sectionAlive(unit, arm.side < 0 ? 'la' : 'ra');
+      const a = Math.cos(m.cycle * Math.PI * 2) * 0.05 * pace * arm.side - this.slump * 0.5 + press * 0.07 + breath * 0.006 * arm.side + this.air * 0.07;
+      const y = SHOULDER[chassis.id]!;
+      arm.mesh.rotation.x = a;
+      arm.mesh.position.set(0, y * (1 - Math.cos(a)), -y * Math.sin(a) + clamp(arm.push.step(0, dt), -0.1, 0.7));
+    }
+
+    const reach = spec.thigh + spec.shin - 0.05;
+    const drop = hip - spec.ankle;
+    // As far as the foot can go with the body at this height
+    const farthest = Math.sqrt(Math.max(0.5, reach * reach - drop * drop)) * 0.97;
+    const stride = strideAt(chassis, m.speed);
+    const duty = clamp((2 * farthest) / stride, 0.3, 0.64);
+    const step = Math.min(farthest, (duty * stride) / 2) * pace * Math.sign(m.speed || 1);
+    const [sin, cos] = [Math.sin(m.heading), Math.cos(m.heading)];
+    const cycles = dt > 0 ? speed / stride : 0;
+    const lead = clamp(this.turning * (duty / Math.max(0.5, cycles + shuffle)) * 0.5, -0.35, 0.35);
+
+    for (const leg of this.legs) {
+      const p = (((m.cycle + leg.phase) % 1) + 1) % 1;
+      const home = leg.side * spec.spread * (1 - run * 0.28);
+      const standing = effort < 0.03 && !m.airborne;
+      const down = (standing ? leg.anchor !== null || leg.now.y < 0.05 : m.speed >= 0 ? p < duty : p > 1 - duty) && !m.airborne && dead === null;
+      let f: Foot;
+      let toe = 0;
+      if (down) {
+        leg.anchor ??= { x: m.x + leg.now.x * cos + leg.now.z * sin, z: m.z - leg.now.x * sin + leg.now.z * cos, yaw: m.heading + leg.now.yaw };
+        const { x, z, yaw } = leg.anchor;
+        // The foot stays where it was put; the body moves over it.
+        f = { x: (x - m.x) * cos - (z - m.z) * sin, y: 0, z: (x - m.x) * sin + (z - m.z) * cos, yaw: wrapAngle(yaw - m.heading) };
+        const far = farthest * 1.12;
+        if (Math.abs(f.z) > far || Math.abs(f.x - home) > 1.6 || Math.abs(f.yaw) > 0.8) {
+          f.z = clamp(f.z, -far, far);
+          f.x = home + clamp(f.x - home, -1.6, 1.6);
+          f.yaw = clamp(f.yaw, -0.8, 0.8);
+          leg.anchor = { x: m.x + f.x * cos + f.z * sin, z: m.z - f.x * sin + f.z * cos, yaw: m.heading + f.yaw };
+        }
+        leg.from = f;
+        // The heel lifts at the end of a stride.
+        toe = smooth(clamp((f.z * Math.sign(m.speed || 1) - farthest * 0.45) / farthest, 0, 1)) * 0.45 * pace;
+      } else {
+        leg.anchor = null;
+        const t = clamp(m.speed >= 0 ? (p - duty) / (1 - duty) : 1 - p / (1 - duty), 0, 1);
+        const k = smooth(t);
+        f = {
+          x: mix(leg.from.x, home, k), z: mix(leg.from.z, -step, k), yaw: mix(leg.from.yaw, lead, k),
+          y: Math.sin(Math.PI * t ** 0.8) * reach * (0.07 + 0.12 * pace + 0.09 * run) * Math.min(1, effort * 1.6),
+        };
+        toe = Math.sin(Math.PI * Math.min(1, t * 1.15)) * 0.55 * pace - smooth(clamp((t - 0.7) / 0.3, 0, 1)) * 0.2 * pace;
+        if (this.air > 0.01 || dead !== null) {
+          // Legs trail behind in flight and reach for the ground before landing.
+          const falling = clamp(-m.vy / 12, 0, 1);
+          const w = Math.max(this.air, dead === null ? 0 : 1);
+          const hang: Foot = { x: home * 1.12, y: mix(1.05, 0.35, falling), z: mix(1.15, -0.25, falling) + leg.side * 0.4 * (1 - falling), yaw: 0 };
+          if (dead !== null) Object.assign(hang, { y: 0, z: leg.side * 0.7 });
+          f = { x: mix(f.x, hang.x, w), y: mix(f.y, hang.y, w), z: mix(f.z, hang.z, w), yaw: mix(f.yaw, hang.yaw, w) };
+          toe = mix(toe, dead !== null ? 0 : mix(0.75, -0.1, falling), w);
+          leg.from = { ...f, y: 0 };
+        }
+      }
+      leg.now = f;
+
+      let lift = 0;
+      let tilt = 0;
+      if (ground && !m.airborne && dead === null) {
+        const [wx, wz] = [m.x + f.x * cos + f.z * sin, m.z - f.x * sin + f.z * cos];
+        const h = ground(wx, wz);
+        lift = clamp(h - m.y, -0.9, 1.6);
+        tilt = clamp(Math.atan2(ground(wx - sin, wz - cos) - h, 1), -0.6, 0.6) * (down ? 1 : 0.4);
+      }
+      this.solve(leg, f, spec.ankle + f.y + lift, tilt - toe);
+    }
+
+    if (dead === null) return;
+    if (dead > 0.12) this.burn();
+    const [pitch, side] = FALLS[(unit?.id ?? 0) % FALLS.length]!;
+    const t = clamp((dead - 0.35) / 1.25, 0, 1);
+    // Accelerating fall with one small bounce
+    const after = clamp((dead - 1.6) / 0.45, 0, 1);
+    const fall = t ** 2.6 - Math.sin(after * Math.PI) * 0.045;
+    root.rotation.x = -pitch * fall;
+    root.rotation.z = side * fall;
+    root.position.y += fall * chassis.radius * 0.45;
+    top.rotation.z += fall * 0.25;
+  }
+
+  /** Two-bone inverse kinematics from the hip to a foot given relative to the unit. */
+  private solve(leg: Leg, f: Foot, height: number, pitch: number): void {
+    const { thigh: a, shin: b, spread } = LEGS[this.chassis.id]!;
+    const { position: hip, rotation: tilt } = this.body;
+    // Into the frame of the leaning body; the angles are small.
+    const x0 = f.x - hip.x;
+    const y0 = height - hip.y;
+    const x1 = x0 * Math.cos(tilt.y) - f.z * Math.sin(tilt.y);
+    const z1 = x0 * Math.sin(tilt.y) + f.z * Math.cos(tilt.y);
+    const y2 = y0 * Math.cos(tilt.x) + z1 * Math.sin(tilt.x);
+    const z = -y0 * Math.sin(tilt.x) + z1 * Math.cos(tilt.x);
+    const x = x1 * Math.cos(tilt.z) + y2 * Math.sin(tilt.z) - leg.side * spread;
+    const y = -x1 * Math.sin(tilt.z) + y2 * Math.cos(tilt.z);
+
+    const down = Math.max(0.3, Math.hypot(x, y));
+    const d = clamp(Math.hypot(z, down), Math.abs(a - b) + 0.05, a + b - 0.02);
+    const hipAngle = Math.acos(clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1));
+    const knee = Math.PI - Math.acos(clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1));
+    const bend = this.chassis.legs === 'human' ? 1 : -1;
+    leg.thigh.rotation.set(Math.atan2(-z, down) + hipAngle * bend, 0, Math.atan2(x, -y), 'ZXY');
+    leg.shin.rotation.x = -knee * bend;
+    // The sole keeps its own angle whatever the leg does.
+    q1.copy(this.body.quaternion).multiply(leg.thigh.quaternion).multiply(leg.shin.quaternion).invert();
+    leg.foot.quaternion.copy(q1).multiply(q2.setFromEuler(euler.set(pitch, f.yaw, 0, 'YXZ')));
   }
 
   private burn(): void {
