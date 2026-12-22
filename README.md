@@ -17,17 +17,21 @@ npm run build    # kontrola typov a produkčný build do dist/
 
 Push do `main` spustí testy a zverejní hru na GitHub Pages.
 
+Anglické hlasy sú nahrávky v `src/audio/lines.json`. Po zmene hlášky ich znova vytvorí `python3 scripts/voice.py` (treba `flite` a `ffmpeg`). Texty sú v kóde po anglicky, slovenský preklad je v `src/i18n.ts`.
+
 ## Ovládanie
 
 | Akcia | Ovládač | Klávesnica |
 |---|---|---|
 | Chôdza a otáčanie nôh | ľavá páčka | W S A D |
-| Torzo a mierenie | pravá páčka | šípky |
-| Vycentrovať torzo | R3 | X |
-| Laser | RT / R2 | J |
-| Kanón | LT / L2 | K |
-| Rakety | RB / R1 | L |
-| Kamera | Y / △ | C |
-| Štart, pokračovať | A / ✕ | Enter |
-| Pauza | Menu / Options | Esc |
-| Diagnostika a report | View / Create | P |
+| Mierenie trupom | pravá páčka | šípky |
+| Vycentrovať trup | R3 | X |
+| Zbraňové skupiny 1 až 4 | RT LT RB LB | J K L U |
+| Skokové motory | A (držať) | medzerník |
+| Vypustiť chladivo | B (držať) | F |
+| Vybrať cieľ / postupná paľba | X / podržať X | T / G |
+| Kokpit alebo pohľad zvonka | Y | C |
+| Priblíženie / tempomat | L3 / podržať L3 | Z / V |
+| Nočné videnie, termovízia / výkon | View / podržať View | N / P |
+| Wingman: útoč, za mnou, stoj, voľne | D-pad ↑ ↓ ← → | 1 2 3 4 |
+| Pauza | Menu | Esc |

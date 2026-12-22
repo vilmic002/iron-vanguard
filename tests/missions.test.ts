@@ -1,18 +1,44 @@
 import { describe, expect, it } from 'vitest';
 import { defaultLoadout } from '../src/sim/loadout';
 import { MISSION_IDS, MISSIONS, createArena, type MissionId } from '../src/sim/missions';
-import { NO_INPUT } from '../src/sim/battle';
+import { NO_INPUT, type PlayerInput } from '../src/sim/battle';
 import { missionBattle, run } from './helpers';
 
 const PLACES: Record<MissionId, { x: number; z: number }[]> = {
   canyon: [{ x: 90, z: -400 }, { x: -330, z: -120 }, { x: 420, z: -300 }],
   icefield: [{ x: 0, z: -430 }, { x: 330, z: -330 }, { x: -340, z: -300 }],
   harbor: [{ x: 0, z: -330 }, { x: 330, z: 60 }],
+  training: [{ x: 0, z: 190 }, { x: 0, z: 60 }],
   arena: [{ x: 300, z: 0 }, { x: -300, z: 0 }],
 };
 
 describe('missions', () => {
-  it.each(MISSION_IDS)('%s: every important place can be reached', (id) => {
+  it('training can be finished step by step', () => {
+    const b = missionBattle('training', defaultLoadout('sakal'), 1);
+    const say = (c: Partial<PlayerInput>, seconds: number, controls: Partial<PlayerInput['controls']> = {}) => run(b, { ...NO_INPUT, ...c, controls: { ...NO_INPUT.controls, ...controls } }, seconds);
+    const lesson = () => b.objectives.find((o) => o.state === 'active')?.text ?? '';
+    const reached: string[] = [];
+    for (let i = 0; i < 900 && b.phase === 'fighting'; i++) {
+      const l = lesson();
+      if (l && reached.at(-1) !== l) reached.push(l);
+      if (l.startsWith('Left stick')) say({}, 0.3, { throttle: 1 });
+      else if (l.startsWith('Right stick')) say({}, 0.3, { torsoYaw: 1 });
+      else if (l.startsWith('R3')) say({}, 0.3, { centerTorso: true });
+      else if (l.startsWith('X:')) b.selectTarget(), say({}, 0.3);
+      else if (l.startsWith('B:')) say({ flush: true }, 0.3);
+      else if (l.startsWith('A:')) say({}, 0.3, { jets: true });
+      else if (l.startsWith('Y:')) (b.cameraMode = b.cameraMode === 'chase' ? 'cockpit' : 'chase'), say({}, 0.3);
+      else if (l.startsWith('D-pad')) b.selectTarget(), b.command('attack'), say({}, 0.3);
+      else {
+        if (l.includes('destroy') || l.startsWith('Destroy')) { const u = b.hostiles()[0]; if (u) u.deadFor = 0; b.record.kills++; }
+        say({}, 0.3);
+      }
+    }
+    expect(b.phase, reached.join(' | ')).toBe('won');
+    expect(reached.length).toBe(10);
+  });
+
+  it.each([...MISSION_IDS, 'training'] as const)('%s: every important place can be reached', (id) => {
     const m = MISSIONS[id];
     const arena = createArena(m);
     for (const p of PLACES[id]) expect(arena.pathLength('t', p, m.start, 0), JSON.stringify(p)).not.toBeNull();

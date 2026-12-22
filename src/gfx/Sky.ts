@@ -1,4 +1,4 @@
-import { BackSide, Color, Mesh, Scene, ShaderMaterial, SphereGeometry, Vector3, type PMREMGenerator, type Texture } from 'three';
+import { BackSide, Color, Mesh, Scene, ShaderMaterial, SphereGeometry, Vector3, type PMREMGenerator, type Texture, WebGLRenderTarget } from 'three';
 import type { BiomeLook } from './biomes';
 
 const VERTEX = /* glsl */ `
@@ -70,7 +70,7 @@ export class Sky {
   }
 
   /** Reflections and ambient light that match the sky. */
-  environment(generator: PMREMGenerator): Texture {
+  environment(generator: PMREMGenerator): WebGLRenderTarget {
     const scene = new Scene();
     const copy = this.mesh.clone();
     copy.material = this.mesh.material.clone();
@@ -79,6 +79,6 @@ export class Sky {
     scene.add(copy);
     const target = generator.fromScene(scene, 0.03, 1, 1000);
     copy.material.dispose();
-    return target.texture;
+    return target;
   }
 }

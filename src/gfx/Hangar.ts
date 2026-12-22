@@ -6,7 +6,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CHASSIS } from '../sim/chassis';
 import type { Loadout } from '../sim/loadout';
 import type { MechState } from '../sim/mech';
-import type { Crt } from './Crt';
+import type { Filter } from './Filter';
 import { PAINTS } from './mechShapes';
 import { ShapeBuilder } from './shapes';
 import { armorSurface } from './textures';
@@ -29,7 +29,7 @@ export class Hangar {
   private shift = 0;
   private time = 0;
 
-  constructor(private readonly renderer: WebGLRenderer, private readonly crt: Crt) {
+  constructor(private readonly renderer: WebGLRenderer, private readonly filter: Filter) {
     const { scene } = this;
     scene.background = new Color(0x0b0d10);
     scene.fog = new Fog(0x0b0d10, 26, 75);
@@ -91,8 +91,8 @@ export class Hangar {
   render(dt: number, aspect: number, workshop: boolean): void {
     this.time += dt;
     const ease = Math.min(1, dt * 4);
-    this.shift += ((workshop ? 0.23 : 0) - this.shift) * ease;
-    this.distance += ((workshop ? this.height * 2.05 : this.height * 1.9 + 2) - this.distance) * ease;
+    this.shift += ((workshop ? 0.27 : -0.13) - this.shift) * ease;
+    this.distance += ((workshop ? this.height * 2.5 : this.height * 2.35 + 2) - this.distance) * ease;
     this.table.rotation.y = workshop ? Math.PI + 0.5 + this.time * 0.35 : Math.PI + 0.5 + Math.sin(this.time * 0.12) * 0.5;
     this.model?.update(STILL, null, null, dt);
     this.welding.intensity = Math.sin(this.time * 0.9) > 0.6 && Math.random() < 0.6 ? 160 : 0;
@@ -108,6 +108,7 @@ export class Hangar {
     renderer.toneMappingExposure = 1.5;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFShadowMap;
-    this.crt.through(renderer, () => renderer.render(this.scene, camera));
+    this.filter.vision = 0;
+    this.filter.through(renderer, () => renderer.render(this.scene, camera));
   }
 }

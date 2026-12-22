@@ -67,8 +67,8 @@ describe('loadouts', () => {
   it('rejects overweight, unarmed and mismatched mechs', () => {
     const l = defaultLoadout('rys');
     l.sinks = 15;
-    expect(problems(l)[0]).toContain('Preťažený');
-    expect(problems(only('rys', 'ra1', null))).toContain('Žiadna zbraň');
+    expect(problems(l)[0]).toContain('Overweight');
+    expect(problems(only('rys', 'ra1', null))).toContain('No weapons');
     expect(fits(CHASSIS.rys.hardpoints[0]!, 'gauss')).toBe(false);
   });
   it('trades engine weight for speed', () => {

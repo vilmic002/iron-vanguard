@@ -1,17 +1,18 @@
+import { t } from '../i18n';
 import { CHASSIS, type Chassis, type ChassisId, type Hardpoint } from './chassis';
 import { WEAPONS, WEAPON_IDS, type WeaponId } from './weapons';
 
 export const MODULES = {
-  radar: { name: 'Vylepšený radar', tons: 1, text: 'Dosah radaru 900 m namiesto 600 m' },
-  computer: { name: 'Zameriavací počítač', tons: 2, text: 'Navádzané rakety zameria dvakrát rýchlejšie' },
-  jammer: { name: 'Rušička', tons: 1.5, text: 'Nepriatelia mieria menej presne a zameriavajú pomalšie' },
-  interceptor: { name: 'Protiraketový systém', tons: 1.5, text: 'Zostreľuje prilietajúce rakety' },
-  coolant: { name: 'Zásobník chladiva', tons: 1, text: 'Dvojnásobná zásoba chladiva' },
+  radar: { name: 'Advanced radar', tons: 1, text: 'Radar range 900 m instead of 600 m' },
+  computer: { name: 'Targeting computer', tons: 2, text: 'Guided missiles lock on twice as fast' },
+  jammer: { name: 'Jammer', tons: 1.5, text: 'Enemies aim less accurately and lock on more slowly' },
+  interceptor: { name: 'Anti-missile system', tons: 1.5, text: 'Shoots down incoming missiles' },
+  coolant: { name: 'Coolant tank', tons: 1, text: 'Twice as much coolant' },
 } as const;
 export type ModuleId = keyof typeof MODULES;
 export const MODULE_IDS = Object.keys(MODULES) as ModuleId[];
 
-export const ENGINES = ['Úsporný', 'Slabší', 'Štandardný', 'Výkonný', 'Pretekársky'] as const;
+export const ENGINES = ['Economy', 'Light', 'Standard', 'High output', 'Racing'] as const;
 export const BASE_SINKS = 10;
 export const MAX_EXTRA_SINKS = 15;
 export type Group = 1 | 2 | 3 | 4;
@@ -75,12 +76,12 @@ export function defaultLoadout(chassis: ChassisId): Loadout {
 export function problems(l: Loadout): string[] {
   const c = CHASSIS[l.chassis];
   const list: string[] = [];
-  if (freeTons(l) < 0) list.push(`Preťažený o ${-freeTons(l)} t`);
-  if (!Object.values(l.weapons).some(Boolean)) list.push('Žiadna zbraň');
-  if (l.armor > c.maxArmor || l.jets > c.maxJets || l.modules.length > c.moduleSlots) list.push('Neplatná výbava');
+  if (freeTons(l) < 0) list.push(t('Overweight by {0} t', -freeTons(l)));
+  if (!Object.values(l.weapons).some(Boolean)) list.push('No weapons');
+  if (l.armor > c.maxArmor || l.jets > c.maxJets || l.modules.length > c.moduleSlots) list.push('Invalid loadout');
   for (const h of c.hardpoints) {
     const id = l.weapons[h.id];
-    if (id && !fits(h, id)) list.push('Neplatná výbava');
+    if (id && !fits(h, id)) list.push('Invalid loadout');
   }
   return list;
 }

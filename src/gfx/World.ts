@@ -1,6 +1,6 @@
 import {
   ACESFilmicToneMapping, Color, DirectionalLight, Fog, HemisphereLight, Mesh, PCFShadowMap, PMREMGenerator, PerspectiveCamera, Scene,
-  Vector3, WebGLRenderer, type Material, type Object3D, type Texture,
+  Vector3, WebGLRenderer, type Material, type Object3D, type Texture, WebGLRenderTarget,
 } from 'three';
 import type { Arena } from '../sim/arena';
 import type { Battle, BattleEvent, Projectile } from '../sim/battle';
@@ -12,7 +12,7 @@ import type { Unit } from '../sim/unit';
 import { clamp, distance2d, towards, wrapAngle, type Vec3 } from '../sim/vec';
 import { BIOMES, type BiomeLook } from './biomes';
 import { Buildings } from './Buildings';
-import type { Crt } from './Crt';
+import type { Filter, Vision } from './Filter';
 import { Cockpit } from './Cockpit';
 import type { Shot } from './cinema';
 import { Dropship } from './Dropship';
@@ -22,7 +22,7 @@ import { BOSS_PAINT, ENEMY_PAINT, PAINTS } from './mechShapes';
 import { Scenery } from './Scenery';
 import { Sky } from './Sky';
 import { cloudTexture, groundSurfaces, spriteTexture } from './textures';
-import { Spring, UnitModel, dip } from './UnitModel';
+import { Spring, UnitModel, dip, glowWarm } from './UnitModel';
 
 /** What the pilot's place shows besides the world. */
 export interface CockpitState {
@@ -62,6 +62,7 @@ export class World {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(FOV, 2, 0.4, 1700);
   zoom = false;
+  vision: Vision = 0;
   private zoomed = 1;
   private readonly look: BiomeLook;
   private readonly sky: Sky;
@@ -71,7 +72,7 @@ export class World {
   private readonly scenery: Scenery;
   private readonly cockpit: Cockpit;
   private readonly models = new Map<number, UnitModel>();
-  private readonly environment: Texture;
+  private readonly environment: WebGLRenderTarget;
   private flash = 0;
   /** Jolts of the pilot's head, and the cabin that follows the view with a delay. */
   private readonly jolt = { pitch: new Spring(150, 12), roll: new Spring(130, 11), push: new Spring(120, 13) };
@@ -83,7 +84,7 @@ export class World {
   private shake = 0;
   private time = 0;
 
-  constructor(private readonly renderer: WebGLRenderer, private readonly arena: Arena, mission: MissionDef, chassis: ChassisId, private readonly crt: Crt) {
+  constructor(private readonly renderer: WebGLRenderer, private readonly arena: Arena, mission: MissionDef, chassis: ChassisId, private readonly filter: Filter) {
     const look = (this.look = BIOMES[arena.terrain.biome]);
     clouds ??= cloudTexture();
     sprites ??= spriteTexture();
@@ -91,7 +92,7 @@ export class World {
     const generator = new PMREMGenerator(renderer);
     this.environment = this.sky.environment(generator);
     generator.dispose();
-    this.scene.environment = this.environment;
+    this.scene.environment = this.environment.texture;
     this.scene.environmentIntensity = look.environment;
     this.scene.fog = new Fog(new Color(look.horizon).lerp(new Color(look.haze), 0.5), look.fogNear, look.fogFar);
     this.scene.add(new HemisphereLight(look.skyLight, look.groundLight, look.ambient));
@@ -108,7 +109,7 @@ export class World {
     this.buildings = new Buildings(arena, look.night);
     this.effects = new Effects(sprites, { near: look.fogNear, far: look.fogFar }, look.dust);
     this.scenery = new Scenery(arena, look, surfaces.rock, [mission.start, ...mission.flats]);
-    this.cockpit = new Cockpit(chassis, look, this.environment);
+    this.cockpit = new Cockpit(chassis, look, this.environment.texture);
     this.scene.add(this.sky.mesh, buildGround(arena.terrain, surfaces), this.buildings.group, this.scenery.group, this.effects.group, this.camera);
   }
 
@@ -193,13 +194,16 @@ export class World {
 
   private show(inside: boolean): void {
     this.renderer.toneMapping = ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = this.look.exposure;
+    this.renderer.toneMappingExposure = this.look.exposure * [1, this.look.night ? 4 : 0.75, this.look.night ? 0.8 : 0.3][this.vision]!;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
-    this.crt.through(this.renderer, () => {
-      this.renderer.render(this.scene, this.camera);
-      if (inside) this.cockpit.render(this.renderer);
-    });
+    this.filter.vision = this.vision;
+    glowWarm(this.vision === 2 ? (this.look.night ? 1.6 : 4) : 0);
+    this.filter.through(this.renderer, () => this.renderer.render(this.scene, this.camera), inside ? () => {
+      this.renderer.toneMappingExposure = this.look.exposure;
+      this.cockpit.render(this.renderer);
+    } : undefined);
+    glowWarm(0);
   }
 
   private moveSun(at: MechState): void {

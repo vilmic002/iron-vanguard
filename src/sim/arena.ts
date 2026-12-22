@@ -3,18 +3,18 @@ import { clamp, type Vec2, type Vec3 } from './vec';
 
 /** Footprint and height in metres, and hit points. */
 export const BUILDINGS = {
-  towerA: { name: 'Mrakodrap', w: 26, d: 26, h: 74, hp: 260 },
-  towerB: { name: 'Výšková budova', w: 22, d: 32, h: 48, hp: 200 },
-  blockA: { name: 'Obytný blok', w: 34, d: 22, h: 26, hp: 130 },
-  blockB: { name: 'Kancelárie', w: 26, d: 26, h: 17, hp: 100 },
-  factory: { name: 'Továreň', w: 38, d: 26, h: 14, hp: 140 },
-  hangar: { name: 'Hangár', w: 32, d: 28, h: 14, hp: 130 },
-  barracks: { name: 'Ubytovňa', w: 24, d: 11, h: 7, hp: 50 },
-  fuel: { name: 'Palivová nádrž', w: 13, d: 13, h: 11, hp: 45 },
-  comms: { name: 'Komunikačná veža', w: 9, d: 9, h: 36, hp: 60 },
-  generator: { name: 'Generátor', w: 17, d: 12, h: 10, hp: 90 },
-  reactor: { name: 'Reaktor', w: 26, d: 26, h: 24, hp: 420 },
-  crates: { name: 'Kontajnery', w: 13, d: 6, h: 6, hp: 25 },
+  towerA: { name: 'Skyscraper', w: 26, d: 26, h: 74, hp: 260 },
+  towerB: { name: 'High-rise', w: 22, d: 32, h: 48, hp: 200 },
+  blockA: { name: 'Apartment block', w: 34, d: 22, h: 26, hp: 130 },
+  blockB: { name: 'Offices', w: 26, d: 26, h: 17, hp: 100 },
+  factory: { name: 'Factory', w: 38, d: 26, h: 14, hp: 140 },
+  hangar: { name: 'Hangar', w: 32, d: 28, h: 14, hp: 130 },
+  barracks: { name: 'Barracks', w: 24, d: 11, h: 7, hp: 50 },
+  fuel: { name: 'Fuel tank', w: 13, d: 13, h: 11, hp: 45 },
+  comms: { name: 'Comms tower', w: 9, d: 9, h: 36, hp: 60 },
+  generator: { name: 'Generator', w: 17, d: 12, h: 10, hp: 90 },
+  reactor: { name: 'Reactor', w: 26, d: 26, h: 24, hp: 420 },
+  crates: { name: 'Containers', w: 13, d: 6, h: 6, hp: 25 },
 } as const;
 export type BuildingKind = keyof typeof BUILDINGS;
 

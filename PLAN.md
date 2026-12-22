@@ -6,15 +6,16 @@
 - Vývoj a testovanie cez GitHub Pages v Safari; cieľom je natívna appka cez Capacitor.
 - Simulácia (`src/sim`) nesmie importovať Three.js ani DOM, aby sa dala testovať bez grafiky.
 - Vlastné názvy a svet. Žiadne názvy ani assety z existujúcich mech sérií.
-- Najprv zábavný súboj, až potom MechLab a kampaň.
+- Vzhľad a tempo sa riadia mechovými hrami z prelomu tisícročí, funkcie aj novšími.
+- Zatiaľ ostávame v prehliadači; natívna appka je odložená.
 
 ## Kde sa ladí
 
-- Pohyb: `src/sim/mech.ts` (`MECH`)
-- Zbrane a teplo: `src/sim/weapons.ts`
-- Vlny, pancier a poškodenie od nepriateľov: konštanty v `src/sim/battle.ts`
-- Správanie nepriateľov: `src/sim/ai.ts`
-- `SHOW=1 npx vitest run --reporter=verbose --silent=false` vypíše výsledky ôsmich simulovaných súbojov
+- Mechy a vozidlá: `src/sim/chassis.ts`; pohyb: `src/sim/mech.ts`
+- Zbrane a teplo: `src/sim/weapons.ts`; výbava a moduly: `src/sim/loadout.ts`
+- Misie a výcvik: `src/sim/missions.ts`; obtiažnosť a odmeny: `src/sim/campaign.ts`
+- Správanie nepriateľov: `src/sim/ai.ts`; pomoc pri mierení: `src/sim/battle.ts` (`ASSIST_CONE`)
+- Farby a svetlo prostredí: `src/gfx/biomes.ts`; zvuk zbraní: `src/audio/Sound.ts` (`shot`)
 
 ## Vetvy
 
@@ -28,12 +29,14 @@ Rozpracované kroky idú do pracovnej vetvy, do `main` len otestované hrateľn�
   - [x] 60 fps: namerané 59,9 fps s 21 mechmi (1 % min 50,8)
   - [x] hra vypĺňa celý displej (1748×804)
   - [ ] Capacitor a ovládač vo WKWebView (vyžaduje Mac, najneskôr po fáze 1)
-- [ ] **1. Pocit z boja**: kód hotový, čaká na hranie na iPhone
-  - [x] ťažší pohyb, 3 zbrane, teplo a vypnutie, 1 typ nepriateľa, 3 vlny, HUD, zvuk, reštart
-  - [ ] súboj baví; doladiť hmotnosť, zbrane a obtiažnosť podľa hrania
-- [ ] **2. Hĺbka boja**: poškodenie po častiach, zameriavanie rakiet, 4 triedy mechov, lepšia AI
-- [ ] **3. Misie**: 4 typy misií, procedurálna mapa, wingmani cez D-pad
-- [ ] **4. Kampaň**: kontrakty, opravy, reputácia, MechLab, ukladanie
-- [ ] **5. Obsah**: ďalšie biomy, vyváženie, TestFlight
-
-Po fáze 1 je stopka: kým súboj nebaví, ďalej sa nejde.
+- [ ] **1. Pocit z boja**: čaká na hranie na iPhone
+- [ ] **2. Hĺbka boja**: kód hotový, čaká na hranie na iPhone
+  - [x] poškodenie po častiach, 4 mechy, 5 druhov vozidiel a veží, 12 zbraní, skoky, chladivo, zameriavanie
+  - [x] kokpit, animácie chôdze, nočné videnie, termovízia, pomoc pri mierení
+  - [ ] výkon novej grafiky na iPhone
+  - [ ] vyváženie podľa hrania
+- [ ] **3. Misie**: 3 misie, aréna a výcvik hotové; wingman poslúcha rozkazy
+  - [ ] ďalšie misie
+- [ ] **4. Kampaň**: odmeny, opravy, nákup mechov, MechLab a ukladanie hotové
+  - [ ] nadväzujúce kontrakty, reputácia
+- [ ] **5. Obsah**: ďalšie prostredia, vyváženie, natívna appka

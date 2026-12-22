@@ -9,9 +9,12 @@ const TRIGGERS = [Btn.RT, Btn.LT, Btn.RB, Btn.LB] as const;
 const TRIGGER_KEYS = ['KeyJ', 'KeyK', 'KeyL', 'KeyU'] as const;
 /** Keys that act as controller buttons. */
 const KEY_BUTTONS: Record<string, number> = {
-  Enter: Btn.A, Backspace: Btn.B, KeyT: Btn.X, KeyC: Btn.Y, KeyZ: Btn.L3, KeyP: Btn.View, Escape: Btn.Menu,
-  Digit1: Btn.Up, Digit2: Btn.Down, Digit3: Btn.Left, Digit4: Btn.Right, KeyQ: Btn.LB, KeyE: Btn.RB,
+  Enter: Btn.A, Backspace: Btn.B, KeyT: Btn.X, KeyC: Btn.Y, KeyZ: Btn.L3, Escape: Btn.Menu,
+  KeyN: Btn.View, Digit1: Btn.Up, Digit2: Btn.Down, Digit3: Btn.Left, Digit4: Btn.Right, KeyQ: Btn.LB, KeyE: Btn.RB,
 };
+/** Keys that act as a long press. */
+const KEY_HOLDS: Record<string, number> = { KeyG: Btn.X, KeyV: Btn.L3, KeyP: Btn.View };
+const HOLD = 420;
 const ARROWS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 const PAD_ARROWS: readonly [number, Direction][] = [[Btn.Up, 'up'], [Btn.Down, 'down'], [Btn.Left, 'left'], [Btn.Right, 'right']];
 const REPEAT_DELAY = 380;
@@ -21,6 +24,9 @@ export interface InputFrame {
   player: PlayerInput;
   /** Buttons pressed since the last frame, as indices from `Btn`. */
   pressed: Set<number>;
+  /** Short presses (on release) and long ones (while still held). */
+  tapped: Set<number>;
+  held: Set<number>;
   /** Menu movement, repeating while held. */
   move: Direction | null;
 }
@@ -32,11 +38,15 @@ export class InputManager {
   private queue: number[] = [];
   private previous = new Set<number>();
   private padIndex: number | null = null;
-  private held: { direction: Direction; next: number } | null = null;
+  private repeating: { direction: Direction; next: number } | null = null;
+  private holds: number[] = [];
+  /** Time when each button went down; negative once it counted as a long press. */
+  private since = new Map<number, number>();
   pad: Gamepad | null = null;
   /** Settings */
   sensitivity = 1;
   invert = false;
+  vibration = true;
 
   constructor(target: Window = window) {
     target.addEventListener('keydown', (e) => {
@@ -45,6 +55,8 @@ export class InputManager {
       this.keys.add(e.code);
       const button = KEY_BUTTONS[e.code];
       if (button !== undefined) this.queue.push(button);
+      const hold = KEY_HOLDS[e.code];
+      if (hold !== undefined) this.holds.push(hold);
     });
     target.addEventListener('keyup', (e) => this.keys.delete(e.code));
     target.addEventListener('blur', () => this.keys.clear());
@@ -53,7 +65,10 @@ export class InputManager {
   /** Read devices once per rendered frame. Gamepad objects must not be cached between frames. */
   poll(now: number): InputFrame {
     const pressed = new Set(this.queue);
+    const tapped = new Set(this.queue);
+    const held = new Set(this.holds);
     this.queue = [];
+    this.holds = [];
     const key = (code: string) => this.keys.has(code);
     const axis = (minus: string, plus: string) => (key(plus) ? 1 : 0) - (key(minus) ? 1 : 0);
     const controls: MechControls = {
@@ -83,6 +98,19 @@ export class InputManager {
       const down = new Set<number>();
       for (let i = 0; i < pad.buttons.length; i++) if (isDown(pad, i)) down.add(i);
       if (!fresh) for (const i of down) if (!this.previous.has(i)) pressed.add(i);
+      for (const i of down) {
+        const start = this.since.get(i);
+        if (start === undefined) this.since.set(i, fresh ? -1 : now);
+        else if (start >= 0 && now - start > HOLD) {
+          held.add(i);
+          this.since.set(i, -1);
+        }
+      }
+      for (const [i, start] of this.since) {
+        if (down.has(i)) continue;
+        if (start >= 0) tapped.add(i);
+        this.since.delete(i);
+      }
       this.previous = down;
       move ??= PAD_ARROWS.find(([b]) => down.has(b))?.[1] ?? null;
       if (!move && Math.hypot(lx, ly) > 0.55) move = Math.abs(lx) > Math.abs(ly) ? (lx > 0 ? 'right' : 'left') : ly > 0 ? 'down' : 'up';
@@ -90,21 +118,36 @@ export class InputManager {
 
     const fire = TRIGGERS.map((b, i) => key(TRIGGER_KEYS[i]!) || (pad !== null && isDown(pad, b))) as [boolean, boolean, boolean, boolean];
     const flush = key('KeyF') || (pad !== null && isDown(pad, Btn.B));
-    return { player: { controls, fire, flush }, pressed, move: this.repeat(move, now) };
+    return { player: { controls, fire, flush }, pressed, tapped, held, move: this.repeat(move, now) };
   }
 
   private repeat(direction: Direction | null, now: number): Direction | null {
     if (!direction) {
-      this.held = null;
+      this.repeating = null;
       return null;
     }
-    if (this.held?.direction !== direction) {
-      this.held = { direction, next: now + REPEAT_DELAY };
+    if (this.repeating?.direction !== direction) {
+      this.repeating = { direction, next: now + REPEAT_DELAY };
       return direction;
     }
-    if (now < this.held.next) return null;
-    this.held.next = now + REPEAT_EVERY;
+    if (now < this.repeating.next) return null;
+    this.repeating.next = now + REPEAT_EVERY;
     return direction;
+  }
+
+  /** Buttons that are down right now, for the picture of the controller. */
+  get down(): ReadonlySet<number> {
+    return this.previous;
+  }
+
+  private rumbled = 0;
+  /** Vibration, where the browser and the controller support it. */
+  rumble(strength: number, ms: number): void {
+    const now = performance.now();
+    if (!this.vibration || now < this.rumbled || strength < 0.05) return;
+    this.rumbled = now + Math.min(90, ms);
+    const { vibrationActuator } = this.pad ?? {};
+    vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: Math.min(1, strength), weakMagnitude: Math.min(1, strength * 0.6) }).catch(() => {});
   }
 
   private pickPad(): Gamepad | null {

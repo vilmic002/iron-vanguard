@@ -13,12 +13,12 @@ export interface Paint {
   accent: number;
 }
 export const PAINTS: Paint[] = [
-  { name: 'Lesná', main: 0x76805a, second: 0x4c5440, accent: 0xc8892e },
-  { name: 'Oceľová', main: 0x8590a0, second: 0x4d5868, accent: 0x3f8fd0 },
-  { name: 'Púštna', main: 0xb59a70, second: 0x7d6346, accent: 0x9c3b28 },
-  { name: 'Zimná', main: 0xc9d0d6, second: 0x77828e, accent: 0xc23a2a },
-  { name: 'Čierna garda', main: 0x4a4b50, second: 0x2c2d31, accent: 0xb02a22 },
-  { name: 'Krvavá', main: 0x8f3a30, second: 0x40302e, accent: 0xd8b060 },
+  { name: 'Forest', main: 0x76805a, second: 0x4c5440, accent: 0xc8892e },
+  { name: 'Steel', main: 0x8590a0, second: 0x4d5868, accent: 0x3f8fd0 },
+  { name: 'Desert', main: 0xb59a70, second: 0x7d6346, accent: 0x9c3b28 },
+  { name: 'Winter', main: 0xc9d0d6, second: 0x77828e, accent: 0xc23a2a },
+  { name: 'Black Guard', main: 0x4a4b50, second: 0x2c2d31, accent: 0xb02a22 },
+  { name: 'Blood red', main: 0x8f3a30, second: 0x40302e, accent: 0xd8b060 },
 ];
 export const ENEMY_PAINT: Paint = { name: '', main: 0x7c4a40, second: 0x3b3a40, accent: 0xb8b0a0 };
 export const BOSS_PAINT: Paint = { name: '', main: 0x37363c, second: 0x7a2a22, accent: 0xd8a030 };

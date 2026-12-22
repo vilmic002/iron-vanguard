@@ -10,6 +10,11 @@ import type { WeaponSpec } from '../sim/weapons';
 import { LEGS, mechParts, vehicleParts, type Paint } from './mechShapes';
 import { armorSurface } from './textures';
 
+/** In the thermal view all running machines shine. */
+export function glowWarm(power: number): void {
+  materials?.armor.emissive.setScalar(power);
+}
+
 let materials: { armor: MeshStandardMaterial; burnt: MeshStandardMaterial; glow: MeshBasicMaterial } | null = null;
 function shared() {
   if (materials) return materials;

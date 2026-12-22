@@ -1,12 +1,12 @@
 import type { Battle } from './battle';
 import { CHASSIS, CHASSIS_IDS, SECTIONS, type ChassisId } from './chassis';
 import { defaultLoadout, problems, type Loadout } from './loadout';
-import { MISSION_IDS, type MissionDef, type MissionId } from './missions';
+import { MISSIONS, type MissionDef, type MissionId } from './missions';
 
 export const DIFFICULTIES = [
-  { name: 'Ľahká', power: 0.28, pay: 0.8 },
-  { name: 'Normálna', power: 0.45, pay: 1 },
-  { name: 'Ťažká', power: 0.75, pay: 1.35 },
+  { name: 'Easy', power: 0.28, pay: 0.8 },
+  { name: 'Normal', power: 0.45, pay: 1 },
+  { name: 'Hard', power: 0.75, pay: 1.35 },
 ] as const;
 
 export interface Save {
@@ -33,9 +33,9 @@ export function parseSave(text: string | null): Save {
   try {
     const s = JSON.parse(text) as Save;
     if (s.version !== 2 || !Number.isFinite(s.credits) || !s.owned.includes(s.current)) return newSave();
-    for (const id of CHASSIS_IDS) if (s.loadouts[id]?.chassis !== id || problems(s.loadouts[id]).includes('Neplatná výbava')) s.loadouts[id] = defaultLoadout(id);
+    for (const id of CHASSIS_IDS) if (s.loadouts[id]?.chassis !== id || problems(s.loadouts[id]).includes('Invalid loadout')) s.loadouts[id] = defaultLoadout(id);
     if (!DIFFICULTIES[s.difficulty]) s.difficulty = 1;
-    for (const id of Object.keys(s.completed)) if (!MISSION_IDS.includes(id as MissionId)) delete s.completed[id as MissionId];
+    for (const id of Object.keys(s.completed)) if (!(id in MISSIONS)) delete s.completed[id as MissionId];
     return s;
   } catch {
     return newSave();

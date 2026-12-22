@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+import type { Vision } from '../gfx/Filter';
 import { FLYOVER, INTRO, DROP, BOOT } from '../gfx/cinema';
 import { MONITORS } from '../gfx/Cockpit';
 import { groupLabel, type Battle, type BattleEvent } from '../sim/battle';
@@ -33,6 +35,8 @@ export interface HudState {
   /** Instruments fade in from 0 to 1. */
   power: number;
   zoom: boolean;
+  vision: Vision;
+  cruise: boolean;
   paused: boolean;
   diagnostics: string[] | null;
 }
@@ -87,7 +91,7 @@ export class Hud {
 
   handle(events: readonly BattleEvent[], player: Unit): void {
     for (const e of events) {
-      if (e.type === 'radio') this.messages = [...this.messages.slice(-1), { text: e.text, age: 0 }];
+      if (e.type === 'radio') this.messages = [...this.messages.slice(-1), { text: t(e.text), age: 0 }];
       else if (e.type === 'objective') this.news = 0;
       else if (e.type === 'impact' && e.owner === player && e.target) this.hitMark = 0;
       else if (e.type === 'impact' && e.target === player) {
@@ -146,24 +150,27 @@ export class Hud {
     this.radar(this.monitor('left', inside), battle);
     this.gauges(this.monitor('centre', inside), player);
     this.weapons(this.monitor('right', inside), player);
+    const modes = [s.cruise && 'CRUISE', battle.chain && 'CHAIN FIRE', s.vision === 1 && 'NIGHT VISION', s.vision === 2 && 'THERMAL'].filter((m) => m !== false);
+    if (modes.length) this.text(modes.map((m) => t(m)).join('  ·  '), w / 2, h * 0.775, 9, AMBER, 'center');
     c.globalAlpha = 1;
     this.radio();
     this.warnings(player);
     if (s.intro !== null) this.boot(s.intro - FLYOVER - DROP);
-    if (s.diagnostics) s.diagnostics.forEach((t, i) => this.text(t, this.inset.left + 8, h * 0.4 + i * 11, 9, '#fff'));
+    if (s.diagnostics) s.diagnostics.forEach((l, i) => this.text(l, this.inset.left + 8, h * 0.4 + i * 11, 9, '#fff'));
   }
 
   // ---- Drawing helpers -----------------------------------------------------------------------
 
-  private text(t: string, x: number, y: number, size: number, color = GREEN, align: CanvasTextAlign = 'left', bold = false): void {
+  private text(message: string, x: number, y: number, size: number, color = GREEN, align: CanvasTextAlign = 'left', bold = false): void {
     const { c } = this;
+    const shown = t(message);
     c.font = `${bold ? '700 ' : ''}${size}px ${FONT}`;
     c.textAlign = align;
     c.textBaseline = 'middle';
     c.fillStyle = 'rgba(0,0,0,.65)';
-    c.fillText(t, x + 1, y + 1);
+    c.fillText(shown, x + 1, y + 1);
     c.fillStyle = color;
-    c.fillText(t, x, y);
+    c.fillText(shown, x, y);
   }
 
   private line(color: string, width: number, ...p: number[]): void {
@@ -320,16 +327,16 @@ export class Hud {
     this.c.fillRect(v < 0 ? mid + v * (mid - x) : mid, r.y + r.h * 0.76, v < 0 ? -v * (mid - x) : v * (x + wide - mid), 5);
     this.line(GREEN, 1.4, mid, r.y + r.h * 0.7, mid, r.y + r.h * 0.76 + 8);
 
-    const rows: [string, number, string][] = [['TEPLO', u.heat / u.heatCap, u.heat > u.heatCap * 0.8 ? RED : u.heat > u.heatCap * 0.55 ? AMBER : GREEN]];
-    if (u.mobility.jetTime > 0) rows.push(['TRYSKY', u.mech.fuel, BLUE]);
-    rows.push(['CHLAD.', u.coolant / (u.modules.includes('coolant') ? 2 : 1), '#a8ecff']);
+    const rows: [string, number, string][] = [['HEAT', u.heat / u.heatCap, u.heat > u.heatCap * 0.8 ? RED : u.heat > u.heatCap * 0.55 ? AMBER : GREEN]];
+    if (u.mobility.jetTime > 0) rows.push(['JETS', u.mech.fuel, BLUE]);
+    rows.push(['COOL.', u.coolant / (u.modules.includes('coolant') ? 2 : 1), '#a8ecff']);
     const left = r.x + r.w * 0.4;
     const step = r.h / rows.length;
     rows.forEach(([label, value, color], i) => {
       const y = r.y + step * (i + 0.5);
       this.text(label, left, y, 9, color);
       this.bar(left + 40, y - 3.5, r.w * 0.6 - 44, 7, value, color);
-      if (label === 'TEPLO') this.line('#fff', 1, left + 40 + (r.w * 0.6 - 44) * 0.8, y - 5, left + 40 + (r.w * 0.6 - 44) * 0.8, y + 5);
+      if (label === 'HEAT') this.line('#fff', 1, left + 40 + (r.w * 0.6 - 44) * 0.8, y - 5, left + 40 + (r.w * 0.6 - 44) * 0.8, y + 5);
     });
   }
 
@@ -351,7 +358,7 @@ export class Hud {
       this.text(m.spec.short, r.x + 26, y, size, color);
       const x = r.x + r.w * 0.6;
       if (!ok) {
-        this.text('ZNIČENÉ', r.x + r.w, y, size - 1, '#8a4a40', 'right');
+        this.text('DESTROYED', r.x + r.w, y, size - 1, '#8a4a40', 'right');
         this.line('#6a6a6a', 1, r.x + 24, y, x - 4, y);
       } else this.bar(x, y - 2.5, r.w * 0.4, 5, 1 - m.cooldown / cycle, color);
     });
@@ -371,7 +378,7 @@ export class Hud {
       const x = w / 2 + ((d - view) * Math.PI * scale) / 180;
       if (Math.abs(x - w / 2) > half) continue;
       const deg = (d + 360) % 360;
-      if (deg % 45 === 0) this.text(['S', 'SV', 'V', 'JV', 'J', 'JZ', 'Z', 'SZ'][deg / 45]!, x, y - 2, 11, GREEN, 'center', true);
+      if (deg % 45 === 0) this.text(['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][deg / 45]!, x, y - 2, 11, GREEN, 'center', true);
       else if (deg % 15 === 0) this.text(String(deg), x, y - 2, 8, DIM, 'center');
       this.line(DIM, 1, x, y + 7, x, y + (deg % 15 === 0 ? 12 : 10));
     }
@@ -393,26 +400,37 @@ export class Hud {
       const color = o.state === 'done' ? DIM : o.state === 'failed' ? RED : o.bonus ? BLUE : GREEN;
       const sign = o.state === 'done' ? '✓' : o.state === 'failed' ? '✕' : o.bonus ? '◇' : '◆';
       const far = o.state === 'active' && o.marker ? ` ${Math.round(distance2d(b.player.mech, o.marker))} m` : '';
-      this.text(`${sign} ${o.text}${o.progress && o.state === 'active' ? ` ${o.progress}` : ''}${far}`, x, y, 10.5, color);
-      y += 14;
+      // Long goals wrap before they reach the compass.
+      const limit = Math.floor((this.w / 2 - Math.min(150, this.w * 0.17) - 14 - x) / 6.4);
+      let line = sign;
+      for (const word of `${t(o.text)}${o.progress && o.state === 'active' ? ` ${o.progress}` : ''}${far}`.split(' ')) {
+        if (line.length + word.length + 1 > limit) {
+          this.text(line, x, y, 10.5, color);
+          y += 13;
+          line = ' ';
+        }
+        line += ` ${word}`;
+      }
+      this.text(line, x, y, 10.5, color);
+      y += 15;
     }
   }
 
   private targetPanel(b: Battle): void {
-    const t = b.player.target;
+    const { target } = b.player;
     const w = 172;
     const r = { x: this.w - this.inset.right - w - 8, y: this.inset.top + 8, w, h: 74 };
-    if (!t || !alive(t)) return;
+    if (!target || !alive(target)) return;
     this.panel(r);
-    this.doll(t, r.x + 8, r.y + 8, 58);
+    this.doll(target, r.x + 8, r.y + 8, 58);
     const x = r.x + 66;
-    this.text(t.name.toUpperCase(), x, r.y + 13, 12, RED, 'left', true);
-    this.text(`${t.chassis.tons} t · ${Math.round(distance2d(b.player.mech, t.mech))} m`, x, r.y + 28, 10);
-    const left = condition(t);
-    this.text(t.shutdown ? 'VYPNUTÝ' : `STAV ${Math.round(left * 100)} %`, x, r.y + 41, 10, t.shutdown ? AMBER : this.health(left));
+    this.text(t(target.name).toUpperCase(), x, r.y + 13, 12, RED, 'left', true);
+    this.text(`${target.chassis.tons} t · ${Math.round(distance2d(b.player.mech, target.mech))} m`, x, r.y + 28, 10);
+    const left = condition(target);
+    this.text(target.shutdown ? 'SHUT DOWN' : t('STATUS {0} %', Math.round(left * 100)), x, r.y + 41, 10, target.shutdown ? AMBER : this.health(left));
     if (b.player.mounts.some((m) => m.spec.shot === 'guided' && mountAlive(b.player, m))) {
       const locked = b.player.lock >= 1;
-      this.text(locked ? 'ZAMERANÉ' : 'ZAMERIAVAM', x, r.y + 55, 9, locked ? RED : DIM);
+      this.text(locked ? 'LOCKED' : 'LOCKING', x, r.y + 55, 9, locked ? RED : DIM);
       this.bar(x, r.y + 62, w - 76, 4, b.player.lock, locked ? RED : AMBER);
     }
   }
@@ -432,9 +450,16 @@ export class Hud {
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1]] as const) this.line(color, 1.6, x + dx * 19, y + dy * 19, x + dx * 27, y + dy * 27);
     c.fillStyle = color;
     c.fillRect(x - 1.2, y - 1.2, 2.4, 2.4);
+    if (b.assisted) {
+      // The assist is holding on: shots go to the marked unit.
+      this.line(AMBER, 1.6, x - 21, y - 12, x - 21, y - 21, x - 12, y - 21);
+      this.line(AMBER, 1.6, x + 21, y - 12, x + 21, y - 21, x + 12, y - 21);
+      this.line(AMBER, 1.6, x - 21, y + 12, x - 21, y + 21, x - 12, y + 21);
+      this.line(AMBER, 1.6, x + 21, y + 12, x + 21, y + 21, x + 12, y + 21);
+    }
     const beyond = b.aimDistance >= 995;
     this.text(beyond ? '---' : `${Math.round(b.aimDistance)}`, x + 32, y + 9, 10, color);
-    if (b.aimedBuilding && !b.aimedBuilding.dead) this.text(`${b.aimedBuilding.name} ${Math.ceil((b.aimedBuilding.hp / b.aimedBuilding.maxHp) * 100)} %`, x, y + 42, 10, AMBER, 'center');
+    if (b.aimedBuilding && !b.aimedBuilding.dead) this.text(`${t(b.aimedBuilding.name)} ${Math.ceil((b.aimedBuilding.hp / b.aimedBuilding.maxHp) * 100)} %`, x, y + 42, 10, AMBER, 'center');
 
     // Recharge of each weapon group around the reticle
     for (const g of [1, 2, 3, 4] as const) {
@@ -462,8 +487,8 @@ export class Hud {
     this.poly(AMBER, tx, ty - 6, tx - 4, ty + 1, tx + 4, ty + 1);
 
     if (this.hitMark < 0.18) for (const [a, d] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) this.line('#fff', 2, x + a * 6, y + d * 6, x + a * 12, y + d * 12);
-    if (this.killMark < 1.3) this.text('CIEĽ ZNIČENÝ', x, y - 46, 12, AMBER, 'center', true);
-    if (zoom) this.text('PRIBLÍŽENIE 3×', x, y - 62, 9, DIM, 'center');
+    if (this.killMark < 1.3) this.text('TARGET DESTROYED', x, y - 46, 12, AMBER, 'center', true);
+    if (zoom) this.text('ZOOM 3×', x, y - 62, 9, DIM, 'center');
     for (const e of this.hits) {
       c.strokeStyle = `rgba(255,70,40,${1 - e.age / 1.2})`;
       c.lineWidth = 5;
@@ -510,6 +535,18 @@ export class Hud {
         const [a, d] = [size * 0.52, size * 0.56];
         const k = Math.min(12, size * 0.25);
         for (const [i, j] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) this.line(color, 1.8, x + i * a, y + j * (d - k), x + i * a, y + j * d, x + i * (a - k), y + j * d);
+        // Aim here to hit a moving target with the slowest cannon.
+        const speeds = player.mounts.filter((m) => m.spec.speed > 0 && m.spec.type !== 'missile' && mountAlive(player, m)).map((m) => m.spec.speed);
+        if (speeds.length && Math.abs(u.mech.speed) > 1) {
+          const ahead = project(b.leadPoint(player.mech, u, Math.min(...speeds)));
+          if (ahead) {
+            c.strokeStyle = AMBER;
+            c.lineWidth = 1.6;
+            c.beginPath();
+            c.arc(ahead.x * w, ahead.y * h, 4.5, 0, 7);
+            c.stroke();
+          }
+        }
         const { lock } = player;
         if (lock > 0) {
           c.strokeStyle = lock >= 1 ? RED : AMBER;
@@ -530,15 +567,27 @@ export class Hud {
     let y = this.inset.top + 50;
     for (const m of this.messages) {
       c.globalAlpha = Math.min(1, (6.5 - m.age) * 1.5);
-      const shown = m.text.slice(0, Math.ceil(m.age * 45));
       c.font = `11px ${FONT}`;
-      const width = c.measureText(m.text).width + 22;
+      // Two lines when the message would run under the target panel.
+      const space = (w / 2 - Math.max(this.inset.left, this.inset.right) - 190) * 2;
+      const lines = [''];
+      for (const word of m.text.split(' ')) {
+        const longer = `${lines.at(-1)} ${word}`.trim();
+        if (lines.at(-1) && c.measureText(longer).width + 22 > space) lines.push(word);
+        else lines[lines.length - 1] = longer;
+      }
+      const width = Math.max(...lines.map((l) => c.measureText(l).width)) + 22;
+      const height = lines.length * 14 + 4;
       c.fillStyle = 'rgba(2,14,9,.6)';
-      c.fillRect(w / 2 - width / 2, y - 9, width, 18);
+      c.fillRect(w / 2 - width / 2, y - 9, width, height);
       c.fillStyle = AMBER;
-      c.fillRect(w / 2 - width / 2, y - 9, 3, 18);
-      this.text(shown, w / 2 - width / 2 + 12, y, 11, '#ffe6b0');
-      y += 21;
+      c.fillRect(w / 2 - width / 2, y - 9, 3, height);
+      let left = Math.ceil(m.age * 45);
+      lines.forEach((l, i) => {
+        this.text(l.slice(0, Math.max(0, left)), w / 2 - width / 2 + 12, y + i * 14, 11, '#ffe6b0');
+        left -= l.length;
+      });
+      y += height + 3;
     }
     c.globalAlpha = 1;
   }
@@ -548,19 +597,19 @@ export class Hud {
     const blink = Math.sin(this.time * 11) > -0.3;
     if (!alive(u)) return;
     if (u.shutdown) {
-      this.text('NÚDZOVÉ VYPNUTIE', w / 2, h * 0.42, 22, RED, 'center', true);
-      this.text('Reaktor chladne, reštart prebehne sám', w / 2, h * 0.42 + 22, 11, AMBER, 'center');
+      this.text('EMERGENCY SHUTDOWN', w / 2, h * 0.42, 22, RED, 'center', true);
+      this.text('Reactor cooling, restart is automatic', w / 2, h * 0.42 + 22, 11, AMBER, 'center');
     } else if (blink) {
-      if (u.heat > u.heatCap * 0.8) this.text('PREHRIATIE', w / 2, h * 0.68, 14, RED, 'center', true);
-      else if (u.sections.ct!.armor <= 0) this.text('TRUP ODKRYTÝ', w / 2, h * 0.68, 12, RED, 'center', true);
+      if (u.heat > u.heatCap * 0.8) this.text('OVERHEATING', w / 2, h * 0.68, 14, RED, 'center', true);
+      else if (u.sections.ct!.armor <= 0) this.text('TORSO EXPOSED', w / 2, h * 0.68, 12, RED, 'center', true);
     }
   }
 
-  private boot(t: number): void {
-    const lines = ['REAKTOR .......... BEŽÍ', 'SENZORY .......... AKTÍVNE', 'ZBRANE ........... NABITÉ', 'TRUP ............. ODOMKNUTÝ', 'VŠETKY SYSTÉMY PRIPRAVENÉ'];
-    this.c.globalAlpha = Math.min(1, (BOOT - t) * 2);
+  private boot(time: number): void {
+    const lines = ['REACTOR .......... ONLINE', 'SENSORS .......... ONLINE', 'WEAPONS .......... ONLINE', 'TORSO ............ UNLOCKED', 'ALL SYSTEMS NOMINAL'];
+    this.c.globalAlpha = Math.min(1, (BOOT - time) * 2);
     lines.forEach((l, i) => {
-      const shown = l.slice(0, Math.max(0, Math.floor((t - 0.4 - i * 0.45) * 60)));
+      const shown = t(l).slice(0, Math.max(0, Math.floor((time - 0.4 - i * 0.45) * 60)));
       this.text(shown, this.w / 2 - 100, this.h * 0.3 + i * 17, 12, i === lines.length - 1 ? AMBER : GREEN);
     });
     this.c.globalAlpha = 1;
@@ -580,26 +629,26 @@ export class Hud {
     this.c.fillRect(0, 0, this.w, this.h);
   }
 
-  private titles(m: MissionDef, t: number): void {
+  private titles(m: MissionDef, time: number): void {
     const bar = this.frame();
     const x = this.inset.left + 28;
     const y = this.h - bar - 54;
-    if (t < FLYOVER) {
-      this.c.globalAlpha = clamp((t - 0.5) * 1.5, 0, 1);
-      this.text(m.name.toUpperCase().slice(0, Math.ceil(Math.max(0, t - 0.5) * 18)), x, y, 26, '#fff', 'left', true);
-      this.text(`${m.place} · ${m.type}`, x, y + 25, 12, AMBER);
+    if (time < FLYOVER) {
+      this.c.globalAlpha = clamp((time - 0.5) * 1.5, 0, 1);
+      this.text(t(m.name).toUpperCase().slice(0, Math.ceil(Math.max(0, time - 0.5) * 18)), x, y, 26, '#fff', 'left', true);
+      this.text(`${t(m.place)} · ${t(m.type)}`, x, y + 25, 12, AMBER);
       this.c.globalAlpha = 1;
-    } else this.text('VÝSADOK', x, y + 22, 14, AMBER, 'left', true);
-    this.text('A / ťuknutie: preskočiť', this.w - this.inset.right - 20, this.h - bar / 2, 10, 'rgba(255,255,255,.55)', 'right');
+    } else this.text('DROP', x, y + 22, 14, AMBER, 'left', true);
+    this.text('A / tap: skip', this.w - this.inset.right - 20, this.h - bar / 2, 10, 'rgba(255,255,255,.55)', 'right');
     // Dip to black between the shots
-    this.fade(Math.max(1 - t * 1.4, 1 - Math.abs(t - FLYOVER) * 3.5, 1 - (INTRO - BOOT - t) * 3.5));
+    this.fade(Math.max(1 - time * 1.4, 1 - Math.abs(time - FLYOVER) * 3.5, 1 - (INTRO - BOOT - time) * 3.5));
   }
 
-  private ending(b: Battle, t: number): void {
+  private ending(b: Battle, time: number): void {
     this.frame();
-    this.c.globalAlpha = clamp(t, 0, 1);
+    this.c.globalAlpha = clamp(time, 0, 1);
     const won = b.phase === 'won';
-    this.text(won ? 'MISIA SPLNENÁ' : 'MISIA ZLYHALA', this.w / 2, this.h * 0.24, 30, won ? GREEN : RED, 'center', true);
+    this.text(won ? 'MISSION COMPLETE' : 'MISSION FAILED', this.w / 2, this.h * 0.24, 30, won ? GREEN : RED, 'center', true);
     this.c.globalAlpha = 1;
   }
 }

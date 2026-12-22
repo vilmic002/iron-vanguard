@@ -2,11 +2,12 @@ import './ui/style.css';
 import { WebGLRenderer } from 'three';
 import { Sound } from './audio/Sound';
 import { BOOT, DROP, FLYOVER, INTRO, TOUCHDOWN, drop, flyover, orbit, type Shot } from './gfx/cinema';
-import { Crt } from './gfx/Crt';
+import { Filter, type Vision } from './gfx/Filter';
 import { Hangar } from './gfx/Hangar';
 import { World, type UnitView } from './gfx/World';
+import { setLanguage, t } from './i18n';
 import { Btn } from './input/gamepad';
-import { InputManager } from './input/InputManager';
+import { InputManager, type InputFrame } from './input/InputManager';
 import { Battle, NO_INPUT, type BattleEvent, type PlayerInput, type Projectile } from './sim/battle';
 import { DIFFICULTIES, parseSave, settle } from './sim/campaign';
 import { CHASSIS } from './sim/chassis';
@@ -46,8 +47,8 @@ const app = document.querySelector<HTMLElement>('#app')!;
 const ui = document.querySelector<HTMLElement>('#ui')!;
 const renderer = new WebGLRenderer({ canvas: document.querySelector<HTMLCanvasElement>('#view')!, antialias: true, powerPreference: 'high-performance' });
 renderer.info.autoReset = false;
-const crt = new Crt();
-const hangar = new Hangar(renderer, crt);
+const filter = new Filter();
+const hangar = new Hangar(renderer, filter);
 const input = new InputManager();
 const sound = new Sound();
 const stats = new FrameStats();
@@ -92,15 +93,21 @@ const menus = new Menus(ui, {
 });
 
 function applySettings(): void {
+  setLanguage(settings.language);
+  document.documentElement.lang = settings.language;
   input.sensitivity = SENSITIVITIES[settings.sensitivity]!;
   input.invert = settings.invert;
+  input.vibration = settings.vibration;
+  if (session) session.battle.assist = settings.assist;
   sound.musicOn = settings.music;
   sound.voiceOn = settings.voice;
-  crt.on = settings.crt;
+  filter.crt = settings.crt;
   app.classList.toggle('crt', settings.crt);
   if (settings.quality !== 0) scale = 1;
   needsResize = true;
 }
+
+let cruise: number | null = null;
 
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
 
@@ -121,7 +128,7 @@ async function launch(id: MissionId): Promise<void> {
   const arena = createArena(mission);
   const battle = new Battle({
     arena, loadout: structuredClone(loadout), start: mission.start, heading: mission.heading, script: mission.script(),
-    enemyPower: DIFFICULTIES[save.difficulty]!.power, seed: Date.now() % 1e9,
+    enemyPower: DIFFICULTIES[save.difficulty]!.power, seed: Date.now() % 1e9, assist: settings.assist,
   });
   const wing = wingmanLoadout(mission);
   if (wing) {
@@ -129,7 +136,7 @@ async function launch(id: MissionId): Promise<void> {
     u.ai!.leader = battle.player;
     u.mech.heading = mission.heading;
   }
-  const world = new World(renderer, arena, mission, save.current, crt);
+  const world = new World(renderer, arena, mission, save.current, filter);
   session = { battle, world, mission: id, stage: settings.intro ? 'intro' : 'fight', paused: false, clock: 0, before: new Map() };
   world.resize(renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight));
   hud.reset();
@@ -140,6 +147,7 @@ async function launch(id: MissionId): Promise<void> {
   sound.setMusic('battle');
   stats.reset();
   slow = 0;
+  cruise = null;
 }
 
 function begin(s: Session): void {
@@ -169,7 +177,7 @@ function close(abandoned: boolean): void {
   const settlement = settle(save, mission, battle);
   write(SAVE_KEY, save);
   const time = `${Math.floor(battle.time / 60)}:${String(Math.floor(battle.time % 60)).padStart(2, '0')}`;
-  const line = `${abandoned ? 'ukončená' : settlement.won ? 'výhra' : 'prehra'}, ${time}, zničení ${battle.record.kills}, stav mecha ${Math.round(condition(battle.player) * 100)} %, vypnutia ${battle.record.shutdowns}`;
+  const line = t('{0}, {1}, {2} kills, mech condition {3} %, {4} shutdowns', t(abandoned ? 'abandoned' : settlement.won ? 'victory' : 'defeat'), time, battle.record.kills, Math.round(condition(battle.player) * 100), battle.record.shutdowns);
   history.push(`${mission.name} (${DIFFICULTIES[save.difficulty]!.name}, ${CHASSIS[battle.player.chassis.id as keyof typeof CHASSIS].name}): ${line}; ${battle.accuracy()}`);
   s.world.dispose();
   session = null;
@@ -185,15 +193,15 @@ function report(): string {
   const { pad } = input;
   const canvas = renderer.domElement;
   return [
-    'Iron Vanguard, fáza 2',
+    'Iron Vanguard, phase 2',
     `UA: ${navigator.userAgent}`,
-    `Z plochy: ${matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone ? 'áno' : 'nie'}`,
-    `Výkon: ${frameInfo.fps.toFixed(1)} fps, 1 % min ${frameInfo.low.toFixed(1)} (${frameInfo.seconds.toFixed(0)} s), najnižšia ostrosť ${Math.round(lowest * 100)} %`,
-    `Scéna: ${drawn.calls} draw calls, ${drawn.triangles} trojuholníkov, ${canvas.width}×${canvas.height}${settings.crt ? ', CRT' : ''}`,
-    `Displej: ${screen.width}×${screen.height}, okno ${innerWidth}×${innerHeight}`,
-    `Ovládač: ${pad ? `${pad.id}, mapovanie ${pad.mapping || 'neštandardné'}` : 'nepripojený'}`,
-    `Zvuk: ${sound.running ? 'beží' : 'nebeží'}`,
-    ...(history.length ? history.slice(-8) : ['Zatiaľ žiadna dohraná misia']),
+    `Home screen app: ${matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone ? 'yes' : 'no'}`,
+    `Performance: ${frameInfo.fps.toFixed(1)} fps, 1% low ${frameInfo.low.toFixed(1)} (${frameInfo.seconds.toFixed(0)} s), lowest resolution ${Math.round(lowest * 100)} %`,
+    `Scene: ${drawn.calls} draw calls, ${drawn.triangles} triangles, ${canvas.width}×${canvas.height}${settings.crt ? ', CRT' : ''}`,
+    `Screen: ${screen.width}×${screen.height}, window ${innerWidth}×${innerHeight}`,
+    `Controller: ${pad ? `${pad.id}, mapping ${pad.mapping || 'non-standard'}` : 'not connected'}`,
+    `Sound: ${sound.running ? 'running' : 'not running'}`,
+    ...(history.length ? history.slice(-8) : ['No finished mission yet']),
   ].join('\n');
 }
 
@@ -238,9 +246,15 @@ function interpolate(a: MechState, b: MechState, t: number): MechState {
   return m;
 }
 
-function buttons(pressed: Set<number>, move: ReturnType<InputManager['poll']>['move']): void {
+function buttons({ pressed, tapped, held, move, player }: InputFrame): void {
   const s = session;
   if (stage === 'loading') return;
+  if ((!s || s.paused) && menus.page === 'controls') {
+    // Every other button only lights up on the picture.
+    menus.lightUp(input.down, input.pad?.axes ?? []);
+    if (pressed.has(Btn.Menu)) menus.back();
+    return;
+  }
   if (!s || s.paused) {
     if (move) menus.move(move);
     if (pressed.has(Btn.A)) menus.confirm();
@@ -255,7 +269,7 @@ function buttons(pressed: Set<number>, move: ReturnType<InputManager['poll']>['m
     pause();
     return;
   }
-  if (pressed.has(Btn.View)) diagnostics = !diagnostics;
+  if (held.has(Btn.View)) diagnostics = !diagnostics;
   if (stage === 'intro') {
     if (pressed.has(Btn.A)) skip();
     return;
@@ -265,9 +279,21 @@ function buttons(pressed: Set<number>, move: ReturnType<InputManager['poll']>['m
     return;
   }
   const { battle } = s;
-  if (pressed.has(Btn.Y)) battle.cameraMode = battle.cameraMode === 'chase' ? 'cockpit' : 'chase';
-  if (pressed.has(Btn.X)) battle.selectTarget();
-  if (pressed.has(Btn.L3)) s.world.zoom = !s.world.zoom;
+  if (tapped.has(Btn.Y)) battle.cameraMode = battle.cameraMode === 'chase' ? 'cockpit' : 'chase';
+  if (tapped.has(Btn.X)) battle.selectTarget();
+  if (held.has(Btn.X)) {
+    battle.chain = !battle.chain;
+    sound.click('ok');
+  }
+  if (tapped.has(Btn.L3)) s.world.zoom = !s.world.zoom;
+  if (held.has(Btn.L3)) {
+    cruise = cruise === null ? player.controls.throttle || battle.player.mech.speed / (battle.player.mobility.maxSpeed || 1) : null;
+    sound.click('ok');
+  }
+  if (tapped.has(Btn.View)) {
+    s.world.vision = ((s.world.vision + 1) % 3) as Vision;
+    sound.click('ok');
+  }
   if (pressed.has(Btn.Up)) battle.command('attack');
   if (pressed.has(Btn.Down)) battle.command('follow');
   if (pressed.has(Btn.Left)) battle.command('hold');
@@ -285,20 +311,20 @@ function direct(s: Session, dt: number): Shot | null {
   const { battle, world } = s;
   const mission = MISSIONS[s.mission];
   const { mech, chassis } = battle.player;
-  const t = s.clock;
-  if (t < FLYOVER) {
+  const time = s.clock;
+  if (time < FLYOVER) {
     landed = false;
     mech.y = battle.arena.terrain.height(mission.start.x, mission.start.z) + 300;
-    return flyover(battle.arena, mission, battle.objectives[0]?.marker ?? null, t);
+    return flyover(battle.arena, mission, battle.objectives[0]?.marker ?? null, time);
   }
   const ground = battle.arena.terrain.height(mission.start.x, mission.start.z);
-  if (t < FLYOVER + DROP) {
-    const shot = drop(battle.arena, mission, chassis.height, t - FLYOVER);
+  if (time < FLYOVER + DROP) {
+    const shot = drop(battle.arena, mission, chassis.height, time - FLYOVER);
     mech.y = ground + shot.mech;
     mech.airborne = shot.mech > 0.05;
     mech.vy = mech.airborne ? -9 : 0;
     world.setDropship(shot.ship, mission.heading, dt);
-    if (!landed && t - FLYOVER > TOUCHDOWN) {
+    if (!landed && time - FLYOVER > TOUCHDOWN) {
       landed = true;
       world.touchdown({ x: mission.start.x, y: ground + 0.5, z: mission.start.z });
       sound.impact();
@@ -325,8 +351,9 @@ function frame(now: number): void {
   else if (elapsed > 0) stats.add(elapsed);
   const dt = Math.min(elapsed / 1000, 0.1);
 
-  const { player, pressed, move } = input.poll(now);
-  buttons(pressed, move);
+  const polled = input.poll(now);
+  const { player } = polled;
+  buttons(polled);
   if (now - lastText > 200) {
     lastText = now;
     frameInfo = stats.summary();
@@ -362,7 +389,10 @@ function play(s: Session, pad: PlayerInput, dt: number): void {
   if (s.stage === 'fight') {
     // Aim more slowly while zoomed in.
     const slowed = world.zoom ? 0.4 : 1;
-    control = { ...pad, controls: { ...pad.controls, torsoYaw: pad.controls.torsoYaw * slowed, torsoPitch: pad.controls.torsoPitch * slowed } };
+    // A clear pull against the direction of travel, or a full push, ends the cruise control.
+    const { throttle } = pad.controls;
+    if (cruise !== null && (throttle * cruise < -0.09 || Math.abs(throttle) > 0.97)) cruise = null;
+    control = { ...pad, controls: { ...pad.controls, throttle: cruise ?? throttle, torsoYaw: pad.controls.torsoYaw * slowed, torsoPitch: pad.controls.torsoPitch * slowed } };
   }
 
   const events: BattleEvent[] = [];
@@ -379,7 +409,7 @@ function play(s: Session, pad: PlayerInput, dt: number): void {
     shot = direct(s, step);
     if (before < FLYOVER + DROP && s.clock >= FLYOVER + DROP) {
       sound.power();
-      sound.say('Reaktor beží. Senzory aktívne. Zbrane nabité. Všetky systémy pripravené.', true);
+      sound.say('Reactor online. Sensors online. Weapons online. All systems nominal.', true);
     }
     if (s.clock >= INTRO) begin(s);
   } else if (s.stage === 'fight' && battle.phase !== 'fighting') {
@@ -387,7 +417,7 @@ function play(s: Session, pad: PlayerInput, dt: number): void {
     s.clock = 0;
     world.zoom = false;
     sound.setMusic(battle.phase === 'won' ? 'won' : 'lost');
-    sound.say(battle.phase === 'won' ? 'Misia splnená' : 'Kritické poškodenie');
+    sound.say(battle.phase === 'won' ? 'Mission complete' : 'Critical damage');
   }
   if (s.stage === 'outro') {
     if (s.clock > 1.5 || !alive(battle.player)) shot = orbit(battle.arena, battle.player, s.clock);
@@ -397,10 +427,10 @@ function play(s: Session, pad: PlayerInput, dt: number): void {
     }
   }
 
-  const t = accumulator / STEP;
+  const part = accumulator / STEP;
   const intro = s.stage === 'intro';
-  const views: UnitView[] = battle.units.map((unit) => ({ unit, mech: intro ? unit.mech : interpolate(s.before.get(unit.id) ?? unit.mech, unit.mech, t) }));
-  const projectiles: Projectile[] = battle.projectiles.map((p) => ({ ...p, ...along(p, p.dir, -p.spec.speed * STEP * (1 - t)) }));
+  const views: UnitView[] = battle.units.map((unit) => ({ unit, mech: intro ? unit.mech : interpolate(s.before.get(unit.id) ?? unit.mech, unit.mech, part) }));
+  const projectiles: Projectile[] = battle.projectiles.map((p) => ({ ...p, ...along(p, p.dir, -p.spec.speed * STEP * (1 - part)) }));
   world.handle(events, battle.player);
   const { player } = battle;
   const booted = intro ? Math.min(1, Math.max(0, (s.clock - FLYOVER - DROP) / (BOOT * 0.6))) : 1;
@@ -411,14 +441,26 @@ function play(s: Session, pad: PlayerInput, dt: number): void {
   }, shot, step);
 
   sound.handle(events, player.mech);
+  if (running) shake(events, battle);
   const engines = intro && s.clock > FLYOVER && s.clock < FLYOVER + DROP ? Math.max(0.15, 1 - Math.max(0, s.clock - FLYOVER - TOUCHDOWN) / 3.5) : 0;
   sound.update(battle, running && s.stage === 'fight', running ? engines : 0, dt);
   hud.handle(events, player);
   hud.draw({
     battle, mission: MISSIONS[s.mission], project: (p) => world.project(p), intro: intro ? s.clock : null, outro: s.stage === 'outro' ? s.clock : null,
-    power, zoom: world.zoom, paused: s.paused,
-    diagnostics: diagnostics ? [`${frameInfo.fps.toFixed(1)} fps, 1 % min ${frameInfo.low.toFixed(1)}`, `${drawn.calls} volaní, ${drawn.triangles} △`, `${renderer.domElement.width}×${renderer.domElement.height}`] : null,
+    power, zoom: world.zoom, vision: world.vision, cruise: cruise !== null, paused: s.paused,
+    diagnostics: diagnostics ? [`${frameInfo.fps.toFixed(1)} fps, 1 % min ${frameInfo.low.toFixed(1)}`, `${drawn.calls} calls, ${drawn.triangles} △`, `${renderer.domElement.width}×${renderer.domElement.height}`] : null,
   }, step);
+}
+
+/** Vibration of the controller. */
+function shake(events: readonly BattleEvent[], { player }: Battle): void {
+  for (const e of events) {
+    if (e.type === 'impact' && e.target === player) input.rumble(0.25 + e.spec.damage * 0.04, 130);
+    else if (e.type === 'fire' && e.unit === player) input.rumble(e.spec.shot === 'shell' || e.spec.shot === 'slug' ? 0.2 + e.spec.damage * 0.03 : e.spec.shot === 'bullet' ? 0.15 : 0.25, 80);
+    else if (e.type === 'land' && e.unit === player) input.rumble(Math.min(1, e.speed * 0.08), 220);
+    else if (e.type === 'step' && e.unit === player) input.rumble(0.04 + player.chassis.tons * 0.0012, 45);
+    else if (e.type === 'destroyed') input.rumble(e.unit === player ? 1 : 0.4, 350);
+  }
 }
 
 applySettings();
@@ -452,4 +494,4 @@ for (const type of ['pointerup', 'touchend', 'keydown'] as const) {
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Service worker:', e));
 }
-if (import.meta.env.MODE === 'e2e') Object.assign(window, { game: () => ({ session, stage, save, settings, menus, frameInfo }) });
+if (import.meta.env.MODE === 'e2e') Object.assign(window, { game: () => ({ session, stage, save, settings, menus, sound, frameInfo }) });

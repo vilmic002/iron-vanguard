@@ -18,10 +18,10 @@ html, body {
   background: repeating-linear-gradient(rgba(0,0,0,.2) 0 1px, transparent 1px 2.5px); box-shadow: 0 0 0 60px #000, inset 0 0 70px rgba(0,0,0,.65);
 }
 
-#menu { position: absolute; inset: 0; pointer-events: auto; }
+#menu { position: absolute; inset: 0; pointer-events: auto; isolation: isolate; }
 #menu.none { pointer-events: none; }
-#menu.pause::before, #menu.loading::before, #menu.settings::before, #menu.missions::before, #menu.brief::before, #menu.result::before {
-  content: ""; position: absolute; inset: -80px; background: rgba(4,9,7,.7); z-index: -1;
+#menu.pause::before, #menu.loading::before, #menu.settings::before, #menu.controls::before, #menu.missions::before, #menu.brief::before, #menu.result::before {
+  content: ""; position: absolute; inset: -80px; background: rgba(4,9,7,.76); z-index: -1;
 }
 #menu.loading::before { background: #050807; }
 h1, h2, h4, p { margin: 0; }
@@ -48,7 +48,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .title footer { color: #ffc04a; display: flex; gap: 8px; align-items: baseline; text-shadow: 0 1px 4px #000; }
 .title footer span { margin-left: auto; color: #8fa797; }
 
-.missions, .brief, .settings, .result { display: flex; flex-direction: column; gap: 10px; }
+.missions, .brief, .settings, .controls, .result { display: flex; flex-direction: column; gap: 10px; }
 .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; flex: 1; min-height: 0; }
 .card { position: relative; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; padding: 12px; border: 1px solid #2f4a3b; color: #dfeee4; }
 .card b { font-size: 17px; color: #fff; }
@@ -77,8 +77,7 @@ table { border-spacing: 0; } th { text-align: left; font-weight: 400; color: #8f
 .row.on { background: rgba(255,192,74,.16); border-color: #ffc04a; }
 .row.on i { color: #ffc04a; }
 
-.pause { display: grid; grid-template: auto 1fr / 230px 1fr; gap: 12px 30px; align-content: center; padding-top: 20px; }
-.pause h2 { grid-column: 1 / 3; }
+.pause { display: grid; grid-template: auto auto / 230px; justify-content: center; gap: 12px 30px; align-content: center; }
 .loading { display: grid; place-content: center; text-align: center; gap: 8px; }
 
 .lab .name { position: absolute; left: 0; bottom: 4px; display: flex; flex-direction: column; text-shadow: 0 1px 6px #000; }
@@ -86,8 +85,11 @@ table { border-spacing: 0; } th { text-align: left; font-weight: 400; color: #8f
 .lab .name span { color: #ffc04a; }
 .lab section { position: absolute; top: 0; bottom: 0; right: 0; width: 56%; display: flex; flex-direction: column; gap: 6px; background: rgba(6,13,10,.84); border: 1px solid #2f4a3b; padding: 8px 10px; }
 .lab .scroll { flex: 1; min-height: 0; }
-.lab .row .n { width: 62px; }
-.lab #menu .row .v { width: 150px; }
+.lab .row .n { width: 72px; }
+.lab .row .v { width: 136px; }
+.lab .row i { width: 24px; }
+.lab .row:has(em) .n { width: 38px; }
+.row em:empty { visibility: hidden; }
 .tab { padding: 6px 12px; color: #8fa797; border-bottom: 2px solid transparent; }
 .tab.active { color: #ffd88c; border-color: #ffc04a; }
 .tab.on { background: rgba(255,192,74,.2); }
@@ -101,3 +103,9 @@ table { border-spacing: 0; } th { text-align: left; font-weight: 400; color: #8f
 .meter { display: flex; align-items: center; gap: 10px; padding: 5px 8px; }
 .meter span { width: 88px; color: #8fa797; } .meter b { width: 74px; text-align: right; font-weight: 400; color: #fff; }
 .meter i { flex: 1; height: 7px; background: #14211a; } .meter u { display: block; height: 100%; background: #7dff9a; }
+.controls svg { flex: 1; min-height: 0; width: 100%; white-space: pre; font: 11.5px ui-monospace, "SF Mono", Menlo, monospace; }
+.controls text { fill: #cfe8d6; } .controls .key { fill: #ffc04a; font-weight: 700; } .controls .hold { fill: #7cc8ff; }
+.controls .shape { fill: #16241c; stroke: #3d5a4a; stroke-width: 1.5; } .controls .wire { stroke: #3d5a4a; fill: none; }
+.controls [data-btn] { fill: #24382d; stroke: #6f9080; stroke-width: 1.3; } .controls [data-btn].lit { fill: #ffc04a; stroke: #fff; }
+.settings .row .n { width: 270px; }
+.pause .b { min-height: 34px; }

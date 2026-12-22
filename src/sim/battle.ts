@@ -1,6 +1,7 @@
 import { createAi, think, velocity } from './ai';
 import { MAX_SLOPE, type Arena, type Building } from './arena';
 import { CHASE, cameraPose, type CameraMode } from './camera';
+import { t } from '../i18n';
 import { VEHICLES, type SectionId, type VehicleId } from './chassis';
 import type { Group, Loadout } from './loadout';
 import { NO_CONTROLS, stepMech, type MechControls } from './mech';
@@ -8,7 +9,7 @@ import {
   alive, centre, createMechUnit, createVehicle, hitSection, mountAlive, muzzle, rayUnit, sectionAlive,
   type Mount, type Order, type Team, type Unit,
 } from './unit';
-import { along, createRandom, direction, distance2d, towards, type Random, type Vec2, type Vec3 } from './vec';
+import { along, clamp, createRandom, direction, distance2d, towards, type Random, type Vec2, type Vec3, wrapAngle } from './vec';
 import { WEAPON_IDS, type WeaponId, type WeaponSpec } from './weapons';
 
 export interface Projectile extends Vec3 {
@@ -69,6 +70,8 @@ export interface BattleOptions {
   /** Damage multiplier of enemy weapons. */
   enemyPower: number;
   seed: number;
+  /** Aim assist for the player: 0 off, 1 light, 2 strong. */
+  assist?: number;
 }
 
 const AIM_RANGE = 1000;
@@ -79,6 +82,10 @@ export const LOCK_CONE = 0.2;
 const LOCK_TIME = 1.5;
 const LOCK_RANGE = 850;
 const RESTART = 0.45;
+/** Angle around a target in which the aim assist works. */
+const ASSIST_CONE = [0, 0.028, 0.06] as const;
+/** Pause between weapons of one group in chain fire. */
+const CHAIN_GAP = 0.32;
 const COOLING: Record<string, number> = { desert: 0.85, arctic: 1.3, city: 1, moon: 0.8 };
 
 export class Battle {
@@ -99,6 +106,12 @@ export class Battle {
     shots: {} as Partial<Record<WeaponId, number>>, hits: {} as Partial<Record<WeaponId, number>>,
     shutdowns: 0, kills: 0, damageTaken: 0, wingmenLost: 0,
   };
+  /** Unit that the aim assist holds on to. */
+  assisted: Unit | null = null;
+  /** Fire the weapons of a group one after another instead of all at once. */
+  chain = false;
+  private readonly chainTimer = [0, 0, 0, 0];
+  assist: number;
   private events: BattleEvent[] = [];
   private nextId = 1;
   private readonly script: MissionScript;
@@ -109,6 +122,7 @@ export class Battle {
     this.arena = o.arena;
     this.script = o.script;
     this.enemyPower = o.enemyPower;
+    this.assist = o.assist ?? 0;
     this.random = createRandom(o.seed);
     this.coolingFactor = COOLING[o.arena.terrain.biome]!;
     this.player = createMechUnit(this.nextId++, 0, o.loadout, o.arena, o.start, o.heading, this.coolingFactor);
@@ -198,7 +212,7 @@ export class Battle {
   command(order: Order): void {
     if (this.wingmen.length === 0 || this.phase !== 'fighting') return;
     if (order === 'attack' && !this.player.target) {
-      this.radio('Najprv označ cieľ.');
+      this.radio('Select a target first.');
       return;
     }
     for (const w of this.wingmen) {
@@ -206,7 +220,7 @@ export class Battle {
       if (order === 'attack') w.target = this.player.target;
     }
     this.radio({
-      attack: 'Rozumiem, útočím na tvoj cieľ.', follow: 'Držím sa pri tebe.', hold: 'Držím pozíciu.', free: 'Bojujem samostatne.',
+      attack: 'Copy, attacking your target.', follow: 'Forming up on you.', hold: 'Holding position.', free: 'Engaging at will.',
     }[order]);
   }
 
@@ -274,7 +288,7 @@ export class Battle {
 
   private stepPlayer(u: Unit, input: PlayerInput, dt: number): void {
     const active = this.phase === 'fighting' && !u.shutdown;
-    this.move(u, active ? input.controls : NO_CONTROLS, dt);
+    this.move(u, active ? this.assistControls(u, input.controls) : NO_CONTROLS, dt);
     if (u.target && !alive(u.target)) this.setTarget(null);
     this.aimPlayer();
     if (!u.target && this.aimed) this.setTarget(this.aimed);
@@ -284,7 +298,42 @@ export class Battle {
       this.events.push({ type: 'flush', unit: u });
     }
     if (!active) return;
-    for (const m of u.mounts) if (input.fire[m.group - 1]) this.trigger(u, m);
+    for (let i = 0; i < 4; i++) {
+      this.chainTimer[i]! -= dt;
+      if (!input.fire[i]) continue;
+      for (const m of u.mounts) {
+        if (m.group !== i + 1 || m.cooldown > 0 || !mountAlive(u, m)) continue;
+        // Machine guns keep firing all the time.
+        const single = this.chain && m.spec.shot !== 'bullet';
+        if (single && this.chainTimer[i]! > 0) continue;
+        this.trigger(u, m);
+        if (single) this.chainTimer[i] = CHAIN_GAP;
+      }
+    }
+  }
+
+  /** Slows the torso down over a target and pulls it gently along. */
+  private assistControls(u: Unit, c: MechControls): MechControls {
+    const t = this.assisted;
+    if (!t) return c;
+    const pose = cameraPose(u.mech, u.chassis, this.cameraMode, this.arena);
+    const { dir } = towards(pose, centre(t));
+    const yawOff = wrapAngle(Math.atan2(-dir.x, -dir.z) - pose.yaw);
+    const pitchOff = Math.asin(dir.y) - pose.pitch;
+    const slow = this.assist === 2 ? 0.45 : 0.65;
+    const pull = this.assist === 2 ? 5 : 2;
+    const limit = this.assist === 2 ? 0.3 : 0.12;
+    const add = (v: number, off: number) => clamp(v * slow + clamp(off * pull, -limit, limit), -1, 1);
+    return { ...c, torsoYaw: add(c.torsoYaw, -yawOff), torsoPitch: add(c.torsoPitch, pitchOff) };
+  }
+
+  /** Where to aim to hit a moving unit with a projectile of this speed. */
+  leadPoint(from: Vec3, t: Unit, speed: number): Vec3 {
+    const c = centre(t);
+    if (speed <= 0) return c;
+    const v = velocity(t);
+    const time = towards(from, c).distance / speed;
+    return { x: c.x + v.x * time, y: c.y + v.y * time, z: c.z + v.z * time };
   }
 
   private stepAi(u: Unit, dt: number): void {
@@ -340,6 +389,22 @@ export class Battle {
     }
     this.aimDistance = distance + (this.cameraMode === 'chase' ? 5 : 3);
     this.player.aim = along(origin, dir, distance);
+    this.assisted = null;
+    const cone = ASSIST_CONE[this.assist] ?? 0;
+    if (cone === 0) return;
+    let best = Infinity;
+    for (const u of this.units) {
+      if (u.team === 0 || !alive(u)) continue;
+      const to = towards(origin, centre(u));
+      if (to.distance > 750) continue;
+      const angle = Math.acos(clamp(to.dir.x * dir.x + to.dir.y * dir.y + to.dir.z * dir.z, -1, 1));
+      // Big and near targets may be missed by a wider angle.
+      const allowed = cone + Math.atan2(u.chassis.radius, to.distance);
+      const score = angle * (u === this.player.target ? 0.5 : 1);
+      if (angle > allowed || score > best || !this.arena.clear(origin, centre(u))) continue;
+      best = score;
+      this.assisted = u;
+    }
   }
 
   private updateLock(u: Unit, dt: number): void {
@@ -392,7 +457,7 @@ export class Battle {
   private shoot(u: Unit, m: Mount): void {
     const { spec } = m;
     const from = muzzle(u, m);
-    const aim = towards(from, u.aim).dir;
+    const aim = towards(from, u.player && this.assisted ? this.leadPoint(from, this.assisted, spec.shot === 'guided' ? 0 : spec.speed) : u.aim).dir;
     const wobble = () => (this.random() * 2 - 1) * spec.spread;
     const lift = spec.shot === 'guided' ? 0.38 : 0;
     const dir = towards({ x: 0, y: 0, z: 0 }, { x: aim.x + wobble(), y: aim.y + wobble() + lift, z: aim.z + wobble() }).dir;
@@ -527,7 +592,7 @@ export class Battle {
     if (u.player) this.finish('lost');
     else if (u.team === 0) {
       this.record.wingmenLost++;
-      this.radio(`${u.name} je zničený, pilot sa katapultoval.`);
+      this.radio(t('{0} is down, the pilot ejected.', t(u.name)));
     } else if (by.player) this.record.kills++;
   }
 
