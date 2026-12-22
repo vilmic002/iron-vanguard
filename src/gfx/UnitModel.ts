@@ -23,7 +23,7 @@ function shared() {
 }
 
 /** Damped spring that settles at a goal; gives heavy parts their inertia. */
-class Spring {
+export class Spring {
   value = 0;
   velocity = 0;
   constructor(private readonly stiffness: number, private readonly damping: number) {}

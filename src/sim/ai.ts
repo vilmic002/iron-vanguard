@@ -51,7 +51,8 @@ function chooseTarget(u: Unit, ai: AiState, battle: Battle): Unit | null {
   let score = Infinity;
   for (const other of battle.units) {
     if (other.team === u.team || !alive(other)) continue;
-    const d = distance2d(u.mech, other.mech);
+    // Air defence sees and prefers whoever flies.
+    const d = distance2d(u.mech, other.mech) * (u.chassis.id === 'flak' ? (other.mech.airborne ? 0.45 : 1.3) : 1);
     if (d > (ai.alerted ? ai.sight * 2 : ai.sight)) continue;
     // Prefer near targets, stay with the current one, and favour the player a little.
     const s = d * (other === u.target ? 0.7 : 1) * (other.player ? 0.85 : 1) * (other.chassis.kind === 'mech' ? 1 : 1.25);
@@ -101,7 +102,7 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
     if (u.target) {
       const d = distance2d(m, u.target.mech);
       const jammed = u.target.modules.includes('jammer') ? 1.6 : 1;
-      const size = (0.5 + d * 0.013 + Math.abs(u.target.mech.speed) * 0.07 + (u.target.mech.airborne ? 2 : 0)) * (1.7 - ai.skill) * jammed;
+      const size = (0.5 + d * 0.013 + Math.abs(u.target.mech.speed) * 0.07 + (u.target.mech.airborne && u.chassis.id !== 'flak' ? 2 : 0)) * (1.7 - ai.skill) * jammed;
       const drift = (v: number) => v * 0.6 + (random() * 2 - 1) * size;
       ai.error = { x: drift(ai.error.x), y: drift(ai.error.y) * 0.8, z: drift(ai.error.z) };
     } else ai.error = { x: 0, y: 0, z: 0 };

@@ -18,12 +18,13 @@ export interface Hardpoint {
 }
 
 export type ChassisId = 'rys' | 'sakal' | 'kondor' | 'kolos';
-export type VehicleId = 'tank' | 'turret';
+export type VehicleId = 'tank' | 'truck' | 'scout' | 'turret' | 'flak';
 
 export interface Chassis {
   id: ChassisId | VehicleId;
   name: string;
   role: string;
+  /** `tank` stands for everything on tracks or wheels, `turret` for everything fixed. */
   kind: 'mech' | 'tank' | 'turret';
   tons: number;
   price: number;
@@ -116,6 +117,24 @@ export const VEHICLES: Record<VehicleId, Chassis> = {
     hip: 1.6, eye: { y: 0.8, z: 0 }, radius: 2.8, height: 3.6, speed: kmh(60), turnRate: deg(60), torsoRate: deg(60),
     pitchUp: deg(35), pitchDown: deg(12),
     hardpoints: [hp('t1', 'ct', 'ballistic', 3, 0, 0.75, -1.4), hp('t2', 'ct', 'missile', 1, 1.1, 1.35, -0.3)],
+  },
+  truck: {
+    ...vehicle, id: 'truck', name: 'Raketový nosič', role: 'Vozidlo', kind: 'tank', tons: 35,
+    hip: 2.1, eye: { y: 1, z: 0 }, radius: 2.8, height: 4, speed: kmh(50), turnRate: deg(45), torsoRate: deg(45),
+    pitchUp: deg(50), pitchDown: deg(5),
+    hardpoints: [hp('t1', 'ct', 'missile', 2, 0, 1.0, -1.2)],
+  },
+  scout: {
+    ...vehicle, id: 'scout', name: 'Prieskumné vozidlo', role: 'Vozidlo', kind: 'tank', tons: 10,
+    hip: 1.7, eye: { y: 0.6, z: 0 }, radius: 1.9, height: 2.8, speed: kmh(105), spoolUp: 1.2, turnRate: deg(95), torsoRate: deg(120),
+    pitchUp: deg(45), pitchDown: deg(12),
+    hardpoints: [hp('t1', 'ct', 'ballistic', 1, 0, 0.45, -0.5)],
+  },
+  flak: {
+    ...vehicle, id: 'flak', name: 'AA veža', role: 'Protivzdušná obrana', kind: 'turret', tons: 30,
+    hip: 4.4, eye: { y: 1, z: 0 }, radius: 2.8, height: 7.4, speed: 0, turnRate: 0, torsoRate: deg(110),
+    pitchUp: deg(75), pitchDown: deg(15),
+    hardpoints: [hp('t1', 'ct', 'ballistic', 2, 1.15, 1.2, -1), hp('t2', 'ct', 'ballistic', 2, -1.15, 1.2, -1), hp('t3', 'ct', 'missile', 2, 0, 2.6, -0.3)],
   },
   turret: {
     ...vehicle, id: 'turret', name: 'Veža', role: 'Obrana', kind: 'turret', tons: 30,

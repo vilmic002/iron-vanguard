@@ -1,7 +1,7 @@
 import { createAi, think, velocity } from './ai';
 import { MAX_SLOPE, type Arena, type Building } from './arena';
 import { CHASE, cameraPose, type CameraMode } from './camera';
-import type { SectionId, VehicleId } from './chassis';
+import { VEHICLES, type SectionId, type VehicleId } from './chassis';
 import type { Group, Loadout } from './loadout';
 import { NO_CONTROLS, stepMech, type MechControls } from './mech';
 import {
@@ -128,9 +128,9 @@ export class Battle {
   }
 
   addVehicle(team: Team, kind: VehicleId, at: Vec2, options: { tag?: string; sight?: number } = {}): Unit {
-    const p = kind === 'turret' ? at : this.freeSpot(at);
+    const p = VEHICLES[kind].kind === 'turret' ? at : this.freeSpot(at);
     const u = createVehicle(this.nextId++, team, kind, this.arena, p, 0);
-    u.ai = createAi(this.random, 0.35, options.sight ?? (kind === 'turret' ? 480 : 400));
+    u.ai = createAi(this.random, 0.35, options.sight ?? (VEHICLES[kind].kind === 'turret' ? 480 : 400));
     return this.enlist(u, team, options);
   }
 

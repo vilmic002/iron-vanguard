@@ -52,7 +52,9 @@ function canyon(): MissionScript {
       b.addObjective({ id: 'raid', text: 'Znič palivové nádrže a generátory', marker: BASE });
       b.addObjective({ id: 'comms', text: 'Znič komunikačnú vežu', marker: { x: 150, z: -455 }, bonus: true });
       b.addVehicle(1, 'turret', { x: 40, z: -318 });
-      b.addVehicle(1, 'turret', { x: 170, z: -330 });
+      b.addVehicle(1, 'flak', { x: 170, z: -330 });
+      b.addVehicle(1, 'scout', { x: -20, z: 40 }, { sight: 330 });
+      b.addVehicle(1, 'truck', { x: 140, z: -400 });
       b.addVehicle(1, 'tank', { x: 60, z: -350 });
       b.addVehicle(1, 'tank', { x: 130, z: -360 });
       b.addMech(1, variant('rys'), { x: 20, z: -60 }, { skill: 0.3 });
@@ -101,6 +103,8 @@ const WAVES: { delay: number; text: string; spawn(b: Battle): void }[] = [
     spawn(b) {
       siege(b, b.addMech(1, variant('sakal'), { x: 330, z: -330 }, { skill: 0.4 }));
       b.addMech(1, variant('rys', { rt1: null, ct1: 'gun' }), { x: 360, z: -290 }, { skill: 0.4, sight: 2000 });
+      b.addVehicle(1, 'scout', { x: 300, z: -350 }, { sight: 2000 });
+      b.addVehicle(1, 'scout', { x: 320, z: -370 }, { sight: 2000 });
     },
   },
   {
@@ -108,7 +112,7 @@ const WAVES: { delay: number; text: string; spawn(b: Battle): void }[] = [
     spawn(b) {
       siege(b, b.addMech(1, variant('kondor'), { x: -340, z: -300 }, { skill: 0.45 }));
       b.addMech(1, variant('sakal', { lt1: 'rockets6' }), { x: -300, z: -340 }, { skill: 0.4, sight: 2000 });
-      siege(b, b.addVehicle(1, 'tank', { x: -260, z: -360 }));
+      siege(b, b.addVehicle(1, 'truck', { x: -260, z: -360 }));
     },
   },
 ];
@@ -133,7 +137,7 @@ function icefield(): MissionScript {
       b.addObjective({ id: 'intact', text: 'Zachráň všetky generátory', bonus: true });
       b.addObjective({ id: 'waves', text: 'Odraz útočné vlny' });
       b.addVehicle(0, 'turret', { x: -60, z: -75 });
-      b.addVehicle(0, 'turret', { x: 65, z: -70 });
+      b.addVehicle(0, 'flak', { x: 65, z: -70 });
       b.radio('Seizmické senzory hlásia pohyb. Zaujmi obranu.');
     },
     update(b, dt) {
@@ -182,7 +186,8 @@ function harbor(): MissionScript {
       b.addMech(1, variant('rys'), { x: -130, z: 30 }, { skill: 0.35, sight: 300 });
       b.addVehicle(1, 'tank', { x: 0, z: -60 }, { sight: 300 });
       b.addVehicle(1, 'tank', { x: 130, z: -130 }, { sight: 300 });
-      b.addVehicle(1, 'turret', { x: -30, z: -262 });
+      b.addVehicle(1, 'flak', { x: -33, z: -262 });
+      b.addVehicle(1, 'scout', { x: -66, z: 130 }, { sight: 300 });
       b.radio('Veliteľ je na námestí na severe mesta. Budovy ti dajú krytie.');
     },
     update(b) {

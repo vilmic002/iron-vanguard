@@ -9,9 +9,10 @@ import type { ChassisId } from '../sim/chassis';
 import type { MechState } from '../sim/mech';
 import type { MissionDef } from '../sim/missions';
 import type { Unit } from '../sim/unit';
-import { distance2d, type Vec3 } from '../sim/vec';
+import { clamp, distance2d, towards, wrapAngle, type Vec3 } from '../sim/vec';
 import { BIOMES, type BiomeLook } from './biomes';
 import { Buildings } from './Buildings';
+import type { Crt } from './Crt';
 import { Cockpit } from './Cockpit';
 import type { Shot } from './cinema';
 import { Dropship } from './Dropship';
@@ -21,7 +22,7 @@ import { BOSS_PAINT, ENEMY_PAINT, PAINTS } from './mechShapes';
 import { Scenery } from './Scenery';
 import { Sky } from './Sky';
 import { cloudTexture, groundSurfaces, spriteTexture } from './textures';
-import { UnitModel, dip } from './UnitModel';
+import { Spring, UnitModel, dip } from './UnitModel';
 
 /** What the pilot's place shows besides the world. */
 export interface CockpitState {
@@ -72,12 +73,17 @@ export class World {
   private readonly models = new Map<number, UnitModel>();
   private readonly environment: Texture;
   private flash = 0;
+  /** Jolts of the pilot's head, and the cabin that follows the view with a delay. */
+  private readonly jolt = { pitch: new Spring(150, 12), roll: new Spring(130, 11), push: new Spring(120, 13) };
+  private readonly lag = { x: new Spring(90, 13), y: new Spring(90, 13) };
+  private readonly tilt = new Spring(40, 10);
+  private viewed: { yaw: number; pitch: number; speed: number; heading: number } | null = null;
   private dropship: Dropship | null = null;
   private readonly point = new Vector3();
   private shake = 0;
   private time = 0;
 
-  constructor(private readonly renderer: WebGLRenderer, private readonly arena: Arena, mission: MissionDef, chassis: ChassisId) {
+  constructor(private readonly renderer: WebGLRenderer, private readonly arena: Arena, mission: MissionDef, chassis: ChassisId, private readonly crt: Crt) {
     const look = (this.look = BIOMES[arena.terrain.biome]);
     clouds ??= cloudTexture();
     sprites ??= spriteTexture();
@@ -122,9 +128,20 @@ export class World {
     for (const e of events) {
       if (e.type === 'fire') this.models.get(e.unit.id)?.recoil(e.spec, e.from);
       else if (e.type === 'impact' && e.target) this.models.get(e.target.id)?.flinch(e.spec.damage, e.at);
-      if (e.type === 'impact' && e.target === player) this.kick(Math.min(0.6, 0.12 + e.spec.damage * 0.02));
+      if (e.type === 'impact' && e.target === player) {
+        this.kick(Math.min(0.5, 0.08 + e.spec.damage * 0.015));
+        // The hit throws the cabin away from where it came from.
+        const yaw = player.mech.heading + player.mech.torsoYaw;
+        const { x, z } = towards(e.at, { x: player.mech.x, y: e.at.y, z: player.mech.z }).dir;
+        const k = Math.min(1, 0.15 + e.spec.damage * 0.04) * (70 / (player.chassis.tons + 20));
+        this.jolt.roll.velocity -= (x * Math.cos(yaw) - z * Math.sin(yaw)) * k * 0.75;
+        this.jolt.pitch.velocity += (x * Math.sin(yaw) + z * Math.cos(yaw)) * k * 0.5;
+        this.jolt.push.velocity += (x * Math.cos(yaw) - z * Math.sin(yaw)) * k * 2.2;
+      }
       else if (e.type === 'fire' && e.unit === player) this.kick(e.spec.shot === 'shell' ? e.spec.size * 0.11 : e.spec.shot === 'slug' ? 0.4 : e.spec.shot === 'plasma' ? 0.25 : e.spec.type === 'missile' ? 0.05 : 0);
+      if (e.type === 'fire' && e.unit === player && e.spec.speed > 0) this.jolt.pitch.velocity += (e.spec.shot === 'shell' || e.spec.shot === 'slug' ? e.spec.damage * 0.011 : 0.02) * (70 / (player.chassis.tons + 20));
       if (e.type === 'fire' && e.unit === player) this.flash = Math.max(this.flash, e.spec.type === 'missile' ? 0.3 : e.spec.shot === 'bullet' ? 0.35 : 0.8);
+      if (e.type === 'land' && e.unit === player) this.jolt.pitch.velocity -= Math.min(0.9, e.speed * 0.05);
       if (e.type === 'land' && e.unit === player) this.kick(Math.min(0.8, e.speed * 0.035));
       else if (e.type === 'destroyed') this.kick(e.unit === player ? 1 : 22 / (22 + distance2d(e.unit.mech, player.mech)));
       else if (e.type === 'collapse') {
@@ -161,6 +178,7 @@ export class World {
       model.root.visible = !(unit.player && mode === 'cockpit' && !shot);
     }
     this.effects.units(battle.units, dt);
+    this.effects.buildings(this.arena.buildings, dt);
     this.effects.update(projectiles, dt);
     this.buildings.update(dt);
 
@@ -178,8 +196,10 @@ export class World {
     this.renderer.toneMappingExposure = this.look.exposure;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
-    this.renderer.render(this.scene, this.camera);
-    if (inside) this.cockpit.render(this.renderer);
+    this.crt.through(this.renderer, () => {
+      this.renderer.render(this.scene, this.camera);
+      if (inside) this.cockpit.render(this.renderer);
+    });
   }
 
   private moveSun(at: MechState): void {
@@ -202,14 +222,25 @@ export class World {
     this.shake = Math.max(0, this.shake - dt * 1.9);
     const s = this.shake * this.shake;
     const jitter = () => (dt > 0 ? (Math.random() * 2 - 1) * s : 0);
+    const old = this.viewed ?? { yaw: pose.yaw, pitch: pose.pitch, speed: mech.speed, heading: mech.heading };
+    const rate = (v: number) => (dt > 0 ? v / dt : 0);
+    const turn = rate(wrapAngle(mech.heading - old.heading));
+    const lean = this.tilt.step(clamp(turn * mech.speed * 0.0022, -0.05, 0.05), dt);
+    const lagX = this.lag.x.step(clamp(rate(wrapAngle(pose.yaw - old.yaw)) * 0.028, -0.05, 0.05), dt);
+    const lagY = this.lag.y.step(clamp(rate(pose.pitch - old.pitch) * -0.022 + rate(mech.speed - old.speed) * 0.0012, -0.03, 0.03), dt);
+    if (dt > 0) this.viewed = { yaw: pose.yaw, pitch: pose.pitch, speed: mech.speed, heading: mech.heading };
+    const joltPitch = this.jolt.pitch.step(0, dt);
+    const joltRoll = this.jolt.roll.step(0, dt);
+    const push = this.jolt.push.step(0, dt);
+    const roll = sway + lean + joltRoll;
     this.camera.position.set(pose.x + jitter() * 0.45, pose.y - beat * 0.32 * stride * weight + jitter() * 0.45, pose.z + jitter() * 0.45);
-    this.camera.rotation.set(pose.pitch + jitter() * 0.012, pose.yaw + jitter() * 0.012, sway + jitter() * 0.025, 'YXZ');
+    this.camera.rotation.set(pose.pitch + joltPitch * 0.35 + jitter() * 0.012, pose.yaw + jitter() * 0.012, roll + jitter() * 0.025, 'YXZ');
     // The cockpit lags behind the view a little, which gives it weight.
     if (mode === 'cockpit') {
       const { head, ct } = unit.sections;
       const left = Math.min((head!.armor + head!.core) / (head!.maxArmor + head!.maxCore), (ct!.armor + ct!.core) / (ct!.maxArmor + ct!.maxCore) + 0.15);
       this.cockpit.update(this.camera, {
-        ...state, sway, bump: beat * 0.011 * stride * weight, jitter: jitter() * 0.025, damage: Math.max(0, 0.8 - left) * 1.1, flash: this.flash,
+        ...state, sway: sway + joltRoll * 0.5, shift: lagX + push * 0.35, bump: beat * 0.014 * stride * weight + lagY - joltPitch * 0.5, jitter: jitter() * 0.025, damage: Math.max(0, 0.8 - left) * 1.1, flash: this.flash,
       }, dt);
     }
     this.flash = Math.max(0, this.flash - dt * 7);

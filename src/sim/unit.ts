@@ -96,14 +96,17 @@ export function createMechUnit(
   };
 }
 
-const VEHICLE_WEAPONS: Record<VehicleId, WeaponId[]> = { tank: ['cannonL', 'rockets6'], turret: ['laserL', 'rockets6'] };
+export const VEHICLE_WEAPONS: Record<VehicleId, WeaponId[]> = {
+  tank: ['cannonL', 'rockets6'], truck: ['guided10'], scout: ['gun'], turret: ['laserL', 'rockets6'], flak: ['cannonL', 'cannonL', 'guided10'],
+};
+const VEHICLE_ARMOR: Record<VehicleId, [armor: number, core: number]> = { tank: [34, 12], truck: [20, 10], scout: [9, 6], turret: [60, 20], flak: [48, 18] };
 
 export function createVehicle(id: number, team: Team, kind: VehicleId, arena: Arena, at: Vec2, heading: number): Unit {
   const chassis = VEHICLES[kind];
   return {
     ...base(id, team, chassis, createMech(arena, at.x, at.z, heading)),
-    name: chassis.name, loadout: null, modules: [],
-    sections: { ct: kind === 'tank' ? section(34, 12) : section(60, 20) },
+    name: chassis.name, loadout: null, modules: kind === 'flak' ? ['interceptor'] : [],
+    sections: { ct: section(...VEHICLE_ARMOR[kind]) },
     mounts: chassis.hardpoints.map((slot, i) => mount(slot, VEHICLE_WEAPONS[kind][i]!, 1)),
     mobility: { chassis, maxSpeed: chassis.speed, jetTime: 0, jetThrust: 0 },
     heatCap: 60, cooling: 6, coolant: 0,

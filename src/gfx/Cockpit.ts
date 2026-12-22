@@ -201,9 +201,9 @@ export class Cockpit {
   }
 
   /** `power` from 0 to 1 lights the instruments; `damage` from 0 to 1 cracks the glass. */
-  update(world: Camera, s: { sway: number; bump: number; jitter: number; turn: number; pitch: number; throttle: number; hot: boolean; power: number; damage: number; flash: number }, dt: number): void {
+  update(world: Camera, s: { sway: number; shift: number; bump: number; jitter: number; turn: number; pitch: number; throttle: number; hot: boolean; power: number; damage: number; flash: number }, dt: number): void {
     this.time += dt;
-    this.shell.position.set(-s.sway * 1.1 + s.jitter, s.bump + s.jitter, 0);
+    this.shell.position.set(s.shift - s.sway * 1.1 + s.jitter, s.bump + s.jitter, 0);
     this.shell.rotation.z = s.sway * -0.6;
     this.sticks[0]!.rotation.set(-s.throttle * 0.2, 0, -s.turn * 0.12);
     this.sticks[1]!.rotation.set(-s.pitch * 0.18, 0, -s.turn * 0.2);

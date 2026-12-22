@@ -1,7 +1,7 @@
 import type { BufferGeometry } from 'three';
-import type { Chassis } from '../sim/chassis';
+import type { Chassis, VehicleId } from '../sim/chassis';
 import type { Loadout } from '../sim/loadout';
-import { barrelLength } from '../sim/unit';
+import { VEHICLE_WEAPONS, barrelLength } from '../sim/unit';
 import { WEAPONS, type WeaponSpec } from '../sim/weapons';
 import { beamColor } from './Effects';
 import { ShapeBuilder } from './shapes';
@@ -285,7 +285,27 @@ export function vehicleParts(c: Chassis, p: Paint): VehicleParts {
   const hull = new ShapeBuilder();
   const head = new ShapeBuilder();
   const glow = new ShapeBuilder();
-  if (c.kind === 'tank') {
+  if (c.id === 'truck') {
+    hull.box(2.9, 0.6, 7.6, [0, 1.25, 0], { color: DARK }).box(2.9, 1.7, 2, [0, 2.1, -2.8], { color: p.main, front: [0.9, 0.7], top: [0.9, 0.8] }).box(2.7, 0.7, 4.8, [0, 1.75, 1.2], { color: p.second });
+    for (const s of [-1, 1]) {
+      for (const z of [-2.7, -0.2, 1.4, 3]) hull.axle(0.72, 0.6, [s * 1.4, 0.72, z], { color: BLACK, sides: 14 }).axle(0.34, 0.66, [s * 1.4, 0.72, z], { color: METAL, sides: 8 });
+      glow.box(0.3, 0.16, 0.05, [s * 1.0, 1.5, -3.85], { color: 0xf4f8ff });
+    }
+    glow.box(2.1, 0.5, 0.08, [0, 2.5, -3.66], { color: 0x6a5030, rot: [0.25, 0, 0] });
+    head.box(1.6, 0.5, 1.6, [0, 0.35, 0.4], { color: METAL }).box(2.3, 1.3, 3.2, [0, 1.0, 0.7], { color: p.main, bevel: 0.1 });
+  } else if (c.id === 'scout') {
+    hull.box(2.1, 0.8, 4.2, [0, 0.95, 0], { color: p.main, front: [0.8, 0.45], top: [0.8, 0.8] }).box(1.5, 0.5, 1.7, [0, 1.45, 0.4], { color: p.second, front: [0.8, 0.6], top: [0.75, 0.7] }).cylinder(0.03, 2, [0.7, 2.3, 1.6], { color: METAL, sides: 5 });
+    for (const s of [-1, 1]) {
+      for (const z of [-1.35, 1.35]) hull.axle(0.62, 0.5, [s * 1.12, 0.62, z], { color: BLACK, sides: 14 }).axle(0.28, 0.56, [s * 1.12, 0.62, z], { color: METAL, sides: 8 });
+      glow.box(0.24, 0.14, 0.05, [s * 0.65, 1.0, -2.1], { color: 0xf4f8ff });
+    }
+    head.cylinder(0.55, 0.3, [0, 0.1, 0], { color: METAL }).box(0.9, 0.55, 0.9, [0, 0.4, 0.1], { color: p.main, front: [0.7, 0.8] });
+  } else if (c.id === 'flak') {
+    hull.box(6.4, 1.4, 6.4, [0, 0.5, 0], { color: 0x6a675f, top: [0.86, 0.86], bevel: 0.2 }).cylinder(1.9, 3, [0, 2.6, 0], { color: p.second, sides: 8, cone: 0.85 }).cylinder(2.1, 0.4, [0, 4.1, 0], { color: METAL, sides: 18 });
+    for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) hull.box(1, 1.7, 1, [x * 2.5, 1.2, z * 2.5], { color: p.main, top: [0.6, 0.6] });
+    head.box(1.7, 1.9, 2.3, [0, 1.1, 0.3], { color: p.main, top: [0.8, 0.8], front: [0.8, 0.9] }).box(0.5, 1.1, 1.9, [-1.15, 1.2, 0], { color: p.second }).box(0.5, 1.1, 1.9, [1.15, 1.2, 0], { color: p.second })
+      .cylinder(0.85, 0.3, [0, 1.7, 1.75], { color: 0xb8bab4, rot: [1.2, 0, 0], sides: 16, cone: 0.5 }).box(0.4, 0.6, 0.6, [0, 2.2, 0.2], { color: DARK });
+  } else if (c.kind === 'tank') {
     hull.box(3.3, 0.95, 6.2, [0, 1.15, 0], { color: p.main, front: [0.86, 0.6], top: [0.86, 0.9] }).box(2.4, 0.5, 5.4, [0, 0.6, 0], { color: DARK });
     for (const s of [-1, 1]) {
       hull.box(0.85, 1.05, 6.4, [s * 1.75, 0.62, 0], { color: BLACK, bevel: 0.32 }).box(1.0, 0.16, 6.2, [s * 1.8, 1.24, 0], { color: p.second });
@@ -299,9 +319,9 @@ export function vehicleParts(c: Chassis, p: Paint): VehicleParts {
     for (let i = 0; i < 4; i++) hull.box(0.4, 3.2, 1.1, [Math.sin(i * 1.571) * 1.35, 2.2, Math.cos(i * 1.571) * 1.35], { color: p.main, rot: [0, i * 1.571, 0], top: [1, 0.3] });
     head.box(2.0, 1.7, 2.6, [0, 1.05, 0.2], { color: p.main, front: [0.76, 0.8], top: [0.8, 0.8] }).box(0.3, 1.1, 1.9, [1.4, 1.1, 0], { color: p.second }).box(0.3, 1.1, 1.9, [-1.5, 1.1, 0], { color: p.second });
   }
-  const weapons: (keyof typeof WEAPONS)[] = c.kind === 'tank' ? ['cannonL', 'rockets6'] : ['laserL', 'rockets6'];
+  const weapons = VEHICLE_WEAPONS[c.id as VehicleId];
   c.hardpoints.forEach((h, i) => weaponShape(head, glow, WEAPONS[weapons[i]!], h.at, p));
-  if (c.kind !== 'tank') glow.box(0.5, 0.16, 0.05, [0, 1.6, -1.1], { color: RED });
+  if (c.kind === 'turret') glow.box(0.5, 0.16, 0.05, [0, 1.6, -1.1], { color: RED });
   const parts = { hull: hull.build(), head: head.build(), glow: glow.build() };
   vehicles.set(key, parts);
   return parts;

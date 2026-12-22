@@ -3,6 +3,7 @@ import {
   InstancedBufferGeometry, InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, NormalBlending, Object3D, PointLight,
   ShaderMaterial, Vector3, type Texture,
 } from 'three';
+import type { Building } from '../sim/arena';
 import type { BattleEvent, Projectile } from '../sim/battle';
 import { alive, condition, sectionAlive, torsoPoint, type Unit } from '../sim/unit';
 import { along, type Vec3 } from '../sim/vec';
@@ -125,9 +126,9 @@ interface Style {
   scatter?: number;
 }
 
-/** Lasers are told apart by size: red, green, blue. */
+/** Small lasers are red, medium ones green, large ones blue. */
 export const LASER_COLORS = [0xff3522, 0x3dff55, 0x3f8cff] as const;
-export const beamColor = (w: WeaponSpec) => (w.shot === 'pulse' ? 0xb060ff : LASER_COLORS[w.size - 1]!);
+export const beamColor = (w: WeaponSpec) => (w.shot === 'pulse' ? 0xb060ff : LASER_COLORS[w.damage < 5 ? 0 : w.damage < 10 ? 1 : 2]);
 
 /** Beams, projectiles, explosions, smoke, dust, debris and flashes. */
 export class Effects {
@@ -359,6 +360,18 @@ export class Effects {
     }
     b.halo.material.color.set(color);
     b.core.material.color.set(color).lerp(this.color.set(0xffffff), 0.75);
+  }
+
+  /** Smoke and fire from buildings that are badly damaged. */
+  buildings(list: readonly Building[], dt: number): void {
+    for (const b of list) {
+      const left = b.hp / b.maxHp;
+      if (left > 0.65 || (b.dead && b.kind !== 'fuel')) continue;
+      if (Math.random() > dt * (b.dead ? 5 : 12 * (1 - left))) continue;
+      const at = { x: b.x + spread(b.w * 0.4), y: b.y + (b.dead ? 1 : b.h * (0.55 + Math.random() * 0.45)), z: b.z + spread(b.d * 0.4) };
+      this.emit(this.smoke, at, 1, { color: 0x24211f, size: 3.2, speed: 0.8, life: 4, growth: 2.2, lift: 4, alpha: 0.7, drag: 0.5 });
+      if (left < 0.4) this.emit(this.fire, at, 2, { color: 0xff7020, power: 1.3, size: 2.6, speed: 0.9, life: 0.8, lift: 3 });
+    }
   }
 
   /** Continuous effects of units: jump jets, damage smoke, burning wrecks, tank dust. */
