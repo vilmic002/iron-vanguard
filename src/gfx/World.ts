@@ -169,6 +169,12 @@ export class World {
     this.scene.add(this.troops.group, this.beacon, this.sky.mesh, buildGround(arena.terrain, surfaces), this.buildings.group, this.scenery.group, this.effects.group, this.camera);
   }
 
+  /** Change what there is to draw, to measure what the device can do. */
+  burden(trees: number, shadows: boolean): void {
+    this.scenery.thicken(trees);
+    this.sun.castShadow = shadows;
+  }
+
   resize(aspect: number): void {
     this.camera.aspect = aspect;
     this.fit(FOV);
@@ -294,7 +300,7 @@ export class World {
     this.effects.buildings(this.arena.buildings, dt);
     this.moveParts(dt);
     this.effects.mines(battle.mines);
-    this.troops.update(battle.infantry);
+    this.troops.update(battle.infantry, this.camera.position);
     this.guide(battle, shot !== null);
     for (const p of this.planes) {
       p.time += dt;
@@ -311,12 +317,15 @@ export class World {
     const player = views.find((v) => v.unit.player)!;
     if (shot) this.film(shot);
     else this.placeCamera(player, mode, state, dt);
+    this.open = shot ? 0 : clamp(this.open + (this.zoom ? dt : -dt) * 9, 0, 1);
     this.moveSun(player.mech);
     this.sky.time = this.time;
     const walkers = views.filter(({ unit }) => alive(unit) && !unit.mech.airborne && unit.chassis.speed > 0).map(({ mech, unit }) => ({ x: mech.x, z: mech.z, radius: unit.chassis.radius }));
     for (const { x, z } of this.scenery.trample(walkers, dt)) this.effects.dustCloud({ x, y: this.arena.terrain.height(x, z) + 3, z }, 7, 1.6);
-    this.scenery.update(this.time, this.camera.position, this.renderer.domElement.height * 0.9);
-    this.open = shot ? 0 : clamp(this.open + (this.zoom ? dt : -dt) * 9, 0, 1);
+    const { x, z } = this.camera.position;
+    const watcher = { x, z, yaw: this.camera.rotation.y, zoom: this.open > 0.05 ? this.zoom || 4 : 0 };
+    this.scenery.update(this.time, this.camera.position, this.renderer.domElement.height * 0.9, watcher);
+    this.buildings.look(watcher);
     this.show(!shot && mode === 'cockpit', player, mode);
   }
 

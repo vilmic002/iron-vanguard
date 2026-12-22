@@ -1,5 +1,6 @@
 import { PAINTS } from '../gfx/mechShapes';
 import { SPECIALS } from '../sim/abilities';
+import { SMOOTH, type Measured, type Verdict } from './Benchmark';
 import { DIFFICULTIES, buy, type Save, type Settlement } from '../sim/campaign';
 import { CHASSIS, CHASSIS_IDS, SECTION_NAMES, type ChassisId, type Hardpoint } from '../sim/chassis';
 import {
@@ -19,13 +20,16 @@ import { WEAPONS, type SlotType, type WeaponId } from '../sim/weapons';
 import type { Direction } from '../input/InputManager';
 import { ASSISTS, COMPUTERS, QUALITIES, SENSITIVITIES, type Settings } from './settings';
 
-export type Page = 'controls' | 'title' | 'missions' | 'brief' | 'lab' | 'settings' | 'pause' | 'result' | 'loading' | 'none';
+export type Page = 'controls' | 'title' | 'missions' | 'brief' | 'lab' | 'settings' | 'pause' | 'result' | 'loading' | 'test' | 'none';
 
 export interface MenuHost {
   save: Save;
   settings: Settings;
   /** Picture size in use, for example 1748×804 */
   resolution(): string;
+  /** Measure what the device can do, and the last results */
+  test(): void;
+  tested(): { results: readonly Measured[]; verdicts: readonly Verdict[] } | null;
   /** Let the computer voice speak */
   sample(): void;
   store(): void;
@@ -241,6 +245,7 @@ export class Menus {
     } else if (page === 'settings' || page === 'controls') this.open(this.parent[page]);
     else if (page === 'result') this.open('missions');
     else if (page === 'missions') this.open('title');
+    else if (page === 'test') this.openSettings('title');
   }
 
   /** The shoulder buttons switch between menus; while a part is being chosen, between the places for it. */
@@ -501,7 +506,15 @@ export class Menus {
         this.host.sample();
       }, 'plays a sample')
       + flag('intro', 'Opening scenes')
-      + `</div><div class="bottom">${this.action(Btn.B, 'Back', () => this.back())}${inside ? '' : this.action(Btn.Y, 'Controls', () => this.openControls('settings'))}</div>`;
+      + `</div><div class="bottom">${this.action(Btn.B, 'Back', () => this.back())}${inside ? '' : this.action(Btn.X, 'Performance test', () => this.host.test()) + this.action(Btn.Y, 'Controls', () => this.openControls('settings'))}</div>`;
+  }
+
+  private test(): string {
+    const { results, verdicts } = this.host.tested()!;
+    const rows = results.map((r) => `<tr><th>${t(r.name)}</th><td class="${r.fps >= SMOOTH ? '' : 'bad'}">${r.fps.toFixed(0)}</td><td>${r.code.toFixed(1)} ms</td><td>${r.calls}</td><td>${Math.round(r.triangles / 1000)} k</td></tr>`).join('');
+    return `<header><h2>${t('Performance test')}</h2></header><div class="sheet scroll"><div class="two"><table class="guns"><tr><td></td><td>fps</td><td>${t('game code')}</td><td>${t('commands')}</td><td>${t('triangles')}</td></tr>${rows}</table>`
+      + `<ul>${verdicts.map(([text, ...values]) => `<li>${t(text, ...values)}</li>`).join('') || `<li>${t('The test was stopped too early.')}</li>`}</ul></div></div>`
+      + `<div class="bottom">${this.action(Btn.B, 'Back', () => this.back())}${this.action(Btn.X, 'Repeat', () => this.host.test())}${this.copyButton()}</div>`;
   }
 
   private pause(): string {

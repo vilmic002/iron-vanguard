@@ -29,10 +29,13 @@ Hotové a hrané na iPhone s ovládačom:
 - 5 mechov s vlastným kokpitom, dielňa so zbraňami, modulmi a systémami, nákup mechov a opravy
 - dve sady zbraní a kruh zbraní, zariadenia, svetlice, podpora zhora, špeciálna funkcia každého mecha
 - pechota, vozidlá, spojenecké jednotky a wingman s rozkazmi, režim odstreľovača, označovanie cieľov
+- vzdialené stromy, budovy a vojaci majú jednoduchšie modely (`src/gfx/Detail.ts`), ostrosť obrazu sa sama znižuje aj zvyšuje (`src/ui/Resolution.ts`) – na iPhone ešte nevyskúšané
 - slovenčina a angličtina, hlasy z rádia a palubného počítača (`scripts/voice.py`)
 
 ## Čo hra ešte nemá
 
+- [ ] zmerať na iPhone, čo hra unesie (Nastavenia → X, Test výkonu); podľa výsledku rozhodnúť o veľkosti máp a bitiek
+- [ ] väčšie bitky proti ľuďom: frakcie, misie v tyle, obsadzovanie základní, väčšie a zložitejšie mapy
 - [ ] kampaň, v ktorej misie na seba nadväzujú a majú následky
 - [ ] vyváženie starších misií; vzorom je Timberline na Hard: ťažká, ale dobrá
 - [ ] prejsť na iPhone Silent Valley a Night Shift po prestavbe mapy mesta
@@ -42,6 +45,10 @@ Hotové a hrané na iPhone s ovládačom:
 
 - vonkajší pohľad sa pri pilieroch viaduktu zakrýva
 - bonusový riadok v zadaní misie môže byť treba posunúť
+
+## Test výkonu
+
+Nastavenia → X. Trvá niečo vyše minúty: otáča mechom uprostred lesa a mení rozlíšenie, tiene, počet stromov a strojov. Výsledok sa dá skopírovať. Záťaže sú v `src/ui/Benchmark.ts`.
 
 ## Hlásenia z hry
 

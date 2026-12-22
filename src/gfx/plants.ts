@@ -88,23 +88,23 @@ class Plant {
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
 const WOOD = 0x9a8878;
 
-/** Spruce about 11 m high; `slim` from 0 (broad) to 1. */
-export function spruce(seed: number, slim: number): BufferGeometry {
+/** Spruce about 11 m high; `slim` from 0 (broad) to 1. The `coarse` one, for afar, has fewer and wider branches. */
+export function spruce(seed: number, slim: number, coarse = false): BufferGeometry {
   const random = createRandom(seed);
   const plant = new Plant();
   const height = 11;
-  plant.limb(v(0, -0.6, 0), v(0, height * 0.94, 0), 0.3, 0.05, 5, WOOD);
-  const levels = 10;
+  plant.limb(v(0, -0.6, 0), v(0, height * 0.94, 0), 0.3, 0.05, coarse ? 3 : 5, WOOD);
+  const levels = coarse ? 8 : 10;
   for (let i = 0; i < levels; i++) {
     const k = i / (levels - 1);
     const y = 1.5 + k ** 0.92 * (height - 2.3);
     const reach = (3.3 - slim * 1.1) * (1 - k) ** 0.85 + 0.55;
-    const count = i > levels - 3 ? 4 : 5;
+    const count = coarse ? 3 : i > levels - 3 ? 4 : 5;
     const turn = random() * 6.28;
     for (let j = 0; j < count; j++) {
       const length = reach * (0.8 + random() * 0.35);
-      plant.twig(v(0, y + (random() - 0.5) * 0.5, 0), turn + (j / count) * 6.283 + (random() - 0.5) * 0.35, length, length * 0.72 + 0.5, -0.12 - (1 - k) * 0.2, -0.22,
-        (j % 2 ? 1 : -1) * (0.35 + random() * 0.35), BRANCH, 0.6 + k * 0.45, v(0, y - 1.6, 0));
+      plant.twig(v(0, y + (random() - 0.5) * 0.5, 0), turn + (j / count) * 6.283 + (random() - 0.5) * 0.35, length, (length * 0.72 + 0.5) * (coarse ? 1.9 : 1), -0.12 - (1 - k) * 0.2, -0.22,
+        (j % 2 ? 1 : -1) * (0.35 + random() * 0.35), BRANCH, 0.6 + k * 0.45, v(0, y - 1.6, 0), coarse ? 1 : 2);
     }
   }
   // Tip
@@ -112,14 +112,14 @@ export function spruce(seed: number, slim: number): BufferGeometry {
   return plant.build();
 }
 
-/** Bare tree; the branches split twice. */
-export function snag(seed: number, height: number, color: number): BufferGeometry {
+/** Bare tree; the branches split twice, in the `coarse` one only once. */
+export function snag(seed: number, height: number, color: number, coarse = false): BufferGeometry {
   const random = createRandom(seed);
   const plant = new Plant();
   const grow = (from: Vector3, direction: Vector3, length: number, radius: number, depth: number) => {
     const to = from.clone().addScaledVector(direction, length);
-    plant.limb(from, to, radius, radius * 0.6, depth === 0 ? 6 : 4, color);
-    if (depth === 2) return;
+    plant.limb(from, to, radius, radius * 0.6, coarse ? 3 : depth === 0 ? 6 : 4, color);
+    if (depth === (coarse ? 1 : 2)) return;
     const count = depth === 0 ? 4 : 2;
     for (let i = 0; i < count; i++) {
       const a = (i / count) * 6.283 + random() * 1.4;
@@ -132,19 +132,20 @@ export function snag(seed: number, height: number, color: number): BufferGeometr
 }
 
 /** Broad-leaved tree about 8 m high. */
-export function broadleaf(seed: number): BufferGeometry {
+export function broadleaf(seed: number, coarse = false): BufferGeometry {
   const random = createRandom(seed);
   const plant = new Plant();
   const heart = v(0, 5.4, 0);
-  plant.limb(v(0, -0.5, 0), v(0.2, 3.6, 0.1), 0.24, 0.15, 5, WOOD);
-  for (let i = 0; i < 4; i++) plant.limb(v(0.2, 3 + i * 0.2, 0.1), v(Math.sin(i * 1.6) * 1.5, 5 + random(), Math.cos(i * 1.6) * 1.5), 0.12, 0.04, 4, WOOD);
+  plant.limb(v(0, -0.5, 0), v(0.2, 3.6, 0.1), 0.24, 0.15, coarse ? 3 : 5, WOOD);
+  if (!coarse) for (let i = 0; i < 4; i++) plant.limb(v(0.2, 3 + i * 0.2, 0.1), v(Math.sin(i * 1.6) * 1.5, 5 + random(), Math.cos(i * 1.6) * 1.5), 0.12, 0.04, 4, WOOD);
   const wide = 1.9 + random() * 0.5;
-  for (let i = 0; i < 34; i++) {
-    const up = 1 - (i + 0.5) / 17;
+  const bunches = coarse ? 11 : 34;
+  for (let i = 0; i < bunches; i++) {
+    const up = 1 - (2 * i + 1) / bunches;
     const flat = Math.sqrt(1 - up * up);
     const yaw = i * 2.4;
     const out = 0.75 + random() * 0.4;
-    plant.bunch(v(Math.sin(yaw) * flat * wide * out, 5.4 + up * 1.7 * out, Math.cos(yaw) * flat * wide * out), 1.9 + random() * 0.9, random, 0.75 + (up + 1) * 0.4, heart);
+    plant.bunch(v(Math.sin(yaw) * flat * wide * out, 5.4 + up * 1.7 * out, Math.cos(yaw) * flat * wide * out), (1.9 + random() * 0.9) * (coarse ? 1.55 : 1), random, 0.75 + (up + 1) * 0.4, heart);
   }
   return plant.build();
 }
@@ -158,13 +159,14 @@ export function shrub(seed: number): BufferGeometry {
 }
 
 /** Column cactus with arms, about 6 m high. */
-export function cactus(seed: number): BufferGeometry {
+export function cactus(seed: number, coarse = false): BufferGeometry {
   const random = createRandom(seed);
   const plant = new Plant();
   const GREEN = 0x7f9a62;
   const column = (from: Vector3, to: Vector3, r: number) => {
     const end = to.clone().addScaledVector(to.clone().sub(from).normalize(), r * 0.8);
-    plant.limb(from, to, r * 0.92, r, 8, GREEN).limb(to, end, r, r * 0.25, 8, GREEN);
+    plant.limb(from, to, r * 0.92, r, coarse ? 4 : 8, GREEN);
+    if (!coarse) plant.limb(to, end, r, r * 0.25, 8, GREEN);
   };
   column(v(0, -0.4, 0), v(0, 5.4, 0), 0.42);
   const arms = 1 + Math.floor(random() * 3);
@@ -172,7 +174,7 @@ export function cactus(seed: number): BufferGeometry {
     const a = i * 2.3 + random();
     const y = 2 + random() * 1.3;
     const elbow = v(Math.sin(a) * 1.25, y + 0.25, Math.cos(a) * 1.25);
-    plant.limb(v(0, y, 0), elbow, 0.25, 0.29, 7, GREEN);
+    plant.limb(v(0, y, 0), elbow, 0.25, 0.29, coarse ? 3 : 7, GREEN);
     column(elbow.clone().setY(y), elbow.clone().setY(y + 1.4 + random() * 1.4), 0.29);
   }
   return plant.build();

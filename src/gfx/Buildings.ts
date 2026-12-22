@@ -4,7 +4,8 @@ import {
 } from 'three';
 import { BUILDINGS, type Arena, type Building, type BuildingKind } from '../sim/arena';
 import { createRandom } from '../sim/vec';
-import { ShapeBuilder } from './shapes';
+import { Detail, type Item, type Watcher } from './Detail';
+import { ShapeBuilder, coarsely } from './shapes';
 import { armorSurface, facadeSurface } from './textures';
 
 type Finish = 'office' | 'flat' | 'metal' | 'glow';
@@ -215,7 +216,9 @@ const FALL_TIME = 2.2;
 /** All buildings of a map, drawn in a few instanced batches. Destroyed ones sink into rubble. */
 export class Buildings {
   readonly group = new Group();
-  private readonly slots = new Map<number, { meshes: InstancedMesh[]; index: number }>();
+  /** For each building the batches it is drawn in, one for each finish */
+  private readonly slots = new Map<number, { batch: Detail; item: Item }[]>();
+  private readonly batches: Detail[] = [];
   private readonly falling: { b: Building; age: number }[] = [];
   private readonly rubble: InstancedMesh;
   private rubbleCount = 0;
@@ -237,27 +240,18 @@ export class Buildings {
       glow: new MeshBasicMaterial({ vertexColors: true, color: night ? new Color(1.6, 1.6, 1.6) : new Color(0.8, 0.8, 0.8) }),
     };
     this.lights = [materials.office, materials.flat].map((m) => (m as MeshStandardMaterial).emissive).concat((materials.glow as MeshBasicMaterial).color);
-    // Sorted by kind and part of the map, so that only those in view are drawn
-    const groups = new Map<string, Building[]>();
-    for (const b of arena.buildings) {
-      const key = `${b.kind} ${Math.floor((b.x + 1200) / 480)} ${Math.floor((b.z + 1200) / 480)}`;
-      groups.set(key, [...(groups.get(key) ?? []), b]);
-    }
-    const shapes = new Map<BuildingKind, Parts>();
-    for (const list of groups.values()) {
-      const { kind } = list[0]!;
-      if (!shapes.has(kind)) shapes.set(kind, SHAPES[kind]());
-      const meshes = Object.entries(shapes.get(kind)!).map(([finish, g]) => {
-        const mesh = new InstancedMesh(g, materials[finish as Finish], list.length);
-        mesh.castShadow = mesh.receiveShadow = finish !== 'glow';
-        this.group.add(mesh);
-        return mesh;
-      });
-      list.forEach((b, index) => {
-        this.slots.set(b.id, { meshes, index });
-        this.place(b, 1);
-      });
-      meshes.forEach((m) => m.computeBoundingSphere());
+    const kinds = new Map<BuildingKind, Building[]>();
+    for (const b of arena.buildings) kinds.set(b.kind, [...(kinds.get(b.kind) ?? []), b]);
+    for (const [kind, list] of kinds) {
+      const [fine, coarse] = [SHAPES[kind](), coarsely(SHAPES[kind])];
+      for (const finish of Object.keys(fine) as Finish[]) {
+        const items = list.map((b): Item => ({ matrix: this.pose(b, 1), x: b.x, z: b.z, variant: 0, mesh: null, index: 0 }));
+        // The simple models are so cheap that dividing the map any finer would cost more than it saves.
+        const batch = new Detail([fine[finish]!], coarse[finish]!, materials[finish], items, { reach: 170, cell: 900, shadows: finish !== 'glow', distantShadows: true });
+        this.batches.push(batch);
+        this.group.add(...batch.meshes);
+        list.forEach((b, i) => this.slots.set(b.id, [...(this.slots.get(b.id) ?? []), { batch, item: items[i]! }]));
+      }
     }
     this.rubble = new InstancedMesh(
       new IcosahedronGeometry(1, 0),
@@ -270,19 +264,24 @@ export class Buildings {
     this.group.add(this.rubble);
   }
 
-  private place(b: Building, scale: number): void {
-    const { meshes, index } = this.slots.get(b.id)!;
+  /** Finer models for what is close to the player */
+  look(watcher: Watcher): void {
+    for (const batch of this.batches) batch.update(watcher);
+  }
+
+  private pose(b: Building, scale: number): Matrix4 {
     const tilt = (1 - scale) * 0.12;
-    const m = new Matrix4().compose(
+    return new Matrix4().compose(
       new Vector3(b.x, b.y - (1 - scale) * b.h * 0.25, b.z),
       new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), b.yaw + (b.turned ? Math.PI / 2 : 0))
         .premultiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0.6).normalize(), tilt)),
       new Vector3(b.wide, Math.max(0.0001, scale * b.tall), b.deep),
     );
-    for (const mesh of meshes) {
-      mesh.setMatrixAt(index, m);
-      mesh.instanceMatrix.needsUpdate = true;
-    }
+  }
+
+  private place(b: Building, scale: number): void {
+    const m = this.pose(b, scale);
+    for (const { batch, item } of this.slots.get(b.id)!) batch.move(item, m);
   }
 
   collapse(b: Building): void {

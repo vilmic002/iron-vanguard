@@ -1,11 +1,14 @@
 import { Color, DynamicDrawUsage, Euler, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3, type BufferGeometry } from 'three';
 import type { Infantry } from '../sim/infantry';
-import { ShapeBuilder } from './shapes';
+import type { Vec2 } from '../sim/vec';
+import { ShapeBuilder, coarsely } from './shapes';
 
 const MOST = 420;
 /** Two steps of walking, and standing with the rifle at the shoulder */
 type Pose = 'left' | 'right' | 'aim';
 const POSES: readonly Pose[] = ['left', 'right', 'aim'];
+/** Farther than this a simple model will do. */
+const CLOSE = 60;
 
 /** A soldier with helmet, pack and rifle, looking along -Z; a little larger than life so that he can be seen from a cockpit. */
 function soldier(pose: Pose): BufferGeometry {
@@ -27,12 +30,12 @@ function soldier(pose: Pose): BufferGeometry {
 
 const UNIFORMS = [[0x5f7a68, 0x54705e, 0x6a8272], [0x7a5a44, 0x6c4c3a, 0x86664c]].map((l) => l.map((c) => new Color(c)));
 
-/** Everybody on foot, in three batches. */
+/** Everybody on foot: a batch for each pose, up close and from afar. */
 export class Troops {
   readonly group = new Group();
   private readonly material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
-  private readonly meshes = POSES.map((p) => {
-    const mesh = new InstancedMesh(soldier(p), this.material, MOST);
+  private readonly meshes = [...POSES.map((p) => soldier(p)), ...POSES.map((p) => coarsely(() => soldier(p)))].map((g) => {
+    const mesh = new InstancedMesh(g, this.material, MOST);
     mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     mesh.setColorAt(0, UNIFORMS[0]![0]!);
     mesh.castShadow = true;
@@ -52,11 +55,11 @@ export class Troops {
     this.material.emissive.setScalar(power);
   }
 
-  update(infantry: Infantry): void {
-    const n = [0, 0, 0];
+  update(infantry: Infantry, eye: Vec2): void {
+    const n = this.meshes.map(() => 0);
     for (const s of infantry.squads) {
       s.soldiers.forEach((p, i) => {
-        const pose = p.moving ? (p.walked % 1 < 0.5 ? 0 : 1) : s.target ? 2 : p.down !== null ? 0 : 2;
+        const pose = (p.moving ? (p.walked % 1 < 0.5 ? 0 : 1) : s.target ? 2 : p.down !== null ? 0 : 2) + (Math.hypot(p.x - eye.x, p.z - eye.z) < CLOSE ? 0 : POSES.length);
         const k = n[pose]!;
         if (k >= MOST) return;
         n[pose] = k + 1;
@@ -72,6 +75,7 @@ export class Troops {
     }
     this.meshes.forEach((mesh, i) => {
       mesh.count = n[i]!;
+      mesh.visible = mesh.count > 0;
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     });

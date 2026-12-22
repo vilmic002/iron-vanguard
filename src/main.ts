@@ -17,14 +17,17 @@ import { DIFFICULTIES, parseSave, settle } from './sim/campaign';
 import { CHASSIS, type ChassisId } from './sim/chassis';
 import type { MechState } from './sim/mech';
 import { challenge } from './sim/sparring';
-import { type Loadout } from './sim/loadout';
+import { defaultLoadout, type Loadout } from './sim/loadout';
 import { BOMBS, SUPPORT_CHARGES, type SupportId } from './sim/abilities';
 import { MISSIONS, createArena, wingmanLoadout, type MissionId } from './sim/missions';
 import { along, bearing, distance2d, type Vec2 } from './sim/vec';
 import { alive, condition } from './sim/unit';
+import { Benchmark, LOADS, lines, verdicts } from './ui/Benchmark';
+import { populate, sustain } from './sim/crowd';
 import { FrameStats } from './ui/FrameStats';
 import { Hud } from './ui/Hud';
 import { Menus } from './ui/Menus';
+import { Resolution } from './ui/Resolution';
 import { SENSITIVITIES, parseSettings } from './ui/settings';
 import { applyFullScreenHeight } from './ui/viewport';
 
@@ -113,11 +116,15 @@ interface Session {
   hush: boolean;
   /** Seconds in the current stage. */
   clock: number;
+  /** The performance test instead of a mission */
+  test: Benchmark | null;
   /** States at the previous simulation step, for smooth motion between steps. */
   before: Map<number, MechState>;
 }
 let session: Session | null = null;
 let stage: Stage = 'menu';
+/** The last performance test */
+let tested: Benchmark | null = null;
 /** Last results for the report. */
 const history: string[] = [];
 
@@ -134,6 +141,8 @@ const menus = new Menus(ui, {
     if (session) close(session.battle.phase === 'fighting');
   },
   click: (kind) => sound.click(kind),
+  test: () => void launch('timber', defaultLoadout('kondor'), true),
+  tested: () => (tested ? { results: tested.results, verdicts: verdicts(tested.results) } : null),
   resolution: () => `${renderer.domElement.width}×${renderer.domElement.height}`,
   sample: () => sound.sample(),
   report,
@@ -152,8 +161,7 @@ function applySettings(): void {
   sound.computerVoice = settings.computer;
   filter.crt = settings.crt;
   app.classList.toggle('crt', settings.crt);
-  if (settings.quality !== 0) scale = 1;
-  needsResize = true;
+  if (settings.quality !== 0) resolution.reset(1);
   needsResize = true;
 }
 
@@ -161,8 +169,8 @@ let cruise: number | null = null;
 
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
 
-/** `trial` is a mech to try out instead of the chosen one. */
-async function launch(id: MissionId, trial?: Loadout): Promise<void> {
+/** `trial` is a mech to try out instead of the chosen one; `test` measures the performance on the map of the mission. */
+async function launch(id: MissionId, trial?: Loadout, test = false): Promise<void> {
   if (stage === 'loading') return;
   session?.world.dispose();
   session = null;
@@ -179,10 +187,10 @@ async function launch(id: MissionId, trial?: Loadout): Promise<void> {
   const arena = createArena(mission);
   arena.climb(0, 0);
   const battle = new Battle({
-    arena, loadout: structuredClone(loadout), start: mission.start, heading: mission.heading, script: mission.script(),
-    enemyPower: DIFFICULTIES[save.difficulty]!.power, seed: Date.now() % 1e9, assist: settings.assist,
+    arena, loadout: structuredClone(loadout), start: test ? TEST_PLACE : mission.start, heading: mission.heading, script: test ? { start() {}, update() {} } : mission.script(),
+    enemyPower: DIFFICULTIES[save.difficulty]!.power, seed: test ? 1 : Date.now() % 1e9, assist: settings.assist,
   });
-  const wing = settings.wingman || id === 'training' ? wingmanLoadout(mission) : null;
+  const wing = test ? null : settings.wingman || id === 'training' ? wingmanLoadout(mission) : null;
   if (wing) {
     const u = battle.addMech(0, wing, { x: mission.start.x + 18, z: mission.start.z + 14 }, { skill: 0.5, name: 'Wingman' });
     u.ai!.leader = battle.player;
@@ -191,26 +199,28 @@ async function launch(id: MissionId, trial?: Loadout): Promise<void> {
   battle.bumper = settings.rightBumper;
   hud.equip(loadout.chassis);
   const world = new World(renderer, arena, mission, loadout.chassis, filter, hud.screens);
-  session = { battle, world, mission: id, stage: settings.intro && id !== 'range' ? 'intro' : 'fight', paused: false, map: false, aim: null, wheel: null, hush: false, clock: 0, before: new Map() };
+  session = { battle, world, mission: id, stage: settings.intro && id !== 'range' && !test ? 'intro' : 'fight', paused: false, map: false, aim: null, wheel: null, hush: false, clock: 0, test: test ? new Benchmark() : null, before: new Map() };
   world.resize(renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight));
   hud.reset();
   await world.prepare();
   stage = session.stage;
   if (stage === 'fight') begin(session);
+  resolution.reset();
+  needsResize = true;
   menus.open('none');
   sound.setMusic('battle');
   stats.reset();
   fight = new FrameStats(Infinity);
   settled.reset();
-  slow = 0;
   cruise = null;
+  if (session.test) prepare(session, session.test);
 }
 
 function begin(s: Session): void {
   s.stage = stage = 'fight';
   s.clock = 0;
   s.world.setDropship(null);
-  Object.assign(s.battle.player.mech, MISSIONS[s.mission].start);
+  if (!s.test) Object.assign(s.battle.player.mech, MISSIONS[s.mission].start);
   s.battle.player.mech.y = s.battle.arena.terrain.height(s.battle.player.mech.x, s.battle.player.mech.z);
   s.battle.player.mech.airborne = false;
 }
@@ -230,15 +240,19 @@ function resume(): void {
 function close(abandoned: boolean): void {
   const s = session!;
   const { battle } = s;
-  if (s.mission === 'range') {
-    // Nothing is paid or repaired; straight back to where the mech was built.
+  if (s.mission === 'range' || s.test) {
+    // Nothing is paid or repaired; straight back to where it was started.
     s.world.dispose();
     session = null;
     stage = 'menu';
     hud.clear();
     sound.silence();
     sound.setMusic('menu');
-    menus.backFromRange(battle.weaponReport());
+    if (s.test) {
+      tested = s.test;
+      needsResize = true;
+      menus.open('test');
+    } else menus.backFromRange(battle.weaponReport());
     return;
   }
   if (abandoned) battle.finish('lost');
@@ -269,11 +283,12 @@ function report(): string {
     `Iron Vanguard ${__VERSION__}`,
     `UA: ${navigator.userAgent}`,
     `Home screen app: ${matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone ? 'yes' : 'no'}`,
-    `Last battle: ${whole.fps.toFixed(1)} fps, 1% low ${whole.low.toFixed(1)} (${whole.seconds.toFixed(0)} s), lowest resolution ${Math.round(lowest * 100)} %`,
+    `Last battle: ${whole.fps.toFixed(1)} fps, 1% low ${whole.low.toFixed(1)} (${whole.seconds.toFixed(0)} s), lowest resolution ${Math.round(resolution.lowest * 100)} %${resolution.helped === null ? '' : resolution.helped ? ', fewer pixels helped' : ', fewer pixels did not help'}`,
     `Steady: ${steady.fps.toFixed(1)} fps, 1% low ${steady.low.toFixed(1)} (last ${steady.seconds.toFixed(0)} s at ${Math.round(share() * 100)} %)`,
     `Scene: ${drawn.calls} draw calls, ${drawn.triangles} triangles, ${canvas.width}×${canvas.height}${settings.crt ? ', CRT' : ''}`,
     `Screen: ${screen.width}×${screen.height}, window ${innerWidth}×${innerHeight}`,
     `Controller: ${pad ? `${pad.id}, mapping ${pad.mapping || 'non-standard'}, ${pad.buttons.length} buttons, axes ${pad.axes.map((v) => v.toFixed(1)).join(' ')}` : 'not connected'}, pressed so far: ${[...input.seen].sort((x, y) => x - y).join(' ') || 'none'}`,
+    ...(tested ? ['Performance test:', ...lines(tested.results)] : []),
     `Sound: ${sound.running ? 'running' : 'not running'}`,
     ...(history.length ? history.slice(-8) : ['No finished mission yet']),
   ].join('\n');
@@ -282,11 +297,9 @@ function report(): string {
 // ---- Resolution --------------------------------------------------------------------------------
 
 let needsResize = true;
-/** Share of the full resolution; lowered automatically when the device cannot keep up. */
-let scale = 1;
-const share = () => (settings.quality === 2 ? 0.7 : scale);
-let lowest = 1;
-let slow = 0;
+const resolution = new Resolution();
+/** Share of the full resolution */
+const share = () => session?.test?.load?.scale ?? (settings.quality === 2 ? 0.7 : settings.quality === 1 ? 1 : resolution.scale);
 let insets = { left: 0, right: 0, top: 0, bottom: 0 };
 
 function resize(): void {
@@ -301,15 +314,38 @@ function resize(): void {
   hud.resize(insets);
 }
 
-function adapt(dt: number, elapsed: number): void {
-  if (settings.quality !== 0 || stage !== 'fight' || session?.paused) return;
-  // Count time spent below about 50 frames per second.
-  slow = Math.max(0, slow + (elapsed > 20 ? dt : -dt * 0.4));
-  if (slow < 2.5 || scale <= 0.6) return;
-  slow = 0;
-  scale = Math.max(0.6, scale - 0.1);
-  lowest = Math.min(lowest, scale);
+function adapt(elapsed: number): void {
+  if (settings.quality !== 0 || stage !== 'fight' || !session || session.paused || session.map || session.test || elapsed > 1000) return;
+  if (!resolution.add(elapsed)) return;
   settled.reset();
+  needsResize = true;
+}
+
+// ---- Performance test --------------------------------------------------------------------------
+
+/** At the crossroads in the middle of the forest */
+const TEST_PLACE = { x: 60, z: -20 };
+
+/** Turns the player once around during each part, so that every part shows the same view. */
+function examine(s: Session, test: Benchmark, elapsed: number): void {
+  const { battle, world } = s;
+  if (test.add(elapsed, work, drawn)) {
+    if (!test.load) return close(false);
+    prepare(s, test);
+  }
+  sustain(battle);
+  battle.player.mech.heading = test.part * Math.PI * 2;
+  world.zoom = 0;
+}
+
+function prepare({ battle, world }: Session, test: Benchmark): void {
+  const { load, index } = test;
+  if (!load) return;
+  const last = test.results.at(-1);
+  if (load.trees !== (last?.trees ?? 1) || load.shadows !== (last?.shadows ?? true)) world.burden(load.trees, load.shadows);
+  if (load.units !== (last?.units ?? 0)) populate(battle, TEST_PLACE, load.units);
+  battle.objectives = [];
+  battle.addObjective({ id: 'test', text: t('Performance test {0}/{1}: {2}', index + 1, LOADS.length, t(load.name)) });
   needsResize = true;
 }
 
@@ -354,6 +390,7 @@ function buttons({ pressed, tapped, held, wheel, move, player }: InputFrame): vo
     pause();
     return;
   }
+  if (s.test) return;
   if (stage === 'intro') {
     if (pressed.has(Btn.A)) skip();
     return;
@@ -544,12 +581,15 @@ function direct(s: Session, dt: number): Shot | null {
 }
 
 const drawn = { calls: 0, triangles: 0 };
+/** Milliseconds that our own code took for the last frame */
+let work = 0;
 let last = performance.now();
 let accumulator = 0;
 let lastText = 0;
 
 function frame(now: number): void {
   requestAnimationFrame(frame);
+  const started = performance.now();
   const elapsed = Math.max(0, now - last);
   last = now;
   // A long gap means the app was in the background, not that rendering was slow.
@@ -583,6 +623,7 @@ function frame(now: number): void {
     resize();
   }
   renderer.info.reset();
+  if (session?.test && stage === 'fight' && !session.paused && elapsed < 1000) examine(session, session.test, elapsed);
   if (session && stage !== 'loading') play(session, player, polled.look, dt);
   else {
     if (stage === 'menu') {
@@ -594,9 +635,10 @@ function frame(now: number): void {
     }
     sound.update(null, false, 0, dt);
   }
-  adapt(dt, elapsed);
+  adapt(elapsed);
   drawn.calls = renderer.info.render.calls;
   drawn.triangles = renderer.info.render.triangles;
+  work = performance.now() - started;
 }
 
 function play(s: Session, pad: PlayerInput, look: readonly [number, number], dt: number): void {
@@ -606,7 +648,7 @@ function play(s: Session, pad: PlayerInput, look: readonly [number, number], dt:
   const step = running ? dt * (s.aim ? 0.3 : s.wheel ? 0.2 : 1) : 0;
   s.clock += step;
   let control = NO_INPUT;
-  if (s.stage === 'fight') {
+  if (s.stage === 'fight' && !s.test) {
     // Aim more slowly while zoomed in.
     const slowed = world.zoom ? 1.28 / world.zoom : 1;
     // A clear pull against the direction of travel, or a full push, ends the cruise control.

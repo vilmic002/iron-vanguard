@@ -30,6 +30,17 @@ export interface HullOptions {
   yaw?: number;
 }
 
+let coarse = false;
+/** Build models for a distance, where nobody can tell a sharp edge from a bevelled one. */
+export function coarsely<T>(build: () => T): T {
+  coarse = true;
+  try {
+    return build();
+  } finally {
+    coarse = false;
+  }
+}
+
 /**
  * Builds hard-surface models out of bevelled boxes and cylinders, merged into one geometry.
  * Texture coordinates come from the position, so plates keep the same scale everywhere.
@@ -42,7 +53,7 @@ export class ShapeBuilder {
   constructor(private readonly tile = 4) {}
 
   box(w: number, h: number, d: number, at: V3, o: ShapeOptions): this {
-    const c = Math.min(o.bevel ?? Math.min(w, h, d) * 0.12, Math.min(w, h, d) * 0.45);
+    const c = coarse ? 0 : Math.min(o.bevel ?? Math.min(w, h, d) * 0.12, Math.min(w, h, d) * 0.45);
     const [hx, hy, hz] = [w / 2, h / 2, d / 2];
     const warp = (p: Vector3): Vector3 => {
       if (o.top && p.y > 0) {
@@ -67,7 +78,7 @@ export class ShapeBuilder {
       faces.push([point(-1, s, -1, 1), point(1, s, -1, 1), point(1, s, 1, 1), point(-1, s, 1, 1)]);
       faces.push([point(-1, -1, s, 2), point(1, -1, s, 2), point(1, 1, s, 2), point(-1, 1, s, 2)]);
     }
-    for (const a of S) {
+    if (c > 0) for (const a of S) {
       for (const b of S) {
         faces.push([point(a, b, -1, 0), point(a, b, 1, 0), point(a, b, 1, 1), point(a, b, -1, 1)]);
         faces.push([point(a, -1, b, 0), point(a, 1, b, 0), point(a, 1, b, 2), point(a, -1, b, 2)]);
@@ -129,7 +140,7 @@ export class ShapeBuilder {
 
   /** Cylinder along Y; use `rot` to turn it. */
   cylinder(radius: number, length: number, at: V3, o: ShapeOptions): this {
-    const g = new CylinderGeometry(radius * (o.cone ?? 1), radius, length, o.sides ?? 12).toNonIndexed();
+    const g = new CylinderGeometry(radius * (o.cone ?? 1), radius, length, coarse ? Math.min(6, o.sides ?? 6) : (o.sides ?? 12)).toNonIndexed();
     const p = g.getAttribute('position');
     const list: Vector3[] = [];
     for (let i = 0; i < p.count; i++) list.push(new Vector3().fromBufferAttribute(p, i));
