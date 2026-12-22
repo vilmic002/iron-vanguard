@@ -8,7 +8,7 @@ import { CHASE, cameraPose, type CameraMode } from '../sim/camera';
 import type { ChassisId } from '../sim/chassis';
 import type { MechState } from '../sim/mech';
 import type { MissionDef } from '../sim/missions';
-import type { Unit } from '../sim/unit';
+import { alive, type Unit } from '../sim/unit';
 import { clamp, distance2d, towards, wrapAngle, type Vec3 } from '../sim/vec';
 import { BIOMES, type BiomeLook } from './biomes';
 import { Buildings } from './Buildings';
@@ -237,6 +237,8 @@ export class World {
     else this.placeCamera(player, mode, state, dt);
     this.moveSun(player.mech);
     this.sky.time = this.time;
+    const walkers = views.filter(({ unit }) => alive(unit) && !unit.mech.airborne && unit.chassis.speed > 0).map(({ mech, unit }) => ({ x: mech.x, z: mech.z, radius: unit.chassis.radius }));
+    for (const { x, z } of this.scenery.trample(walkers, dt)) this.effects.dustCloud({ x, y: this.arena.terrain.height(x, z) + 3, z }, 7, 1.6);
     this.scenery.update(this.time, this.camera.position, this.renderer.domElement.height * 0.9);
     this.open = shot ? 0 : clamp(this.open + (this.zoom ? dt : -dt) * 9, 0, 1);
     this.show(!shot && mode === 'cockpit', player, mode);

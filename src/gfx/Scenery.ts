@@ -1,28 +1,13 @@
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, Color, ConeGeometry, Group, IcosahedronGeometry, InstancedMesh, MeshBasicMaterial,
-  MeshStandardMaterial, Object3D, Points, ShaderMaterial, type Material,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, ConeGeometry, Group, IcosahedronGeometry, InstancedMesh, Matrix4, MeshBasicMaterial,
+  MeshStandardMaterial, Object3D, Points, ShaderMaterial, Vector3, type Material,
 } from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Arena } from '../sim/arena';
 import { createRandom, distance2d, type Vec2 } from '../sim/vec';
 import type { BiomeLook } from './biomes';
+import { broadleaf, cactus, plantMaterial, shrub, snag, spruce } from './plants';
 import { ShapeBuilder } from './shapes';
 import type { Surface } from './textures';
-
-function tint(g: BufferGeometry, color: number, top?: number): BufferGeometry {
-  const a = new Color(color);
-  const b = new Color(top ?? color);
-  const p = g.getAttribute('position');
-  g.computeBoundingBox();
-  const { min, max } = g.boundingBox!;
-  const data = new Float32Array(p.count * 3);
-  for (let i = 0; i < p.count; i++) {
-    const t = (p.getY(i) - min.y) / (max.y - min.y || 1);
-    data.set([a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t], i * 3);
-  }
-  g.setAttribute('color', new BufferAttribute(data, 3));
-  return g;
-}
 
 /** Rock with an uneven surface; the seed picks the shape. */
 function rock(seed: number): BufferGeometry {
@@ -37,25 +22,37 @@ function rock(seed: number): BufferGeometry {
   return g;
 }
 
-function pine(): BufferGeometry {
-  const parts: BufferGeometry[] = [tint(new ConeGeometry(0.35, 3, 6).translate(0, 1.2, 0).toNonIndexed(), 0x3a2c22)];
-  for (let i = 0; i < 4; i++) parts.push(tint(new ConeGeometry(2.5 - i * 0.52, 3.4, 8, 1, true).translate(0, 3.2 + i * 1.9, 0).toNonIndexed(), 0x1d3428, 0xd8e4ea));
-  return mergeGeometries(parts);
+/** Something that a mech can walk down. */
+interface Tree {
+  mesh: InstancedMesh;
+  index: number;
+  x: number;
+  z: number;
+  /** Place, turn and size of the standing tree */
+  stand: Matrix4;
+  axis: Vector3;
+  angle: number;
+  speed: number;
 }
+const CELL = 16;
+const cellOf = (x: number, z: number) => Math.floor(x / CELL) * 1000 + Math.floor(z / CELL);
+const turned = new Matrix4();
+const moved = new Matrix4();
 
 /** Small things without collision: rocks, trees, street lamps, and falling snow or drifting dust. */
 export class Scenery {
   readonly group = new Group();
+  private readonly trees = new Map<number, Tree[]>();
+  private falling: Tree[] = [];
   private readonly weather: Points<BufferGeometry, ShaderMaterial> | null;
 
   constructor(arena: Arena, look: BiomeLook, surface: Surface, keepClear: readonly Vec2[]) {
     const { terrain } = arena;
     const random = createRandom(terrain.seed * 91 + 3);
     const o = new Object3D();
-    const scatter = (g: BufferGeometry, m: Material, count: number, size: () => number, sink: number, clear: number, allowed: (x: number, z: number, slope: number) => boolean) => {
-      const mesh = new InstancedMesh(g, m, count);
-      let n = 0;
-      for (let tries = 0; n < count && tries < count * 6; tries++) {
+    const scatter = (g: BufferGeometry, m: Material, count: number, size: () => number, sink: number, clear: number, allowed: (x: number, z: number, slope: number) => boolean, breaks = false) => {
+      const list: Matrix4[] = [];
+      for (let tries = 0; list.length < count && tries < count * 6; tries++) {
         const x = (random() - 0.5) * 1560;
         const z = (random() - 0.5) * 1560;
         const h = terrain.height(x, z);
@@ -66,12 +63,9 @@ export class Scenery {
         o.rotation.set(0, random() * 6.28, 0);
         o.scale.set(s, s * (0.8 + random() * 0.4), s);
         o.updateMatrix();
-        mesh.setMatrixAt(n++, o.matrix);
+        list.push(o.matrix.clone());
       }
-      mesh.count = n;
-      mesh.castShadow = mesh.receiveShadow = true;
-      mesh.computeBoundingSphere();
-      this.group.add(mesh);
+      this.place(g, m, list, breaks);
     };
 
     const city = terrain.biome === 'city';
@@ -80,17 +74,135 @@ export class Scenery {
     for (let i = 0; i < 3; i++) {
       scatter(rock(i * 7 + 1), stone, 170, () => 0.5 + random() ** 4 * 3.4, 0.2, 14, (x, z, slope) => slope < 0.7 && outside(x, z));
     }
+    const plants = plantMaterial(terrain.biome === 'arctic');
     if (terrain.biome === 'arctic') {
-      const wood = new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true });
-      scatter(pine(), wood, 620, () => 0.85 + random() * 0.95, 0.02, 34, (x, z, slope) => slope < 0.5 && Math.sin(x / 95) * Math.cos(z / 80) > 0.05);
+      const forest = (x: number, z: number, slope: number) => slope < 0.5 && Math.sin(x / 95) * Math.cos(z / 80) > 0.05;
+      for (let i = 0; i < 3; i++) scatter(spruce(i * 5 + 2, i / 2), plants, 200, () => 0.75 + random() ** 1.5 * 1.05, 0.02, 34, forest, true);
+      scatter(snag(4, 9, 0x8a8078), plants, 60, () => 0.6 + random() * 0.7, 0.02, 30, (x, z, slope) => slope < 0.5 && Math.sin(x / 95) * Math.cos(z / 80) > -0.15, true);
     }
     if (terrain.biome === 'desert') {
-      const bush = new MeshStandardMaterial({ color: 0x7a6a3c, roughness: 1, flatShading: true });
-      scatter(new IcosahedronGeometry(0.8, 0), bush, 420, () => 0.5 + random() * 0.9, 0.1, 6, (_x, _z, slope) => slope < 0.35);
+      for (let i = 0; i < 2; i++) scatter(shrub(i + 3), plants, 520, () => 0.8 + random() ** 2 * 1.7, 0.05, 6, (_x, _z, slope) => slope < 0.4);
+      const flat = (x: number, z: number, slope: number) => slope < 0.3 && Math.sin(x / 70 + 1) * Math.cos(z / 60) > 0;
+      for (let i = 0; i < 2; i++) scatter(cactus(i * 3 + 1), plants, 150, () => 0.75 + random() * 0.7, 0.02, 24, flat, true);
+      scatter(snag(9, 7, 0xb09a80), plants, 130, () => 0.6 + random() * 0.7, 0.02, 24, (_x, _z, slope) => slope < 0.4, true);
     }
-    if (city) this.lamps(arena);
+    if (city) {
+      this.lamps(arena);
+      this.streets(arena, plants, random);
+      for (let i = 0; i < 2; i++) scatter(broadleaf(i + 1), plants, 130, () => 0.8 + random() * 0.8, 0.02, 24, (x, z, slope) => slope < 0.5 && outside(x, z), true);
+    }
 
     this.weather = look.weather === 'none' ? null : this.particles(look);
+  }
+
+  /** Divided into squares of the map, so that only those in view are drawn. */
+  private place(g: BufferGeometry, m: Material, list: readonly Matrix4[], breaks: boolean, colors?: readonly number[]): void {
+    const parts = new Map<number, number[]>();
+    list.forEach(({ elements: e }, i) => {
+      const key = Math.floor((e[12]! + 800) / 534) * 3 + Math.floor((e[14]! + 800) / 534);
+      parts.set(key, [...(parts.get(key) ?? []), i]);
+    });
+    for (const part of parts.values()) {
+      const mesh = new InstancedMesh(g, m, part.length);
+      part.forEach((i, index) => {
+        const stand = list[i]!;
+        mesh.setMatrixAt(index, stand);
+        if (colors) mesh.setColorAt(index, new Color(colors[i]!));
+        if (!breaks) return;
+        const [x, z] = [stand.elements[12]!, stand.elements[14]!];
+        const cell = cellOf(x, z);
+        const tree = { mesh, index, x, z, stand, axis: new Vector3(), angle: 0, speed: 0 };
+        this.trees.set(cell, [...(this.trees.get(cell) ?? []), tree]);
+      });
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.computeBoundingSphere();
+      // Room for trees that fall over
+      if (breaks) mesh.boundingSphere!.radius += 12;
+      this.group.add(mesh);
+    }
+  }
+
+  /** Whoever walks into a tree knocks it over. Returns the places where one has just been hit. */
+  trample(walkers: readonly { x: number; z: number; radius: number }[], dt: number): Vec2[] {
+    const hit: Vec2[] = [];
+    for (const w of walkers) {
+      for (let i = -1; i <= 1; i++) {
+        for (let j = -1; j <= 1; j++) {
+          const cell = cellOf(w.x + i * CELL, w.z + j * CELL);
+          const list = this.trees.get(cell);
+          if (!list) continue;
+          const left = list.filter((tree) => {
+            const [dx, dz] = [tree.x - w.x, tree.z - w.z];
+            const d = Math.hypot(dx, dz);
+            if (d > w.radius + 0.4) return true;
+            // Falls away from the one who hit it
+            tree.axis.set(dz, 0, -dx).normalize();
+            if (d < 0.01) tree.axis.set(1, 0, 0);
+            tree.speed = 0.7;
+            this.falling.push(tree);
+            hit.push(tree);
+            return false;
+          });
+          if (left.length < list.length) this.trees.set(cell, left);
+        }
+      }
+    }
+    for (const tree of this.falling) {
+      tree.speed += Math.sin(tree.angle + 0.15) * 3.2 * dt;
+      tree.angle = Math.min(1.5, tree.angle + tree.speed * dt);
+      const { elements: e } = tree.stand;
+      // Turn around the foot of the tree
+      turned.makeRotationAxis(tree.axis, tree.angle);
+      moved.copy(tree.stand).setPosition(0, 0, 0).premultiply(turned).setPosition(e[12]!, e[13]!, e[14]!);
+      tree.mesh.setMatrixAt(tree.index, moved);
+      tree.mesh.instanceMatrix.needsUpdate = true;
+    }
+    this.falling = this.falling.filter((tree) => tree.angle < 1.5);
+    return hit;
+  }
+
+  /** Parked cars and trees along the pavements. */
+  private streets(arena: Arena, plants: Material, random: () => number): void {
+    const car = new ShapeBuilder(3).box(1.9, 0.75, 4.5, [0, 0.75, 0], { color: 0xffffff, bevel: 0.16, front: [0.94, 0.86] }).box(1.65, 0.68, 2.4, [0, 1.42, 0.25], { color: 0x20262c, top: [0.84, 0.66], bevel: 0.1 })
+      .box(1.42, 0.08, 1.5, [0, 1.78, 0.25], { color: 0xffffff }).box(1.95, 0.24, 0.2, [0, 0.55, -2.2], { color: 0x303234 }).box(1.95, 0.24, 0.2, [0, 0.55, 2.2], { color: 0x303234 });
+    for (const x of [-0.88, 0.88]) for (const z of [-1.4, 1.4]) car.axle(0.36, 0.26, [x, 0.36, z], { color: 0x101112, sides: 10 });
+    for (const x of [-0.65, 0.65]) car.box(0.36, 0.16, 0.08, [x, 0.86, -2.24], { color: 0xe8e4d0 }).box(0.36, 0.16, 0.08, [x, 0.86, 2.24], { color: 0x90180c });
+    const PAINTS = [0x7a2a22, 0x2a4058, 0x8a8c8e, 0x34383a, 0x8c7a4a, 0x3e5a46, 0xb4b0a6];
+    const cars: Matrix4[] = [];
+    const colors: number[] = [];
+    const trees: Matrix4[] = [];
+    const o = new Object3D();
+    for (let i = -5; i <= 5; i++) {
+      for (let j = -26; j <= 24; j++) {
+        // Streets run along both axes, 66 m apart; the lamps' side stays free.
+        for (const along of [true, false]) {
+          const [line, way] = [i * 66 + 33, j * 15 + 4];
+          if (Math.abs(((way + (along ? 0 : 33)) % 66 + 66) % 66 - (along ? 0 : 33)) < 13 || Math.abs(way) > 390) continue;
+          const put = (side: number, turn: number, size: number, sink: number) => {
+            const [x, z] = along ? [line + side, way] : [way, line - 33 + side];
+            const h = arena.terrain.height(x, z);
+            if (arena.obstacle(x, z, h, 1.5) || Math.abs(x) > 395 || Math.abs(z) > 430) return null;
+            o.position.set(x, h - sink, z);
+            o.rotation.set(0, (along ? 0 : Math.PI / 2) + turn, 0);
+            o.scale.setScalar(size);
+            o.updateMatrix();
+            return o.matrix.clone();
+          };
+          if (random() < 0.3) {
+            const m = put(random() < 0.5 ? 7 : -7, (random() < 0.5 ? Math.PI : 0) + (random() - 0.5) * 0.12, 1, 0);
+            if (m) {
+              cars.push(m);
+              colors.push(PAINTS[Math.floor(random() * PAINTS.length)]!);
+            }
+          } else if (random() < 0.3) {
+            const m = put(11.3, random() * 6, 0.8 + random() * 0.3, 0.05);
+            if (m) trees.push(m);
+          }
+        }
+      }
+    }
+    this.place(car.build(), new MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.25 }), cars, false, colors);
+    this.place(broadleaf(7), plants, trees, true);
   }
 
   private lamps(arena: Arena): void {
