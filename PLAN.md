@@ -28,7 +28,7 @@ Hotové a hrané na iPhone s ovládačom:
 
 - 5 misií (Silent Valley je o plížení), aréna, výcvik a strelnica v hangári
 - 5 mechov s vlastným kokpitom, dielňa so zbraňami, modulmi a systémami, nákup mechov a opravy
-- dve sady zbraní a kruh zbraní, zariadenia, svetlice, podpora zhora, špeciálna funkcia každého mecha
+- dve sady zbraní a kruh nástrojov, zariadenia, svetlice, podpora zhora, špeciálna funkcia každého mecha
 - pechota, vozidlá, spojenecké jednotky a wingman s rozkazmi, režim odstreľovača, označovanie cieľov
 - vzdialené stromy, budovy a vojaci majú jednoduchšie modely (`src/gfx/Detail.ts`), ostrosť obrazu sa sama znižuje aj zvyšuje (`src/ui/Resolution.ts`)
 - slovenčina a angličtina, hlasy z rádia a palubného počítača (`scripts/voice.py`)

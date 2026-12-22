@@ -7,9 +7,10 @@ import { dyed, type Shape } from '../gfx/silhouette';
 import { BARRAGE, BOMBS, MINES, SPECIALS, SUPPORT, SUPPORT_CHARGES, type SupportId } from '../sim/abilities';
 import { FADE, SCAN, type Contact } from '../sim/contacts';
 import { chart } from './chart';
-import { CLOAK_START, DEVICES, MODULES, SHIELD } from '../sim/loadout';
+import { MODULES, SHIELD } from '../sim/loadout';
 import { groupLabel, setLabel, usesRightBumper } from '../input/layout';
 import { GROUPS, SET_NAMES, buttonOf } from '../sim/sets';
+import { TOOLS, toolState, toolsOf, type ToolId } from '../sim/tools';
 import { spoke } from './wheel';
 import type { Battle, BattleEvent, Objective } from '../sim/battle';
 import { standing } from '../sim/infantry';
@@ -78,8 +79,8 @@ export interface HudState {
   hints: boolean;
   /** The map covers the screen and the battle waits. */
   map: boolean;
-  /** The open weapon wheel and the weapon that is pointed at */
-  wheel: { slot: string | null } | null;
+  /** The open tool wheel and the tool that is pointed at */
+  wheel: { tool: ToolId } | null;
   /** Place and kind of support that is being aimed from above */
   aim: { x: number; z: number; kind: SupportId; line: number; drawing: boolean; cursor: Vec2; view: number } | null;
   supports: SupportId[];
@@ -303,7 +304,7 @@ export class Hud {
     const near = cloaked(player) ? ` < ${Math.round(cloakReach(player))} m` : '';
     if (modes.length) this.text(modes.map((m) => t(m)).join('  ·  ') + near, w / 2, h * 0.67, 9, AMBER, 'center');
     c.globalAlpha = 1;
-    if (s.wheel) this.chooser(battle, s.wheel.slot);
+    if (s.wheel) this.chooser(battle, s.wheel.tool);
     this.radio();
     this.warnings(battle);
     if (s.intro !== null) this.boot(s.intro - FLYOVER - DROP);
@@ -650,50 +651,46 @@ export class Hud {
     });
     if (!u.device) return;
     const y = r.y + 13 + step * (u.mounts.length + 0.5);
-    const { time, reload } = DEVICES[u.device];
-    const on = u.active > 0;
-    const cloak = u.device === 'cloak';
-    const level = on ? u.active / time : u.charge;
-    const color = on ? BLUE : u.charge < (cloak ? CLOAK_START : 1) ? AMBER : GREEN;
+    const { state, level, text } = toolState(b, u.device);
+    const color = state === 'on' ? BLUE : state === 'waiting' ? AMBER : GREEN;
     this.text(usesRightBumper() ? 'Y' : 'X', r.x + 13, y, size - 0.5, color, 'center', true);
     c.fillStyle = FAINT;
     c.fillRect(r.x + 26, y - 4, 10, 8);
     c.fillStyle = color;
     c.fillRect(r.x + 26, y + 4 - 8 * level, 10, 8 * level);
     this.text(MODULES[u.device].name, r.x + 42, y, size, color);
-    this.text(cloak && (on || u.charge < 1) ? `${Math.round(level * 100)} %` : on ? `${Math.ceil(u.active)} s` : u.charge < 1 ? `${Math.ceil((1 - u.charge) * reload)} s` : 'READY', r.x + w - 5, y, size - 0.5, color, 'right');
+    this.text(text, r.x + w - 5, y, size - 0.5, color, 'right');
   }
 
-  /** The weapon wheel: all weapons around, what the buttons fire now in the middle. */
-  private chooser(b: Battle, chosen: string | null): void {
+  /** The tool wheel: everything the mech can use besides its weapons, with what is left or how long it recharges. */
+  private chooser(b: Battle, chosen: ToolId): void {
     const { c, w, h } = this;
-    const { player: u } = b;
-    const [x, y, radius] = [w / 2, h / 2, Math.min(140, h * 0.355)];
-    const set = u.loadout!.sets[b.set]!;
+    const tools = toolsOf(b.player);
+    const [x, y, radius] = [w / 2, h / 2, Math.min(140, h * 0.33)];
     c.fillStyle = 'rgba(0,8,5,.68)';
     c.fillRect(0, 0, w, h);
-    u.mounts.forEach((m, i) => {
-      const [dx, dy] = spoke(i, u.mounts.length);
-      const [bx, by] = [x + dx * radius * 1.35, y + dy * radius];
-      const [on, ok, button] = [m.slot.id === chosen, mountAlive(u, m), buttonOf(set, m.slot.id)];
+    tools.forEach((id, i) => {
+      const [dx, dy] = spoke(i, tools.length);
+      const [bx, by] = [x + dx * radius * 1.5, y + dy * radius];
+      const on = id === chosen;
+      const { state, level, text } = toolState(b, id);
+      const color = state === 'on' ? BLUE : state === 'ready' ? GREEN : AMBER;
       c.fillStyle = on ? '#3a3210' : 'rgba(4,24,14,.95)';
-      c.fillRect(bx - 56, by - 17, 112, 34);
-      c.strokeStyle = on ? AMBER : ok ? GREEN : '#8a4a40';
+      c.fillRect(bx - 66, by - 19, 132, 38);
+      c.strokeStyle = on ? AMBER : color;
       c.lineWidth = on ? 2.5 : 1;
-      c.strokeRect(bx - 56, by - 17, 112, 34);
-      this.text(m.spec.short, bx - 49, by - 7, 10.5, !ok ? '#8a4a40' : on ? AMBER : '#fff', 'left', true);
-      this.text(ok ? `${m.spec.range} m` : 'LOST', bx - 49, by + 8, 9, ok ? GREEN : '#c0563f');
-      if (button) this.text(groupLabel(button), bx + 49, by + 8, 10.5, '#fff', 'right', true);
+      c.strokeRect(bx - 66, by - 19, 132, 38);
+      this.text(t(TOOLS[id].name).toUpperCase(), bx - 59, by - 8, 10.5, on ? AMBER : '#fff', 'left', true);
+      this.text(text, bx - 59, by + 7, 9.5, color);
+      if (level < 1) this.bar(bx - 6, by + 5, 64, 4, level, color);
     });
-    this.text(SET_NAMES[b.set]!, x, y - 42, 12, AMBER, 'center', true);
-    GROUPS.forEach((g, i) => {
-      const m = b.mountOn(g);
-      const line = y - 22 + i * 15;
-      this.text(groupLabel(g), x - 50, line, 10, '#fff', 'left', true);
-      this.text(m ? m.spec.short : '—', x - 28, line, 10, m && m.slot.id === chosen ? AMBER : GREEN);
-    });
-    this.text(chosen ? 'PRESS ITS BUTTON' : 'RIGHT STICK: WEAPON', x, y + 45, 9, AMBER, 'center', true);
-    if (!usesRightBumper()) this.text(`X ${t(u.device ? MODULES[u.device].name : '—')}  ·  VIEW ${t('CAMERA')}`, x, h - this.inset.bottom - 8, 9, PALE, 'center');
+    const { name, text } = TOOLS[chosen];
+    c.fillStyle = 'rgba(2,14,9,.8)';
+    c.fillRect(x - 125, y - 27, 250, 58);
+    this.text(t(name).toUpperCase(), x, y - 14, 13, AMBER, 'center', true);
+    this.text(text, x, y + 3, 9, PALE, 'center');
+    this.text('USE IT WITH D-PAD ↓', x, y + 20, 9, GREEN, 'center', true);
+    if (!usesRightBumper()) this.text(`VIEW ${t('CAMERA')}`, x, h - this.inset.bottom - 8, 9, PALE, 'center');
   }
 
   /** Goals of the mission, and below them the wingman. */
@@ -771,11 +768,12 @@ export class Hud {
     const wait = (k: number, reload: number) => (k < 1 ? ` ${Math.ceil((1 - k) * reload)}` : '');
     const orders: Record<Order, string> = { free: 'FREE', attack: 'ATTACK', follow: 'FOLLOW', hold: 'HOLD' };
     const next = b.nextOrder;
+    const tool = toolState(b, b.tool);
     const tone = (ready: boolean, on = false) => (on ? BLUE : ready ? GREEN : AMBER);
     const rows: [number, number, string, string, string, string][] = [
       [0, -1, 'MARK', GREEN, `${t('SCAN')}${wait(kit.scan, SCAN.reload)}`, tone(kit.scan === 1, b.contacts.scanning > 0)],
       [1, 0, `${t('FLARES')} ${kit.flares}`, tone(kit.flares > 0, kit.flaring > 0), `${t(special.short)}${kit.working > 0 ? '' : wait(kit.special, special.reload)}`, tone(kit.special === 1, kit.working > 0)],
-      [0, 1, 'SNEAK', player.silent ? BLUE : GREEN, `${t('SUPPORT')} ${kit.support}`, tone(kit.support > 0)],
+      [0, 1, tool.state === 'ready' ? TOOLS[b.tool].name.toUpperCase() : `${t(TOOLS[b.tool].name).toUpperCase()} ${t(tool.text)}`, tone(tool.state === 'ready', tool.state === 'on'), `${t('SUPPORT')} ${kit.support}`, tone(kit.support > 0)],
       !b.sparring ? [-1, 0, next ? orders[next] : '—', next ? GREEN : DIM, 'COOLANT', '#7fe4ff']
         : [-1, 0, player.target ? (awake(player.target) ? 'CEASE FIRE' : 'FIGHT ME') : '—', player.target ? GREEN : DIM, 'COOLANT', '#7fe4ff'],
     ];
@@ -788,7 +786,7 @@ export class Hud {
         c.fillStyle = i === dx && j === dy ? '#fff' : ink(0.28);
         c.fillRect(r.x + 7 + i * 4 - 1.8, y + step / 2 + j * 4 - 1.8, 3.6, 3.6);
       }
-      const size = Math.min(9, step * 0.46, (r.w - 32) / (Math.max(9, t(hold).length) * 0.61));
+      const size = Math.min(9, step * 0.46, (r.w - 32) / (Math.max(9, t(hold).length, t(tap).length - 3) * 0.61));
       this.text(tap, r.x + 18, y + step * 0.29, size, a, 'left', true);
       // A bar before the name stands for keeping it pressed.
       if (!hold) return;

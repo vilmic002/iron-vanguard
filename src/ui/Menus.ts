@@ -736,7 +736,7 @@ export class Menus {
       }).join('');
       return `<div class="triggers ${this.mapping && side === this.side ? 'waiting' : ''}"><b>${t(SET_NAMES[side]!)}</b>${cells}</div>`;
     }).join('');
-    return [parts, `<div class="board"><h5>${t('{0} in battle: tap switches the set, hold opens the weapon wheel', setLabel())}</h5>${board}</div>`];
+    return [parts, `<div class="board"><h5>${t('{0} in battle switches the set', setLabel())}</h5>${board}</div>`];
   }
 
   /** Hardpoints from left to right, as they lie on the screen. */

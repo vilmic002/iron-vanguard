@@ -1,6 +1,7 @@
 import './ui/style.css';
 import { setButton, setRightBumper } from './input/layout';
-import { GROUPS, SET_NAMES, assign, tidy } from './sim/sets';
+import { SET_NAMES } from './sim/sets';
+import { TOOLS, isSupport, supportsOf, toolsOf, type ToolId } from './sim/tools';
 import { pointed } from './ui/wheel';
 import { WebGLRenderer } from 'three';
 import { Sound } from './audio/Sound';
@@ -13,7 +14,7 @@ import { Btn } from './input/gamepad';
 import { InputManager, type InputFrame } from './input/InputManager';
 import { Battle, NO_INPUT, type BattleEvent, type PlayerInput, type Projectile } from './sim/battle';
 import { DIFFICULTIES, parseSave, settle } from './sim/campaign';
-import { CHASSIS, type ChassisId } from './sim/chassis';
+import { CHASSIS } from './sim/chassis';
 import type { MechState } from './sim/mech';
 import { challenge } from './sim/sparring';
 import { defaultLoadout, type Loadout } from './sim/loadout';
@@ -95,10 +96,8 @@ function run({ x, z, view, from }: Aim): { x: number; z: number; line: number } 
   return { x: from.x - Math.sin(line) * half, z: from.z - Math.cos(line) * half, line };
 }
 interface Wheel {
-  /** Hardpoint of the weapon that is pointed at */
-  slot: string | null;
-  /** Buttons that were down in the last frame; one that was down at the start does not count until it is let go. */
-  down: boolean[];
+  /** The tool that is pointed at */
+  tool: ToolId;
 }
 interface Session {
   battle: Battle;
@@ -110,7 +109,7 @@ interface Session {
   map: boolean;
   /** Support is being aimed with the picture of a drone. */
   aim: Aim | null;
-  /** The weapon wheel is open; the battle goes on slowly meanwhile. */
+  /** The tool wheel is open; the battle goes on slowly meanwhile. */
   wheel: Wheel | null;
   /** The triggers count again once they have been let go. */
   hush: boolean;
@@ -418,7 +417,7 @@ function buttons({ pressed, tapped, held, wheel, move, player }: InputFrame): vo
   const { battle } = s;
   if (s.aim) {
     const { aim } = s;
-    const kinds = supports(battle);
+    const kinds = supportsOf(battle.player);
     const step = Number(pressed.has(Btn.Right)) - Number(pressed.has(Btn.Left));
     if (step) {
       aim.kind = kinds[(kinds.indexOf(aim.kind) + step + kinds.length) % kinds.length]!;
@@ -447,13 +446,18 @@ function buttons({ pressed, tapped, held, wheel, move, player }: InputFrame): vo
     if (setButton() === Btn.Y && pressed.has(Btn.X)) battle.activate();
     if (setButton() === Btn.Y && pressed.has(Btn.View)) switchView(battle);
     if (!wheel) {
+      if (s.wheel.tool !== battle.tool) {
+        battle.tool = s.wheel.tool;
+        sound.click('ok');
+        hud.remark(TOOLS[battle.tool].name);
+      }
       s.wheel = null;
       s.hush = true;
     }
     return;
   }
   if (held.has(setButton()) || (wheel && !input.pad)) {
-    s.wheel = { slot: null, down: [true, true, true, true] };
+    s.wheel = { tool: battle.tool };
     sound.click('ok');
     return;
   }
@@ -463,7 +467,7 @@ function buttons({ pressed, tapped, held, wheel, move, player }: InputFrame): vo
     hud.remark(SET_NAMES[battle.set]!);
   }
   if (held.has(Btn.Down)) {
-    openSupport(s);
+    openSupport(s, 'strike');
     return;
   }
   if (held.has(Btn.View)) {
@@ -496,7 +500,7 @@ function buttons({ pressed, tapped, held, wheel, move, player }: InputFrame): vo
   }
   if (tapped.has(Btn.Up)) battle.mark();
   if (held.has(Btn.Up)) battle.scan();
-  if (tapped.has(Btn.Down)) battle.toggleSilent();
+  if (tapped.has(Btn.Down)) useTool(s);
   // A long press releases coolant.
   if (tapped.has(Btn.Left)) {
     if (!battle.sparring) battle.orderNext();
@@ -514,38 +518,28 @@ const switchView = (battle: Battle) => {
   battle.cameraMode = battle.cameraMode === 'chase' ? 'cockpit' : 'chase';
 };
 
-/** Point at a weapon with the right stick, then press the button that should fire it from now on. */
+/** Point at a tool with the right stick; letting go of the button chooses it. */
 function turnWheel({ battle }: Session, wheel: Wheel, pad: PlayerInput, look: readonly [number, number]): void {
-  const { player } = battle;
   const [x, y] = input.pad ? look : [pad.controls.torsoYaw, -pad.controls.torsoPitch];
-  if (Math.hypot(x, y) > 0.5) {
-    // The choice stays when the thumb leaves the stick for B.
-    const slot = player.mounts[pointed(x, y, player.mounts.length)]?.slot.id ?? null;
-    if (slot !== wheel.slot) sound.click('move');
-    wheel.slot = slot;
-  }
-  const down = pad.fire.map((depth) => Number(depth) > 0.4);
-  GROUPS.forEach((g, i) => {
-    if (!down[i] || wheel.down[i]) return;
-    if (!wheel.slot) return sound.click('no');
-    assign(player.loadout!.sets[battle.set]!, wheel.slot, g);
-    sound.click('ok');
-    // The hangar remembers it as well.
-    const { loadouts } = save;
-    const kept = loadouts[player.chassis.id as ChassisId];
-    if (kept) {
-      kept.sets = structuredClone(player.loadout!.sets);
-      tidy(kept.sets, kept.weapons);
-      write(SAVE_KEY, save);
-    }
-  });
-  wheel.down = down;
+  if (Math.hypot(x, y) <= 0.5) return;
+  // The choice stays when the thumb leaves the stick.
+  const tools = toolsOf(battle.player);
+  const tool = tools[pointed(x, y, tools.length)]!;
+  if (tool !== wheel.tool) sound.click('move');
+  wheel.tool = tool;
 }
 
-const supports = (battle: Battle): SupportId[] => (battle.player.chassis.id === 'kondor' ? ['strike', 'mines', 'shells'] : ['strike', 'mines']);
+/** Use the tool that was chosen on the wheel. */
+function useTool(s: Session): void {
+  const { battle } = s;
+  const { tool } = battle;
+  if (tool === 'sneak') battle.toggleSilent();
+  else if (isSupport(tool)) openSupport(s, tool);
+  else battle.activate();
+}
 
 /** Look down from the sky at the target, or at the ground ahead. */
-function openSupport(s: Session): void {
+function openSupport(s: Session, kind: SupportId): void {
   const { battle, world } = s;
   const { player } = battle;
   if (battle.phase !== 'fighting' || player.shutdown || !alive(player)) return;
@@ -554,7 +548,7 @@ function openSupport(s: Session): void {
   const near = target && battle.contacts.live(target) && distance2d(target.mech, player.mech) < SUPPORT_CHARGES.range;
   const at = near ? target.mech : { x: player.mech.x - Math.sin(view) * 130, z: player.mech.z - Math.cos(view) * 130 };
   world.zoom = 0;
-  s.aim = { x: at.x, z: at.z, kind: 'strike', view, near: 0.35, open: 0, from: null };
+  s.aim = { x: at.x, z: at.z, kind, view, near: 0.35, open: 0, from: null };
   sound.click('ok');
 }
 
@@ -660,7 +654,7 @@ function frame(now: number): void {
 function play(s: Session, pad: PlayerInput, look: readonly [number, number], dt: number): void {
   const { battle, world } = s;
   const running = !s.paused && !s.map;
-  // Time runs slowly while support is being aimed or a weapon chosen.
+  // Time runs slowly while support is being aimed or a tool chosen.
   const step = running ? dt * (s.aim ? 0.3 : s.wheel ? 0.2 : 1) : 0;
   s.clock += step;
   let control = NO_INPUT;
@@ -757,7 +751,7 @@ function play(s: Session, pad: PlayerInput, look: readonly [number, number], dt:
   hud.handle(events, player);
   hud.draw({
     battle, mission: MISSIONS[s.mission], shape: (u) => world.shape(u), project: (p, lens) => world.project(p, lens), intro: intro ? s.clock : null, outro: s.stage === 'outro' ? s.clock : null,
-    power, inside, zoom: world.zoomed ? world.zoom : 0, vision: world.vision, cruise: cruise !== null, paused: s.paused, hints: settings.hints, map: s.map && s.stage === 'fight', aim: s.stage === 'fight' && s.aim ? { ...run(s.aim), kind: s.aim.kind, drawing: s.aim.from !== null, cursor: s.aim, view: s.aim.view } : null, supports: supports(battle), wheel: s.stage === 'fight' && s.wheel ? { slot: s.wheel.slot } : null,
+    power, inside, zoom: world.zoomed ? world.zoom : 0, vision: world.vision, cruise: cruise !== null, paused: s.paused, hints: settings.hints, map: s.map && s.stage === 'fight', aim: s.stage === 'fight' && s.aim ? { ...run(s.aim), kind: s.aim.kind, drawing: s.aim.from !== null, cursor: s.aim, view: s.aim.view } : null, supports: supportsOf(battle.player), wheel: s.stage === 'fight' ? s.wheel : null,
     speed: settings.fps ? { fps: shownFps, scale: share() } : null,
   }, step);
   world.refresh(hud.fresh);

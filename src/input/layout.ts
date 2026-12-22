@@ -10,7 +10,7 @@ export function setRightBumper(works: boolean): void {
   rightBumper = works;
 }
 export const usesRightBumper = () => rightBumper;
-/** Switches the weapon set on a tap and opens the weapon wheel while held. Without the right bumper Y does it. */
+/** Switches the weapon set on a tap and opens the tool wheel while held. Without the right bumper Y does it. */
 export const setButton = (): number => (rightBumper ? Btn.RB : Btn.Y);
 export const setLabel = (): string => (rightBumper ? 'RB' : 'Y');
 

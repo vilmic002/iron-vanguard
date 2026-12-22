@@ -14,9 +14,9 @@ const KEY_BUTTONS: Record<string, number> = {
 /** Keys that act as a long press. */
 const KEY_HOLDS: Record<string, number> = { KeyG: Btn.X, KeyV: Btn.L3, KeyP: Btn.View, KeyB: Btn.Y, KeyR: Btn.Up, KeyH: Btn.Right, KeyY: Btn.R3 };
 const HOLD = 420;
-/** X is held to catch a moving target and the weapon wheel is needed in a hurry, so they take less. */
+/** X is held to catch a moving target and the tool wheel is needed in a hurry, so they take less. */
 const holdTime = (button: number) => (button === Btn.X ? 230 : button === setButton() ? 260 : HOLD);
-/** Holds the weapon wheel open on the keyboard */
+/** Holds the tool wheel open on the keyboard */
 const WHEEL_KEY = 'KeyI';
 const ARROWS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 const PAD_ARROWS: readonly [number, Direction][] = [[Btn.Up, 'up'], [Btn.Down, 'down'], [Btn.Left, 'left'], [Btn.Right, 'right']];
@@ -30,7 +30,7 @@ export interface InputFrame {
   /** Short presses (on release) and long ones (while still held). */
   tapped: Set<number>;
   held: Set<number>;
-  /** The button of the weapon wheel is being held. */
+  /** The button of the tool wheel is being held. */
   wheel: boolean;
   /** Menu movement, repeating while held. */
   move: Direction | null;

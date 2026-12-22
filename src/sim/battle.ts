@@ -4,6 +4,7 @@ import { MAX_SLOPE, type Arena, type Building } from './arena';
 import { CHASE, cameraPose, type CameraMode } from './camera';
 import { SECTION_NAMES, VEHICLES, type ChassisId, type SectionId, type VehicleId } from './chassis';
 import { BARRAGE, BOMBS, BULWARK, EMP_RANGE, FLARES, MINES, REPAIR, SMOKE, SPECIALS, SPRINT, SUPPORT, SUPPORT_CHARGES, type SupportId } from './abilities';
+import type { ToolId } from './tools';
 import { Contacts, SCAN } from './contacts';
 import { Infantry, type Squad } from './infantry';
 import { CLOAK_START, DEVICES, SHIELD, type Loadout } from './loadout';
@@ -148,6 +149,8 @@ export class Battle {
   /** RB switches the sets; without it Y does, and the training teaches that. */
   bumper = true;
   assist: number;
+  /** What the player has chosen on the tool wheel */
+  tool: ToolId = 'sneak';
   /** Sniper mode: no aim assist, shots go exactly where the player points. */
   precise = false;
   /** Part of the mech under the reticle in sniper mode. */

@@ -1,4 +1,4 @@
-/** Place of one of several items around the weapon wheel, on a circle of size 1, starting at the top. */
+/** Place of one of several items around the tool wheel, on a circle of size 1, starting at the top. */
 export const spoke = (i: number, count: number): readonly [x: number, y: number] => {
   const a = (i / count) * Math.PI * 2;
   return [Math.sin(a), -Math.cos(a)];
