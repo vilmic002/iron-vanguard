@@ -286,3 +286,27 @@ Návrh:
 - Zničený sklad paliva poškodí stroje okolo.
 - Pohľad zhora zvýrazní nepriateľské budovy v dosahu útoku a ukáže, či ich zničí.
 - Mína, ktorá by padla na strechu, dopadne na zem vedľa steny. Na mostoch, po ktorých sa chodí, ostáva. Pohľad zhora ukáže skutočné miesta dopadu.
+
+## 15. Míny: odpálenie strelou, hluk pre plíženie, mínové polia nepriateľa
+
+Stav: čaká na pokyn. Želanie používateľa z 23. 12. 2026: odpáliť míny laserom, na vyčistenie cesty aj ako zdroj hluku, a míny aj pre nepriateľov.
+
+Dnes (`stepSupport`, `impact`, `blast`, `provoke` v `src/sim/battle.ts`):
+- Mínu odpáli len nepriateľ, ktorý na ňu stúpi. Priamy zásah laserom ani mínometom ju nechá ležať (overené simuláciou).
+- Nepriatelia nemajú žiadne míny. Zoznam `mines` nepozná vlastníka a hráč mínu spustiť nemôže.
+- Výbuch míny nerobí hluk: Lynx 40 m od neho si nič nevšimol (overené simuláciou).
+- Zasiahnutý stroj sa naopak dozvie presné miesto hráča, aj keď je hráč 746 m ďaleko, lebo mína sa počíta ako jeho strela (podozrenie overené simuláciou, miesto vyčítané z `provoke`). Pre plíženie je to chyba.
+
+Návrh:
+1. Mínu odpáli každá strela, ktorá dopadne do 1,5 m od nej, a výbuch bômb, rakiet a mínometu v celom svojom dosahu. Laser tak čistí po jednej, výbušniny celé pole naraz.
+2. Jedna mína neodpáli ďalšie v poli. Rozostupy sú 8,7 až 10,3 m a tlaková vlna 11 m, takže reťazová reakcia by celé pole zničila jednou strelou.
+3. Výbuch zraní každého v okolí vrátane toho, kto mínu položil.
+4. Výbuch počuť do 350 m. Strážcovia idú k míne, nie k hráčovi, a ani zasiahnutý stroj sa nedozvie, kde hráč je.
+5. Výstrel ostáva počuteľný ako dnes: laser do 170 m od hráča, Sniper rifle do 70 m. Odpáliť mínu nepozorovane sa teda dá len z diaľky alebo tichou zbraňou.
+6. Druhý výbuch na tom istom mieste do 3 minút strážcov priláka slabšie, aby sa nedali vodiť donekonečna.
+7. Polia nepriateľa sú súčasťou misie, nevyprší im čas a ležia na cestách a v úzkych miestach. Vždy existuje obchádzka alebo spôsob, ako ich vyčistiť. Vlastné stroje ich obchádzajú a nespustia, výbuch vedľa nich ich však zraní.
+8. Hráč ich musí vedieť zbadať: slabé blikanie do 60 m, v priblížení a termovízii do 250 m, Scan ich zapíše do mapy. Prvé pole v misii ohlási rádio.
+9. Škoda mín nepriateľa sa nesmie násobiť silou nepriateľa v misii. V Dust Line na Normal by z 30 bodov ostalo asi 4,6. Mína má zraniť hlavne nohy.
+10. Neskôr: nepriateľ, ktorý hráčove míny uvidí, ich odstrelí alebo obíde.
+
+Súvislosti: míny na streche (hlásenie 14) opraviť zároveň. Body 4 a 6 majú zmysel až s hlásením 6, dnes strážcovia zabudnú po 16 s. Body 7 a 10 zasahujú do `src/sim/ai.ts`, ktorú má na starosti iný agent. `Effects.mines` kreslí najviac 48 mín a návnad spolu, limit treba zvýšiť.
