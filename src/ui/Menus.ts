@@ -708,7 +708,7 @@ export class Menus {
         },
         extra: id ? () => (this.mapping = { slot: h.id }) : undefined,
         info: () => (this.mapping ? `<strong>${t('Press RT, LT, LB or B for {0}', t(SET_NAMES[this.side]!))}</strong><br>${t('D-pad ◀ ▶: the other set')}`
-          : w ? `${t(w.name)}: ${describe(id)}<br>${missing.includes(h.id) ? `<strong>${t('No button fires it.')}</strong> ` : ''}${t('X puts it on a button, A changes the weapon')}` : `${t(TYPE[h.type])}, ${t(SIZE[h.size]!)}<br>${t('A chooses a weapon')}`),
+          : w ? `${t(w.name)}: ${describe(id)}<br>${missing.includes(h.id) ? `<strong>${t('No button fires it.')}</strong> ${t('X puts it on a button, A changes the weapon')}` : t(NOTES[id])}` : `${t(TYPE[h.type])}, ${t(SIZE[h.size]!)}<br>${t('A chooses a weapon')}`),
         slot: w ? h.id : undefined,
       });
       const cells = Array.from({ length: h.size }, (_, i) => `<i class="${w && i < w.size ? 'full' : ''}"></i>`).join('');
@@ -825,7 +825,7 @@ export class Menus {
       rows = item('empty', ['', '', '', '', ''], now === null, fit(null), '')
         + weaponsFor(h).map((id) => {
           const w = WEAPONS[id];
-          return item(w.name, [`${w.salvo > 1 ? `${w.salvo}×` : ''}${w.damage}`, `${w.heat}`, `${w.cooldown} s`, `${w.range} m`, `${w.tons}`], id === now, fit(id), `${keys(id) ? t('Fires with {0}', keys(id)) : t('No button is free; X puts it on one')}${NOTES[id] ? `. ${t(NOTES[id]!)}` : ''}`, h.type);
+          return item(w.name, [`${w.salvo > 1 ? `${w.salvo}×` : ''}${w.damage}`, `${w.heat}`, `${w.cooldown} s`, `${w.range} m`, `${w.tons}`], id === now, fit(id), `${keys(id) ? t('Fires with {0}', keys(id)) : t('No button is free; X puts it on one')}. ${t(NOTES[id])}`, h.type);
         }).join('');
     } else if (tool) {
       const now = l.tools[what];
@@ -850,8 +850,23 @@ function replaced<T>(list: readonly T[], at: number, by: T | null): T[] {
   return by === null ? others : [...others.slice(0, at), by, ...others.slice(at)];
 }
 
-/** What the numbers do not say */
-const NOTES: Partial<Record<WeaponId, string>> = {
+/** What the numbers do not say; every weapon needs a line. */
+const NOTES: Record<WeaponId, string> = {
+  laserS: 'Hits at once and weighs only a ton, but does not reach far',
+  laserM: 'Hits at once, so there is no need to aim ahead',
+  pulse: 'Three quick pulses; keep the reticle on one part until all have hit',
+  laserL: 'Hits at once even far away, but runs hot',
+  gun: 'Steady fire with hardly any heat; hold the trigger',
+  gunH: 'Strong steady fire with little heat; hold the trigger and stay on the target',
+  cannonL: 'Two shells that reach far; aim ahead of a moving target',
+  cannonH: 'One heavy shell; aim well ahead of a moving target',
+  buster: 'Nine times the damage to buildings, three times to gates; closed bunkers do not stop it',
+  torpedo: 'Made for water, where it follows the selected target; on land it reaches only 110 m',
+  cryo: 'Slows an enemy and its weapons down; turns water into ice that carries you',
+  vortex: 'Draws all enemies around the hit together for three seconds, light ones the most',
+  pulsar: 'Goes through walls, hits everybody in a narrow cone and shakes them',
+  disc: 'Flies back from walls up to four times, so it reaches around corners',
+  thermite: 'Sticks to whatever it hits and burns on for seven seconds',
   rifle: 'Hard to hear from afar and hides where you are',
   arc: 'Overheats its target; enough hits shut it down',
   scatter: 'Nine pellets at once, deadly up close',
