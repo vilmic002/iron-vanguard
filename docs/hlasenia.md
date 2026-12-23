@@ -85,3 +85,34 @@ Návrh:
 - Animácia: pokrčenie pred odrazom, nohy pri tele, pruženie po dopade. Odraz sa nesmie oneskoriť o viac než 0,1 s.
 - Najprv skáče len hráč. Nepriatelia až potom, keď sa skok osvedčí; je to oblasť agenta pre inteligenciu.
 - V aréne na Mesiaci vyjde skok pri rovnakom odraze asi 2,5-krát vyšší.
+
+## 6. Plíženie: nepriateľ nereaguje na výbuch priamo pred sebou
+
+Stav: čaká na pokyn. Hlásené 23. 12. 2026: zničený Troop carrier priamo pred nepriateľským mechom, mech nič.
+
+Overené simuláciou v Dust Line (Lynx v základni Motor pool, Condor stojí mimo jeho dohľadu, vozidlo zničené pred Lynxom, sledované 40 s):
+
+| Výbuch od mecha | Najväčší pohyb mecha | Poplach |
+| --- | --- | --- |
+| 14 až 20 m | 0 až 1 m | nie |
+| 27 m | 7 m | nie |
+| 40 m | asi 30 m | nie |
+| 80 m | asi 70 až 80 m | nie |
+
+Príčina (`src/sim/ai.ts`, `src/sim/battle.ts`):
+- Výbuch vyvolá podozrenie a hľadanie na 16 s. Strážca však hľadá len samotné miesto výbuchu: ak je k nemu bližšie než 22 m, ostane stáť, a do 30 m sa ani neotočí, len ďalej prechádza pohľadom ako predtým. Čím bližšie výbuch, tým slabšia reakcia.
+- Smer, z ktorého prišla strela, svedok nezistí. Ten sa dozvie len zasiahnutý stroj a kto počul výstrel (laser do 170 m).
+- V misiách so strážami si nepriatelia nič nepovedia: `call` v `tactics.ts` vtedy hneď skončí.
+- Po 16 s sa strážca vráti k pôvodnej činnosti a vrak vedľa seba ignoruje.
+- Dohľad je krátky: stojaceho Condora vidí tento Lynx spredu asi do 145 m, zozadu asi do 58 m.
+
+Návrh:
+- Kto vidí zničenie spolubojovníka alebo je do 60 m, hneď sa strhne: otočí sa k výbuchu a potom približne tam, odkiaľ strela prišla.
+- Potom sa kryje alebo prehľadáva okolie tým smerom, nestojí na mieste. Trvá to asi 45 s a dovtedy vidí ďalej.
+- Svedok po asi 4 s varuje cez rádio ostatných do 200 m. Kto ho dovtedy zničí, varovaniu zabráni.
+- Kto nájde vrak, začne tiež hľadať.
+- Celý poplach ostáva až vtedy, keď hráča naozaj uvidia, aby bonus za kódy bez poplachu ostal dosiahnuteľný. Tiché zničenie bez svedkov ostane tiché.
+- Nad strojom sa ukáže, či si niečo všimol, hľadá, alebo hráča vidí.
+- Do testov pribudne táto situácia. Silent Valley treba znova prehrať, lebo bude ťažšia.
+
+Patrí do oblasti agenta pre inteligenciu jednotiek (`ai.ts`, `tactics.ts`, `stealth.ts`), treba určiť, kto to spraví.
