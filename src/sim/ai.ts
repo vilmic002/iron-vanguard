@@ -256,10 +256,10 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
     const { leader } = ai;
     const leaderFar = leader && alive(leader) && distance2d(m, leader.mech) > (target ? 230 : 45);
 
-    if (ai.order === 'hold') throttle = 0;
-    else if (leader && alive(leader) && (ai.order === 'follow' ? distance2d(m, leader.mech) > 40 : ai.order === 'free' && leaderFar)) {
+    if (ai.order === 'hold' && !current?.maneuver.urgent) throttle = 0;
+    else if (!current?.maneuver.urgent && leader && alive(leader) && (ai.order === 'follow' ? distance2d(m, leader.mech) > 40 : ai.order === 'free' && leaderFar)) {
       course = path(`u${leader.id}`, leader.mech);
-    } else if (ai.order === 'follow') throttle = 0;
+    } else if (ai.order === 'follow' && !current?.maneuver.urgent) throttle = 0;
     else if (current) {
       const rest = distance2d(m, current.to);
       const straight = bearing(m, current.to);
@@ -302,6 +302,15 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
     }
     // Fights must not wander off to the edge of the map.
     if (throttle > 0 && !leader && !u.player && !ai.patrol && Math.hypot(m.x, m.z) > arena.edge * 0.72) course = path('middle', { x: 0, z: 0 }) ?? course;
+
+    // Nobody walks into flames: round them if there is a way, else it waits until they have burnt down.
+    const { woods } = arena;
+    if (woods?.burning.length && course !== null && throttle > 0 && !flies && !current?.maneuver.urgent) {
+      const clear = (turn: number) => [8, 16, 24].every((d) => !woods.flames(m.x - Math.sin(course! + turn) * (d + u.chassis.radius), m.z - Math.cos(course! + turn) * (d + u.chassis.radius)));
+      const turn = [0, 0.5, -0.5, 1, -1, 1.5, -1.5].map((a) => a * ai.side).find((a) => clear(a) && (a === 0 || arena.walkable(m, course! + a, 22, u.chassis.radius)));
+      if (turn === undefined) throttle = 0;
+      else course += turn;
+    }
 
     if (course !== null) {
       const off = wrapAngle(course - m.heading);

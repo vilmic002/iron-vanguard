@@ -59,11 +59,35 @@ function tint(hex: number): { r: number; g: number; b: number } {
   return { r: mix(r), g: mix(g), b: mix(b) };
 }
 
+let woods: { arena: Arena; canvas: HTMLCanvasElement; image: ImageData; drawn: number } | null = null;
+
+/** Living woods, one pixel for each plot: green cover, flames, and black where nothing hides any more. */
+function wooded(arena: Arena): HTMLCanvasElement | null {
+  const living = arena.woods;
+  if (!living) return null;
+  if (woods?.arena !== arena) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = living.n;
+    woods = { arena, canvas, image: new ImageData(living.n, living.n), drawn: -Infinity };
+  }
+  if (performance.now() - woods.drawn < 500) return woods.canvas;
+  woods.drawn = performance.now();
+  const { data } = woods.image;
+  for (const p of living.plots) {
+    const crowns = p.trees.reduce((n, t) => n + (t.fallen || t.burnt || t.crown === 0 ? 0 : 1), 0);
+    data.set(p.state === 'burning' ? [255, 110, 20, 255] : p.state === 'burnt' ? [12, 10, 9, 190] : [30, 120, 50, Math.min(3, crowns) * 62], p.id * 4);
+  }
+  woods.canvas.getContext('2d')!.putImageData(woods.image, 0, 0);
+  return woods.canvas;
+}
+
 /** Draw relief and buildings into a square; returns where a place on the battlefield lies in it. */
 export function chart(c: CanvasRenderingContext2D, arena: Arena, left: number, top: number, size: number): (p: Vec2) => [number, number] {
   const spot = (p: Vec2): [number, number] => [left + (p.x / (arena.edge * 2) + 0.5) * size, top + (p.z / (arena.edge * 2) + 0.5) * size];
   c.imageSmoothingEnabled = true;
   c.drawImage(relief(arena), left, top, size, size);
+  const cover = wooded(arena);
+  if (cover) c.drawImage(cover, left, top, size, size);
   const k = size / (arena.edge * 2);
   for (const b of arena.buildings) {
     if (b.dead) continue;

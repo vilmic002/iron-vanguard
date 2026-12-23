@@ -2,8 +2,8 @@
 export interface Load {
   name: string;
   /** Loads of one series grow; when one is not smooth, the rest of the series is left out. */
-  series: 'base' | 'again' | 'machines' | 'soldiers' | 'trees' | 'forest' | 'city' | 'long' | 'why';
-  map: 'forest' | 'city';
+  series: 'base' | 'again' | 'machines' | 'soldiers' | 'trees' | 'forest' | 'city' | 'wild' | 'long' | 'why';
+  map: 'forest' | 'city' | 'wild';
   /** Share of the usual full resolution, which is two pixels per point; 1.5 is every pixel of an iPhone */
   scale: number;
   shadows: boolean;
@@ -12,6 +12,8 @@ export interface Load {
   /** Machines and soldiers that fight around the player */
   units: number;
   soldiers: number;
+  /** Places of a forest fire that burn at once */
+  fires?: number;
   /** Milliseconds of measuring, if not the usual */
   time?: number;
 }
@@ -30,6 +32,7 @@ export interface Measured extends Load {
 
 const FOREST = { map: 'forest', scale: 1, shadows: true, trees: 1, units: 0, soldiers: 0 } as const;
 const CITY = { ...FOREST, map: 'city' } as const;
+const WILD = { ...FOREST, map: 'wild', series: 'wild' } as const;
 /** The empty forest between heavy loads shows whether the phone itself has slowed down. */
 const emptyForest = (n: number): Load => ({ ...FOREST, series: 'again', name: `Empty forest ${n}` });
 /** All of one map stand together, since changing the map takes a while. */
@@ -37,6 +40,10 @@ export const LOADS: readonly Load[] = [
   { ...CITY, series: 'base', name: 'City at night' },
   { ...CITY, series: 'city', name: 'City battle, small', scale: 1.5, units: 100, soldiers: 500 },
   { ...CITY, series: 'city', name: 'City battle, large', scale: 1.5, units: 200, soldiers: 1000 },
+  // Before the heavy loads, which slow the phone down; measured to the end, since each part asks something else
+  { ...WILD, name: 'Living forest' },
+  ...[20, 60].map((fires): Load => ({ ...WILD, name: `Forest fire, ${fires} places`, fires })),
+  { ...WILD, name: 'Battle in a burning forest', fires: 40, units: 40, soldiers: 200 },
   { ...FOREST, series: 'base', name: 'Map 4× as large' },
   ...[100, 200, 300, 400].map((units): Load => ({ ...FOREST, series: 'machines', name: `${units} machines`, units })),
   emptyForest(1),
@@ -104,9 +111,9 @@ export class Benchmark {
     this.results.push({ ...load, fps, worst: sorted[Math.floor(n * 0.95)]!, hitch: this.hitch, code: this.code / n, calls: drawn.calls, triangles: drawn.triangles });
     this.queue.shift();
     if (fps < SMOOTH && !['base', 'again', 'long', 'why'].includes(load.series)) {
-      this.queue = this.queue.filter((l) => l.series !== load.series);
+      if (load.series !== 'wild') this.queue = this.queue.filter((l) => l.series !== load.series);
       // Find out what holds a battle back.
-      if (load.series === load.map) {
+      if (load.series === load.map && !this.queue.some((l) => l.series === load.series)) {
         this.queue.unshift({ ...load, series: 'why', name: 'The same at 60 % resolution', scale: 0.6 }, { ...load, series: 'why', name: 'The same without shadows', shadows: false });
       }
     }
@@ -161,6 +168,9 @@ export function verdicts({ results, closed }: Pick<Benchmark, 'results' | 'close
   if (of('trees').length) list.push(['Smooth up to {0}× as many trees.', of('trees')[0]!.fps < SMOOTH ? '1–4' : most('trees', 'trees')]);
   if (of('forest').length) list.push(['Forest battle at the sharpest picture: smooth up to {0} machines with {1} soldiers.', most('forest', 'units'), most('forest', 'soldiers')]);
   if (of('city').length) list.push(['City battle at the sharpest picture: smooth up to {0} machines with {1} soldiers.', most('city', 'units'), most('city', 'soldiers')]);
+  const [living, , fire, burning] = of('wild');
+  if (fire && living) list.push(['The living forest runs at {0} fps, with a large fire at {1} fps.', Math.round(living.fps), Math.round(fire.fps)]);
+  if (burning) list.push(['A battle in a burning forest runs at {0} fps.', Math.round(burning.fps)]);
   const empty = [...of('base').filter((r) => r.map === 'forest'), ...of('again')];
   const slowest = Math.min(...empty.map((r) => r.fps));
   if (empty.length > 1) {

@@ -2,6 +2,7 @@ import type { Battle, BattleEvent } from '../sim/battle';
 import type { MechState } from '../sim/mech';
 import { alive, sectionAlive } from '../sim/unit';
 import type { WeaponId, WeaponSpec } from '../sim/weapons';
+import { strength } from '../sim/woods';
 import { getLanguage, t } from '../i18n';
 import COMPUTER1 from './computer1.json';
 import computer1 from './computer1.pack?url';
@@ -60,6 +61,7 @@ export class Sound {
   private cabin!: GainNode;
   private engine!: { osc: OscillatorNode; servo: OscillatorNode; gain: GainNode; servoGain: GainNode };
   private jets!: { gain: GainNode; filter: BiquadFilterNode };
+  private roar!: { gain: GainNode };
   private music: Music | null = null;
   private mood: Mood = 'off';
   private readonly timers = { heat: 0, lock: 0, gun: 0, alert: 0, mark: 0, rifle: 0 };
@@ -117,17 +119,21 @@ export class Sound {
     const servo = loop('triangle', 1400);
     this.engine = { osc: hum.osc, gain: hum.gain, servo: servo.osc, servoGain: servo.gain };
 
-    const wind = ctx.createBufferSource();
-    wind.buffer = this.noise;
-    wind.loop = true;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 700;
-    const gain = ctx.createGain();
-    gain.gain.value = 0;
-    wind.connect(filter).connect(gain).connect(this.master);
-    wind.start();
-    this.jets = { gain, filter };
+    const rush = (cutoff: number) => {
+      const wind = ctx.createBufferSource();
+      wind.buffer = this.noise;
+      wind.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = cutoff;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      wind.connect(filter).connect(gain).connect(this.master);
+      wind.start();
+      return { gain, filter };
+    };
+    this.jets = rush(700);
+    this.roar = rush(260);
     for (const name of Object.keys(FX)) void this.fx.get(name, ctx);
     void this.fx.get('cabin', ctx).then((buffer) => buffer && this.humming(ctx, buffer));
     this.music = new Music(ctx, this.master);
@@ -189,6 +195,7 @@ export class Sound {
     this.jets.gain.gain.setTargetAtTime(thrust * 0.55, t, 0.09);
     this.jets.filter.frequency.setTargetAtTime(350 + thrust * 700, t, 0.15);
 
+    this.crackle(battle, active, dt);
     const { timers } = this;
     timers.heat -= dt;
     timers.lock -= dt;
@@ -216,6 +223,15 @@ export class Sound {
     this.warn('core', ct.armor <= 0, false, 'Torso armor breached');
     this.warn('leg', !sectionAlive(p, 'll') || !sectionAlive(p, 'rl'), false, 'Leg destroyed');
     this.warn('locked', p.lock >= 1, p.lock < 0.3, 'Missile lock');
+  }
+
+  /** A forest fire roars from near and crackles from farther away. */
+  private crackle(battle: Battle | null, active: boolean, dt: number): void {
+    const woods = battle?.arena.woods;
+    let near = 0;
+    if (active && woods && battle) for (const p of woods.burning) near = Math.max(near, strength(p) * Math.max(0, 1 - Math.hypot(p.x - battle.player.mech.x, p.z - battle.player.mech.z) / 170));
+    this.roar.gain.gain.setTargetAtTime(near * near * 0.4, this.ctx!.currentTime, 0.3);
+    if (near > 0 && Math.random() < near * 16 * dt) this.hiss(1800 + Math.random() * 2600, 0.03 + Math.random() * 0.05, 0.05 + 0.16 * near * Math.random(), { gain: 1, pan: Math.random() * 1.2 - 0.6 }, 'bandpass');
   }
 
   private yaw = 0;
@@ -437,6 +453,14 @@ export class Sound {
         case 'collapse': {
           const p = this.place(e.building, listener);
           this.effect('collapse', Math.max(0.3, p.gain), p);
+          break;
+        }
+        case 'felled': {
+          const p = this.place(e.tree, listener);
+          // The wood cracks, then the trunk meets the ground.
+          if (p.gain < 0.12) break;
+          this.hiss(1900, 0.28, 0.3 * p.gain, p, 'bandpass');
+          this.effect('land', 0.4 * p.gain, p, 1.5, 0.9);
           break;
         }
         case 'flush':

@@ -7,10 +7,16 @@ import { DECOY, SMOKE } from '../sim/abilities';
 import type { Building } from '../sim/arena';
 import type { BattleEvent, Projectile } from '../sim/battle';
 import { alive, condition, sectionAlive, torsoPoint, type Unit } from '../sim/unit';
-import { along, towards, type Vec3 } from '../sim/vec';
+import { along, distance2d, towards, type Vec2, type Vec3 } from '../sim/vec';
 import type { WeaponSpec } from '../sim/weapons';
+import { PLOT, strength, type Woods } from '../sim/woods';
 
 const BEAM_LIFE = 0.42;
+/**
+ * Forest fire: sprites of flames and smoke at most, and what each burning plot gives off per second.
+ * Smoke is what costs most, because many large sprites lie over each other. Fewer and larger ones look nearly the same from afar.
+ */
+const WILDFIRE = { flames: 420, smoke: 320, flame: 9, puff: 1.1, ember: 1.6 } as const;
 const spread = (v: number) => (Math.random() * 2 - 1) * v;
 const between = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -112,6 +118,7 @@ class SpriteBatch {
   }
 }
 
+const STILL: Vec2 = { x: 0, z: 0 };
 interface Style {
   color: number;
   /** Multiplies the colour; above 1 it glows. */
@@ -146,6 +153,9 @@ export class Effects {
   readonly group = new Group();
   private readonly smoke: SpriteBatch;
   private readonly fire: SpriteBatch;
+  /** Flames and smoke of a forest fire, apart from the others so that a large fire does not swallow explosions; null without living woods */
+  private readonly blaze: SpriteBatch | null = null;
+  private readonly haze: SpriteBatch | null = null;
   private readonly shells: InstancedMesh;
   private readonly debris: InstancedMesh;
   private readonly mined: InstancedMesh;
@@ -160,7 +170,12 @@ export class Effects {
   /** Above 0 while coolant is being released */
   private venting = 0;
 
-  constructor(sprites: Texture, fog: { near: number; far: number }, private readonly dust: number) {
+  constructor(sprites: Texture, fog: { near: number; far: number }, private readonly dust: number, living = false) {
+    if (living) {
+      this.haze = new SpriteBatch(sprites, WILDFIRE.smoke, 0, false, fog);
+      this.blaze = new SpriteBatch(sprites, WILDFIRE.flames, 1, true, fog);
+      this.group.add(this.haze.mesh, this.blaze.mesh);
+    }
     this.smoke = new SpriteBatch(sprites, 900, 0, false, fog);
     this.fire = new SpriteBatch(sprites, 900, 1, true, fog);
     const pool = (mesh: InstancedMesh) => {
@@ -191,7 +206,7 @@ export class Effects {
     }
   }
 
-  private emit(batch: SpriteBatch, at: Vec3, count: number, s: Style): void {
+  private emit(batch: SpriteBatch, at: Vec3, count: number, s: Style, drift: Vec2 = STILL): void {
     this.color.set(s.color);
     const k = s.power ?? 1;
     for (let i = 0; i < count; i++) {
@@ -199,7 +214,7 @@ export class Effects {
       const scatter = s.scatter ?? s.size * 0.4;
       batch.add({
         x: at.x + spread(scatter), y: at.y + spread(scatter), z: at.z + spread(scatter),
-        vx: spread(s.speed), vy: spread(s.speed) * 0.8 + (s.lift ?? 0), vz: spread(s.speed),
+        vx: spread(s.speed) + drift.x, vy: spread(s.speed) * 0.8 + (s.lift ?? 0), vz: spread(s.speed) + drift.z,
         size: s.size * between(0.6, 1.3), growth: s.growth ?? 0, rotation: Math.random() * 6.28, spin: spread(0.8),
         r: this.color.r * tone, g: this.color.g * tone, b: this.color.b * tone, alpha: s.alpha ?? 1,
         gravity: s.gravity ?? 0, drag: s.drag ?? 1.8, age: 0, life: s.life * between(0.6, 1.25),
@@ -260,6 +275,8 @@ export class Effects {
           break;
         case 'impact':
           this.hit(e.spec, e.at, e.target !== null, e.building !== null);
+          // Splinters
+          if (e.tree && Math.random() < e.spec.damage / 6) this.scatter(e.at, 2, 0.2, 6);
           break;
         case 'rifle':
           this.emit(this.fire, e.from, 1, { color: 0xffd070, power: 1.6, size: 0.7, speed: 0, life: 0.06, scatter: 0 });
@@ -697,6 +714,48 @@ export class Effects {
       this.emit(this.smoke, at, 1, { color: 0x24211f, size: 3.2, speed: 0.8, life: 4, growth: 2.2, lift: 4, alpha: 0.7, drag: 0.5 });
       if (left < 0.4) this.emit(this.fire, at, 2, { color: 0xff7020, power: 1.3, size: 2.6, speed: 0.9, life: 0.8, lift: 3 });
     }
+  }
+
+  /** Flames, smoke and embers of burning woods. Many burning plots share what there is; the nearest ones get most of it. */
+  wildfire(woods: Woods, eye: Vec2, dt: number): void {
+    const { blaze, haze } = this;
+    if (!blaze || !haze || dt <= 0) return;
+    const drift = { x: woods.blows.x * woods.wind.strength * 7, z: woods.blows.z * woods.wind.strength * 7 };
+    const plots = woods.burning.map((plot) => {
+      const d = distance2d(plot, eye);
+      return { plot, d, power: strength(plot), share: d < 45 ? 1 : Math.max(0.3, 45 / d) };
+    });
+    // How many would be alive at once if every plot got all it wants
+    const total = plots.reduce((sum, p) => sum + p.power * p.share, 0);
+    const flames = Math.min(1, (WILDFIRE.flames * 0.8) / (total * WILDFIRE.flame * 0.95 + 1));
+    const puffs = Math.min(1, (WILDFIRE.smoke * 0.85) / (total * WILDFIRE.puff * 6.5 + 1));
+    const often = (perSecond: number) => Math.floor(perSecond * dt + Math.random());
+    const style = (batch: SpriteBatch, at: Vec3, s: Style) => this.emit(batch, at, 1, s, drift);
+    for (const { plot, d, power, share } of plots) {
+      const place = (): Vec3 => ({ x: plot.x + spread(PLOT / 2), y: plot.y, z: plot.z + spread(PLOT / 2) });
+      // Fewer flames far away, but larger ones
+      const grown = share ** -0.6;
+      for (let n = often(WILDFIRE.flame * power * share * flames); n > 0; n--) {
+        const tree = Math.random() < 0.6 ? plot.trees[Math.floor(Math.random() * plot.trees.length)] : undefined;
+        const high = tree && !tree.fallen ? tree.height * (0.1 + Math.random() * (tree.burnt ? 0.4 : 0.8)) : 0.8;
+        const at = tree ? { x: tree.x, y: tree.y + high, z: tree.z } : place();
+        style(blaze, { ...at, y: at.y + (tree ? 0 : Math.random() * 2.5) }, {
+          color: Math.random() < 0.35 ? 0xffa030 : 0xff6414, power: 1.35, size: between(3.2, 5.6) * grown * (0.5 + 0.5 * power), speed: 0.9, life: 0.95, growth: 1.6, lift: 5.5, drag: 0.5, alpha: 0.85, scatter: tree ? 1.3 : 1,
+        });
+      }
+      for (let n = often(WILDFIRE.puff * power * share * puffs * (d < 30 ? 0.45 : 1)); n > 0; n--) {
+        const at = place();
+        style(haze, { ...at, y: at.y + between(5, 13) }, {
+          color: Math.random() < 0.5 ? 0x3a3430 : 0x57504a, size: 7 * grown, speed: 0.8, life: 6.5, growth: 2.3 * grown, lift: 5, drag: 0.12, alpha: d < 30 ? 0.3 : 0.5, scatter: 2,
+        });
+      }
+      if (d < 130) for (let n = often(WILDFIRE.ember * power); n > 0; n--) {
+        const at = place();
+        style(blaze, { ...at, y: at.y + between(1, 9) }, { color: 0xffb050, power: 2.2, size: 0.4, speed: 2.5, life: 2.4, lift: 7, drag: 0.4 });
+      }
+    }
+    blaze.update(dt);
+    haze.update(dt);
   }
 
   /** Trail of a part that has been torn off. */

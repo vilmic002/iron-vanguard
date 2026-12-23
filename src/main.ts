@@ -334,6 +334,7 @@ function adapt(elapsed: number): void {
 const TESTS = {
   forest: { mission: 'timber', at: { x: 60, z: -20 }, size: 4032 },
   city: { mission: 'harbor', at: { x: 30, z: 90 }, size: 2016 },
+  wild: { mission: 'wildfire', at: { x: 60, z: -20 }, size: 2016 },
 } as const;
 
 const examineOn = (test: Benchmark) => launch(TESTS[test.load!.map].mission, defaultLoadout('kondor'), test);
@@ -348,6 +349,7 @@ function examine(s: Session, test: Benchmark, elapsed: number): void {
     prepare(s, test);
   }
   sustain(battle);
+  if (test.load) battle.arena.woods?.hold(test.load.fires ?? 0, TESTS[test.load.map].at);
   battle.player.mech.heading = test.part * Math.PI * 2;
   world.zoom = 0;
 }

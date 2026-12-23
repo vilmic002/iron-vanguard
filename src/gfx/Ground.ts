@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, DataTexture, Group, LinearFilter, Mesh, MeshStandardMaterial, Sphere, Vector3 } from 'three';
 import type { Terrain } from '../sim/terrain';
 import { fbm, smoothstep } from '../sim/terrain';
+import type { Vec2 } from '../sim/vec';
 import { PLAN, QUAY, cityPlan } from '../sim/streets';
 import type { groundSurfaces } from './textures';
 
@@ -100,6 +101,29 @@ export function buildGround(terrain: Terrain, surfaces: ReturnType<typeof ground
     }
   }
   return group;
+}
+
+/** Blacken the ground around a place where the wood has burnt down. `group` is what `buildGround` has made. */
+export function scorch(group: Group, terrain: Terrain, at: Vec2, radius: number): void {
+  const cell = terrain.size / terrain.cells;
+  const across = Math.ceil(terrain.cells / CHUNK);
+  const w = CHUNK + 1;
+  const chunk = (v: number) => Math.floor((v / terrain.size + 0.5) * across);
+  for (let cj = Math.max(0, chunk(at.z - radius)); cj <= Math.min(across - 1, chunk(at.z + radius)); cj++) {
+    for (let ci = Math.max(0, chunk(at.x - radius)); ci <= Math.min(across - 1, chunk(at.x + radius)); ci++) {
+      const color = (group.children[cj * across + ci] as Mesh).geometry.getAttribute('color') as BufferAttribute;
+      const [x0, z0] = [terrain.coord(ci * CHUNK), terrain.coord(cj * CHUNK)];
+      for (let j = Math.max(0, Math.floor((at.z - radius - z0) / cell)); j <= Math.min(CHUNK, Math.ceil((at.z + radius - z0) / cell)); j++) {
+        for (let i = Math.max(0, Math.floor((at.x - radius - x0) / cell)); i <= Math.min(CHUNK, Math.ceil((at.x + radius - x0) / cell)); i++) {
+          const k = 1 - 0.45 * (1 - smoothstep(0.35, 1, Math.hypot(x0 + i * cell - at.x, z0 + j * cell - at.z) / radius));
+          const n = j * w + i;
+          // Neighbouring places overlap; it never gets blacker than soot.
+          color.setXYZ(n, Math.max(0.09, color.getX(n) * k), Math.max(0.085, color.getY(n) * k), Math.max(0.08, color.getZ(n) * k));
+        }
+      }
+      color.needsUpdate = true;
+    }
+  }
 }
 
 /** Plan of the streets for the shader: distances in steps of an eighth of a metre, 128 being the kerb. */

@@ -24,3 +24,7 @@ Každý má vlastnú session a vetvu `claude/…`. Pred začiatkom si pozri `git
 - Obtiažnosť vyberá úroveň z `LEVELS` podľa sily nepriateľa (`levelFor`). Bitka môže dostať vlastnú cez `BattleOptions.tactics` a jeden stroj cez `ai.tactics`.
 - Miesta sa hľadajú z tvaru mapy (výhľad a cesty), takže nové mapy netreba označovať.
 - Automatický pilot v testoch používa `think()` tiež, ale vždy s úrovňou `plain`. Nechaj to tak, inak by sa zlepšoval spolu s nepriateľom a testy by nemerali obtiažnosť.
+
+## Nové mapy
+
+Stromy, ktoré kryjú, padajú a horia, zapne pole `woods` v `MissionDef`. Pred návrhom mapy s lesom si prečítaj `docs/zivy-les.md`: má parametre aj pravidlá, kam dať lesíky, cesty a vietor. Timberline ostáva bez neho.

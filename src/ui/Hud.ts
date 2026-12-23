@@ -307,7 +307,7 @@ export class Hud {
     this.paint('right', s.inside, 4, 3, (r) => this.status(r, battle, s.hints));
     this.paint('weapons', s.inside, 4, 1, (r) => this.weapons(r, battle));
     this.paint('tasks', s.inside, 4, 3, (r) => this.tasks(r, battle));
-    const modes = [s.cruise && 'CRUISE', s.vision === 1 && 'NIGHT VISION', s.vision === 2 && 'THERMAL', player.silent && 'SNEAKING', player.lamp && 'HEADLIGHT', ...(['shield', 'cloak', 'repair', 'smoke'] as const).map((d) => working(player, d) && ({ shield: 'SHIELD', cloak: 'CLOAKED', repair: 'REPAIRING', smoke: 'SMOKE' } as const)[d]),
+    const modes = [battle.covered && 'IN COVER', s.cruise && 'CRUISE', s.vision === 1 && 'NIGHT VISION', s.vision === 2 && 'THERMAL', player.silent && 'SNEAKING', player.lamp && 'HEADLIGHT', ...(['shield', 'cloak', 'repair', 'smoke'] as const).map((d) => working(player, d) && ({ shield: 'SHIELD', cloak: 'CLOAKED', repair: 'REPAIRING', smoke: 'SMOKE' } as const)[d]),
       battle.kit.working > 0 && SPECIALS[player.chassis.id as ChassisId].short, battle.contacts.scanning > 0 && 'SCANNING'].filter((m): m is Exclude<typeof m, false> => !!m);
     // From how near the cloak is of no use
     const near = cloaked(player) ? ` < ${Math.round(cloakReach(player))} m` : '';
@@ -455,6 +455,13 @@ export class Hud {
       c.strokeStyle = o.bonus ? BLUE : AMBER;
       c.lineWidth = 1.4;
       c.strokeRect(x - 3, y - 3, 6, 6);
+    }
+    if (b.arena.woods) {
+      c.fillStyle = 'rgba(255,120,30,.8)';
+      for (const p of b.arena.woods.burning) {
+        const [x, y, near] = spot(p);
+        if (near) c.fillRect(x - 1.2, y - 1.2, 2.4, 2.4);
+      }
     }
     // Radars, and the field in which each guard notices the player as he moves now
     const seen = signature(player);
@@ -766,6 +773,14 @@ export class Hud {
     for (const o of b.objectives) if (o.state === 'active' && o.marker) mark(bearing(mech, o.marker), o.bonus ? BLUE : '#fff');
     if (target) mark(bearing(mech, target.mech), RED);
     this.line('#fff', 1.5, w / 2, y - 10, w / 2, y - 5);
+    const { woods } = b.arena;
+    if (!woods || woods.wind.strength === 0) return;
+    // Where the wind takes a fire, seen from the cockpit: up is ahead
+    const [wx, wy, a] = [w / 2 - half - 20, y, woods.wind.heading - yaw];
+    const p = (turn: number, r: number) => [wx - Math.sin(a + turn) * r, wy - Math.cos(a + turn) * r] as const;
+    this.line('#9fd8ff', 1.6, ...p(Math.PI, 8), ...p(0, 6));
+    this.poly('#9fd8ff', ...p(0, 9), ...p(0.9, 5), ...p(-0.9, 5));
+    this.text('WIND', wx, wy + 15, 8, '#9fd8ff', 'center');
   }
 
   /** Beside the compass: how far the player can be noticed, and what the enemy knows. */
@@ -1437,6 +1452,7 @@ export class Hud {
     } else if (blink) {
       const { incoming } = b;
       if (incoming !== null) this.text(t('INCOMING MISSILES {0} m', Math.round(incoming)), w / 2, h * 0.24, 13, RED, 'center', true);
+      if (b.arena.woods && b.arena.woods.hot(u.mech.x, u.mech.z) > 0.08) this.text('FIRE, GET OUT', w / 2, h * 0.6, 12, RED, 'center', true);
       if (u.heat > u.heatCap * 0.8) this.text('OVERHEATING', w / 2, h * 0.635, 14, RED, 'center', true);
       else if (u.sections.ct!.armor <= 0) this.text('TORSO EXPOSED', w / 2, h * 0.635, 12, RED, 'center', true);
     }

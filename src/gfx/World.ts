@@ -23,7 +23,7 @@ import type { Shape } from './silhouette';
 import { limp, type Shot } from './cinema';
 import { Dropship } from './Dropship';
 import { Effects } from './Effects';
-import { buildGround } from './Ground';
+import { buildGround, scorch } from './Ground';
 import { BOSS_PAINT, ENEMY_PAINT, PAINTS } from './mechShapes';
 import { Interior } from './Interior';
 import { Scenery } from './Scenery';
@@ -126,6 +126,7 @@ export class World {
   private readonly buildings: Buildings;
   private readonly effects: Effects;
   private readonly scenery: Scenery;
+  private readonly ground: Group;
   private readonly troops = new Troops();
   /** Column of light above the goal of the moment */
   private readonly beacon = new Group();
@@ -172,7 +173,8 @@ export class World {
 
     const surfaces = groundSurfaces(arena.terrain.biome);
     this.buildings = new Buildings(arena, look.night);
-    this.effects = new Effects(sprites, { near: look.fogNear, far: look.fogFar }, look.dust);
+    this.effects = new Effects(sprites, { near: look.fogNear, far: look.fogFar }, look.dust, arena.woods !== null);
+    this.ground = buildGround(arena.terrain, surfaces);
     this.interior = arena.terrain.works?.rooms.length ? new Interior(arena, armorSurface('plain'), surfaces.rock) : null;
     if (this.interior) this.scene.add(this.interior.group);
     this.scenery = new Scenery(arena, look, surfaces.rock, [mission.start, ...mission.flats]);
@@ -192,7 +194,7 @@ export class World {
       water.receiveShadow = true;
       this.scene.add(water);
     }
-    this.scene.add(this.troops.group, this.beacon, this.sky.mesh, buildGround(arena.terrain, surfaces), this.buildings.group, this.scenery.group, this.effects.group, this.headlight.group, this.camera);
+    this.scene.add(this.troops.group, this.beacon, this.sky.mesh, this.ground, this.buildings.group, this.scenery.group, this.effects.group, this.headlight.group, this.camera);
   }
 
   /** Change what there is to draw, to measure what the device can do. */
@@ -232,6 +234,13 @@ export class World {
         this.planes.push({ mesh, at: e.at, yaw: e.yaw, time: -SUPPORT[e.kind].delay - 0.4 });
       }
       if (e.type === 'fire') this.models.get(e.unit.id)?.recoil(e.spec, e.from);
+      else if (e.type === 'felled') {
+        this.scenery.fell(e.tree);
+        const { x, y, z } = e.tree;
+        if (distance2d(e.tree, this.camera.position) < 260) this.effects.dustCloud({ x, y: y + 3, z }, 7, 1.6);
+      } else if (e.type === 'burnt') this.scenery.char(e.tree);
+      // The ground turns black in two steps, both of them below the flames.
+      else if (e.type === 'ignited' || e.type === 'ashes') scorch(this.ground, this.arena.terrain, e.plot, 14);
       else if (e.type === 'section') this.tear(e.unit, e.section);
       else if (e.type === 'impact' && e.target) this.models.get(e.target.id)?.flinch(e.spec.damage, e.at);
       if (e.type === 'impact' && e.target === player) {
@@ -328,6 +337,7 @@ export class World {
     this.effects.inside = mode === 'cockpit' && !shot;
     this.effects.units(battle.units, dt);
     this.effects.buildings(this.arena.buildings, dt);
+    if (this.arena.woods) this.effects.wildfire(this.arena.woods, this.camera.position, dt);
     this.moveParts(dt);
     this.effects.mines(battle.mines, battle.decoys);
     this.troops.update(battle.infantry, this.camera.position);
