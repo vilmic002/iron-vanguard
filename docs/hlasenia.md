@@ -116,3 +116,30 @@ Návrh:
 - Do testov pribudne táto situácia. Silent Valley treba znova prehrať, lebo bude ťažšia.
 
 Patrí do oblasti agenta pre inteligenciu jednotiek (`ai.ts`, `tactics.ts`, `stealth.ts`), treba určiť, kto to spraví.
+
+## 7. Nepriateľská pechota je bezvýznamná
+
+Stav: čaká na pokyn. Hlásené 23. 12. 2026, všeobecne pre všetky misie: chvíľu utekajú, občas vystrelia raketu so zanedbateľnou škodou, sú len na zbieranie.
+
+Zmerané na Normal: Condor stojí 60 s a nebráni sa, v okolí je len pechota (priemer 3 behov).
+
+| Misia | Čaty (po 8) | Vzdialenosť | Strata z celkovej výdrže |
+| --- | --- | --- | --- |
+| Timberline | 1 | 100 m | 2,2 % |
+| Timberline | 4 | 40 m | 8,6 % |
+| Dust Line | 1 | 100 m | 0,8 % |
+| Dust Line | 4 | 40 m | 3,3 % |
+| obe, stráže bez poplachu | 1 aj 4 | 40 aj 100 m | 0 % |
+
+Príčina (`src/sim/infantry.ts`):
+- V misiách so strážami pechota hráča sama nikdy nezbadá. Strieľa, až keď ho uvidí nejaký stroj alebo beží poplach, a nikomu nič nehlási.
+- Raketa má poškodenie 5, na Normal po násobení 2, v Dust Line 0,76. Vystrelí ju jeden vojak z čaty raz za 7 až 14 s, mieri nepresne a do 22 m od mecha vôbec. Pušky robia mechu štvrtinu už aj tak malej škody.
+- Po zásahu v blízkosti alebo pri mechu do 17 m čata beží 3,5 s rovno preč, nie za kryt, a vtedy nestrieľa.
+
+Návrh, v tomto poradí:
+1. Oči: pechota hráča vidí (spredu asi do 120 m podľa toho, ako je mech nápadný) a po 4 s ho hlási rádiom, rovnako ako svedok v hlásení 6.
+2. Zuby: dvaja raketometčíci v čate, strieľajú spolu, mieria na nohy a poškodené časti. Pred výstrelom je asi sekundu vidieť zameranie, aby sa dalo uhnúť alebo vystreliť skôr. Cieľ: jedna čata, ktorú hráč nechá na pokoji, vezme na Normal asi 8 až 10 % výdrže za minútu, a `ease` misie ju neoslabí tak silno ako dnes.
+3. Hlava: beží za najbližší kryt (budova, skala, stromy), rozptýli sa a strieľa odtiaľ. Pred mechom ustupuje, neuteká naslepo.
+4. Neskôr ženisti: kto pri nich stojí blízko, tomu položia nálož k nohe. Opravujú veže a kladú míny. Mali by sa dať rozoznať na pohľad.
+
+Pechota ostane krehká: výbušné zbrane, plameň a prejdenie ju zabijú ako dnes. Riziká: misie s mnohými čatami budú citeľne ťažšie, treba znova prejsť testy `win-*`; hľadanie krytu treba rozložiť v čase, aby neklesli fps.
