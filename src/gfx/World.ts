@@ -58,6 +58,8 @@ const FOV = 54;
 /** Magnifications of the sniper mode; the first step is off. */
 export const ZOOMS = [0, 4, 8] as const;
 const lensFov = (zoom: number) => (360 / Math.PI) * Math.atan((Math.tan((FOV * Math.PI) / 360) * LENS.h) / zoom);
+/** How much farther night vision and the thermal view see through the haze. */
+const VISION_RANGE = 2.2;
 export const LENS = { x: 0.31, y: 0.31, w: 0.38, h: 0.38 } as const;
 const size = new Vector2();
 /** Where the light comes from under the ground */
@@ -458,12 +460,26 @@ export class World {
   private show(inside: boolean, player: UnitView, mode: CameraMode): void {
     if (this.frame++ % 2 === 0) this.sun.shadow.needsUpdate = true;
     this.renderer.toneMapping = ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = this.look.exposure * [1, this.look.night ? 4 : 0.75, this.look.night ? 1.5 : 0.3][this.vision]!;
+    // Night vision follows the light that there really is: a hall without power is darker than any night.
+    const blend = (day: number, night: number, buried: number, lamps = day) => {
+      const open = this.look.night ? night : day;
+      return open + (lamps + (buried - lamps) * (1 - this.power) - open) * this.depth;
+    };
+    this.renderer.toneMappingExposure = this.look.exposure * [1, blend(0.75, 3.6, 11, 2.2), blend(0.3, 1.5, 0.3)][this.vision]!;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
     this.filter.vision = this.vision;
-    glowWarm(this.vision === 2 ? (this.look.night ? 1.6 : 4) : 0);
-    this.troops.warm(this.vision === 2 ? (this.look.night ? 1.4 : 3.4) : 0);
+    // Machines and people stand out from the ground, in night vision a little and in the thermal view a lot.
+    glowWarm([0, blend(0.25, 0.16, 0.05, 0.12), blend(4, 1.6, 4)][this.vision]!);
+    this.troops.warm([0, blend(0.3, 0.2, 0.06, 0.15), blend(3.4, 1.4, 3.4)][this.vision]!);
+    const fog = this.scene.fog as Fog;
+    const air = { near: fog.near, far: fog.far, color: fog.color.clone() };
+    if (this.vision) {
+      fog.near *= VISION_RANGE;
+      fog.far *= VISION_RANGE;
+      // Bright haze would hide what is behind it.
+      if (this.vision === 1) fog.color.multiplyScalar(0.6);
+    }
     // Light is not heat: in the thermal view windows and lamps stay dark and only machines and fire stand out.
     const lamps = this.vision === 2 ? [...this.buildings.lights, ...this.scenery.lights, ...(this.interior?.lights ?? [])] : [];
     const lit = lamps.map((l) => l.clone());
@@ -494,6 +510,9 @@ export class World {
       this.cockpit.render(this.renderer);
     } : undefined);
     glowWarm(0);
+    fog.near = air.near;
+    fog.far = air.far;
+    fog.color.copy(air.color);
     lamps.forEach((l, i) => l.copy(lit[i]!));
   }
 

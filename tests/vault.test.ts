@@ -53,13 +53,15 @@ describe('Cold Vault', () => {
     expect(before).toBeGreaterThan(after * 2);
   });
 
-  it('without the generators it is dark and the lock lets go', () => {
+  it('without the generators it is dark and every door lets go', () => {
     const b = empty();
     expect(tagged(b, 'lock')[0]!.open).toBeFalsy();
+    b.moveDoors('side', false);
+    b.moveDoors('shutter', false);
     for (const g of tagged(b, 'power')) b.damageBuilding(g, 9999);
     b.step(NO_INPUT, DT);
     expect(b.dark).toBe(true);
-    expect(tagged(b, 'lock')[0]!.open).toBe(true);
+    for (const door of ['lock', 'side', 'shutter']) expect(tagged(b, door)[0]!.open).toBe(true);
   });
 
   it('a service panel repairs once', () => {
@@ -76,6 +78,25 @@ describe('Cold Vault', () => {
     stand(b, panel.x - 9, panel.z);
     run(b, NO_INPUT, PANEL.time + 1);
     expect(condition(b.player)).toBeLessThanOrEqual(fixed);
+  });
+
+  it('guards of the far side look for cover and flanks only within their yard', () => {
+    const b = missionBattle('vault', defaultLoadout('sakal'), 1);
+    const guards = b.units.filter((u) => u.ai?.zone);
+    expect(guards.length).toBeGreaterThan(1);
+    stand(b, 0, 300);
+    b.player.mech.y = b.arena.ground(0, 300, 30);
+    b.guarded = false;
+    const plans: string[] = [];
+    for (let i = 0; i < 60 * 40; i++) {
+      for (const s of Object.values(b.player.sections)) Object.assign(s, { armor: s.maxArmor, core: s.maxCore });
+      b.step(NO_INPUT, DT);
+      for (const u of guards) {
+        const { plan, zone } = u.ai!;
+        if (plan && zone && (plan.to.x < zone.west || plan.to.x > zone.east || plan.to.z < zone.north || plan.to.z > zone.south)) plans.push(plan.maneuver.id);
+      }
+    }
+    expect(plans).toEqual([]);
   });
 
   it('no support reaches underground', () => {

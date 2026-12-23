@@ -37,9 +37,9 @@ Hotové a hrané na iPhone s ovládačom:
 - vzdialené stromy, budovy a vojaci majú jednoduchšie modely (`src/gfx/Detail.ts`), ostrosť obrazu sa sama znižuje aj zvyšuje (`src/ui/Resolution.ts`)
 - texty po anglicky, hlasy z rádia a palubného počítača (`scripts/voice.py`)
 
-Postavené, na iPhone ešte nehrané:
+Hrané na iPhone, ešte v ladení:
 
-- misia Cold Vault: priepasť, hala a laboratórium vnútri hory; panely na brány a opravu, prasknuté steny, vypnutie prúdu
+- misia Cold Vault (23. 12. 2026 dve výhry na Normal ešte so starou AI, 55 fps, rozlíšenie kleslo na 60 %; pod zemou sa kreslí asi tretina toho čo vonku): priepasť, hala a laboratórium vnútri hory; panely na brány a opravu, prasknuté steny, vypnutie prúdu
 
 ## Čo hra ešte nemá
 

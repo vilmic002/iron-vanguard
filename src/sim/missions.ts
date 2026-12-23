@@ -703,7 +703,8 @@ function vault(): MissionScript {
   const cut = (b: Battle) => {
     if (b.dark) return;
     b.dark = true;
-    b.moveDoors('lock', true);
+    // All of them, because without power no panel could open them again.
+    for (const door of ['lock', 'side', 'shutter']) b.moveDoors(door, true);
     for (const u of b.hostiles()) {
       if (!b.arena.terrain.indoors(u.mech.x, u.mech.z, u.mech.y)) continue;
       u.ai!.sight *= u.chassis.kind === 'turret' ? 0 : 0.55;
