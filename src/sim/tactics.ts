@@ -139,7 +139,9 @@ export const MANEUVERS: readonly Maneuver[] = [
 const INNER = 0.72;
 
 /** Whether somebody can stand at a place. */
-function free({ u, battle: { arena } }: Situation, p: Vec2): boolean {
+function free({ u, ai: { zone }, battle: { arena } }: Situation, p: Vec2): boolean {
+  // A guard does not leave what it guards.
+  if (zone && (p.x < zone.west || p.x > zone.east || p.z < zone.north || p.z > zone.south)) return false;
   if (Math.hypot(p.x, p.z) > arena.edge * INNER) return false;
   return u.chassis.kind === 'air' || (!arena.obstacle(p.x, p.z, arena.terrain.height(p.x, p.z), u.chassis.radius + 2) && arena.walkable(p, 0, 4, u.chassis.radius));
 }

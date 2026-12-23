@@ -8,8 +8,10 @@ import type { Battle, BattleEvent, Projectile } from '../sim/battle';
 import { CHASE, cameraPose, type CameraMode } from '../sim/camera';
 import { CHASSIS, CHASSIS_IDS, VEHICLES, type ChassisId } from '../sim/chassis';
 import { defaultLoadout } from '../sim/loadout';
+import { Headlight } from './Headlight';
 import type { MechState } from '../sim/mech';
 import type { MissionDef } from '../sim/missions';
+import { smoothstep } from '../sim/terrain';
 import { alive, type Unit } from '../sim/unit';
 import { clamp, distance2d, towards, wrapAngle, type Vec2, type Vec3 } from '../sim/vec';
 import { BIOMES, type BiomeLook } from './biomes';
@@ -18,15 +20,16 @@ import type { Filter, Vision } from './Filter';
 import { Cockpit } from './Cockpit';
 import { MONITORS, type MonitorId } from './layouts';
 import type { Shape } from './silhouette';
-import type { Shot } from './cinema';
+import { limp, type Shot } from './cinema';
 import { Dropship } from './Dropship';
 import { Effects } from './Effects';
 import { buildGround } from './Ground';
 import { BOSS_PAINT, ENEMY_PAINT, PAINTS } from './mechShapes';
+import { Interior } from './Interior';
 import { Scenery } from './Scenery';
 import { ShapeBuilder } from './shapes';
 import { Sky } from './Sky';
-import { cloudTexture, groundSurfaces, spriteTexture } from './textures';
+import { armorSurface, cloudTexture, groundSurfaces, spriteTexture } from './textures';
 import { WATER } from '../sim/streets';
 import { Troops } from './Troops';
 import { Spring, UnitModel, dip, glowWarm } from './UnitModel';
@@ -39,6 +42,8 @@ export interface CockpitState {
   hot: boolean;
   /** Instruments fade in from 0 to 1. */
   power: number;
+  /** Seconds since the power came on after the drop, negative before that; null once the mech is awake. */
+  waking: number | null;
 }
 
 export interface UnitView {
@@ -53,8 +58,13 @@ const FOV = 54;
 /** Magnifications of the sniper mode; the first step is off. */
 export const ZOOMS = [0, 4, 8] as const;
 const lensFov = (zoom: number) => (360 / Math.PI) * Math.atan((Math.tan((FOV * Math.PI) / 360) * LENS.h) / zoom);
+/** How much farther night vision and the thermal view see through the haze. */
+const VISION_RANGE = 2.2;
 export const LENS = { x: 0.31, y: 0.31, w: 0.38, h: 0.38 } as const;
 const size = new Vector2();
+/** Where the light comes from under the ground */
+const OVERHEAD = new Vector3(0.22, 1, 0.16).normalize();
+const towardsValue = (v: number, goal: number, step: number) => (v < goal ? Math.min(goal, v + step) : Math.max(goal, v - step));
 let clouds: Texture | null = null;
 let sprites: Texture | null = null;
 
@@ -69,9 +79,11 @@ export function dispose(root: Object3D): void {
   materials.forEach((m) => m.dispose());
 }
 
-// Lights of explosions that are out, or too far away, cost nothing.
-ShaderChunk.lights_fragment_begin = ShaderChunk.lights_fragment_begin.replace(
-  /(getPointLightInfo\([^;]*;[\s\S]*?)(RE_Direct\([^;]*;)/, '$1if ( directLight.visible ) { $2 }');
+// Lights of explosions and the headlight cost nothing where they do not shine.
+for (const info of ['getPointLightInfo', 'getSpotLightInfo']) {
+  ShaderChunk.lights_fragment_begin = ShaderChunk.lights_fragment_begin.replace(
+    new RegExp(`(${info}\\([^;]*;[\\s\\S]*?)(RE_Direct\\([^;]*;)`), '$1if ( directLight.visible ) { $2 }');
+}
 
 /** An attack aircraft; its shape is shared by all of them. */
 let planeShape: BufferGeometry | null = null;
@@ -105,6 +117,12 @@ export class World {
   private readonly look: BiomeLook;
   private readonly sky: Sky;
   private readonly sun: DirectionalLight;
+  private readonly headlight = new Headlight();
+  private readonly air: HemisphereLight;
+  private readonly interior: Interior | null;
+  /** How far the player is from daylight, 0..1, and how much light the lamps down there give */
+  private depth = 0;
+  private power = 1;
   private readonly buildings: Buildings;
   private readonly effects: Effects;
   private readonly scenery: Scenery;
@@ -122,6 +140,7 @@ export class World {
   private viewed: { yaw: number; pitch: number; speed: number; heading: number } | null = null;
   private dropship: Dropship | null = null;
   private readonly point = new Vector3();
+  private readonly tone = new Color();
   private shake = 0;
   private time = 0;
   /** Aircraft that bring support: where they pass, and when they are above the place. */
@@ -138,7 +157,8 @@ export class World {
     this.scene.environment = this.environment.texture;
     this.scene.environmentIntensity = look.environment;
     this.scene.fog = new Fog(new Color(look.horizon).lerp(new Color(look.haze), 0.5), look.fogNear, look.fogFar);
-    this.scene.add(new HemisphereLight(look.skyLight, look.groundLight, look.ambient));
+    this.air = new HemisphereLight(look.skyLight, look.groundLight, look.ambient);
+    this.scene.add(this.air);
 
     this.sun = new DirectionalLight(look.sun, look.sunPower);
     this.sun.castShadow = true;
@@ -153,6 +173,8 @@ export class World {
     const surfaces = groundSurfaces(arena.terrain.biome);
     this.buildings = new Buildings(arena, look.night);
     this.effects = new Effects(sprites, { near: look.fogNear, far: look.fogFar }, look.dust);
+    this.interior = arena.terrain.works?.rooms.length ? new Interior(arena, armorSurface('plain'), surfaces.rock) : null;
+    if (this.interior) this.scene.add(this.interior.group);
     this.scenery = new Scenery(arena, look, surfaces.rock, [mission.start, ...mission.flats]);
     this.cockpit = new Cockpit(chassis, look, this.environment.texture, pictures, this.screen.texture);
     // Open at both ends and fading upwards
@@ -170,7 +192,7 @@ export class World {
       water.receiveShadow = true;
       this.scene.add(water);
     }
-    this.scene.add(this.troops.group, this.beacon, this.sky.mesh, buildGround(arena.terrain, surfaces), this.buildings.group, this.scenery.group, this.effects.group, this.camera);
+    this.scene.add(this.troops.group, this.beacon, this.sky.mesh, buildGround(arena.terrain, surfaces), this.buildings.group, this.scenery.group, this.effects.group, this.headlight.group, this.camera);
   }
 
   /** Change what there is to draw, to measure what the device can do. */
@@ -230,6 +252,7 @@ export class World {
       if (e.type === 'land' && e.unit === player) this.jolt.pitch.velocity -= Math.min(0.9, e.speed * 0.05);
       if (e.type === 'land' && e.unit === player) this.kick(Math.min(0.8, e.speed * 0.035));
       else if (e.type === 'destroyed') this.kick(e.unit === player ? 1 : 22 / (22 + distance2d(e.unit.mech, player.mech)));
+      else if (e.type === 'door') this.buildings.slide(e.building);
       else if (e.type === 'collapse') {
         this.buildings.collapse(e.building);
         this.kick(40 / (40 + distance2d(e.building, player.mech)));
@@ -297,14 +320,16 @@ export class World {
       }
       // On roofs the feet stay level.
       const onTerrain = Math.abs(ground(mech.x, mech.z) - mech.y) < 1.5;
+      if (unit.player) model.limp = state.waking === null ? 0 : limp(state.waking);
       model.update(mech, unit, onTerrain ? ground : null, dt);
       model.shade(distance2d(mech, this.camera.position) < 55);
       model.root.visible = !(unit.player && mode === 'cockpit' && !shot);
     }
+    this.effects.inside = mode === 'cockpit' && !shot;
     this.effects.units(battle.units, dt);
     this.effects.buildings(this.arena.buildings, dt);
     this.moveParts(dt);
-    this.effects.mines(battle.mines);
+    this.effects.mines(battle.mines, battle.decoys);
     this.troops.update(battle.infantry, this.camera.position);
     this.guide(battle, shot !== null);
     for (const p of this.planes) {
@@ -323,7 +348,11 @@ export class World {
     if (shot) this.film(shot);
     else this.placeCamera(player, mode, state, dt);
     this.open = shot ? 0 : clamp(this.open + (this.zoom ? dt : -dt) * 9, 0, 1);
+    this.illuminate(battle.dark, dt);
     this.moveSun(player.mech);
+    // Light is not heat: the thermal view does not show it.
+    const { unit } = player;
+    this.headlight.update(cameraPose(player.mech, unit.chassis, 'cockpit', this.arena), unit.lamp && !unit.shutdown && alive(unit) && this.vision !== 2, shot !== null || mode === 'chase');
     this.sky.time = this.time;
     const walkers = views.filter(({ unit }) => alive(unit) && !unit.mech.airborne && unit.chassis.speed > 0).map(({ mech, unit }) => ({ x: mech.x, z: mech.z, radius: unit.chassis.radius }));
     for (const { x, z } of this.scenery.trample(walkers, dt)) this.effects.dustCloud({ x, y: this.arena.terrain.height(x, z) + 3, z }, 7, 1.6);
@@ -431,14 +460,28 @@ export class World {
   private show(inside: boolean, player: UnitView, mode: CameraMode): void {
     if (this.frame++ % 2 === 0) this.sun.shadow.needsUpdate = true;
     this.renderer.toneMapping = ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = this.look.exposure * [1, this.look.night ? 4 : 0.75, this.look.night ? 1.5 : 0.3][this.vision]!;
+    // Night vision follows the light that there really is: a hall without power is darker than any night.
+    const blend = (day: number, night: number, buried: number, lamps = day) => {
+      const open = this.look.night ? night : day;
+      return open + (lamps + (buried - lamps) * (1 - this.power) - open) * this.depth;
+    };
+    this.renderer.toneMappingExposure = this.look.exposure * [1, blend(0.75, 3.6, 11, 2.2), blend(0.3, 1.5, 0.3)][this.vision]!;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
     this.filter.vision = this.vision;
-    glowWarm(this.vision === 2 ? (this.look.night ? 1.6 : 4) : 0);
-    this.troops.warm(this.vision === 2 ? (this.look.night ? 1.4 : 3.4) : 0);
+    // Machines and people stand out from the ground, in night vision a little and in the thermal view a lot.
+    glowWarm([0, blend(0.25, 0.16, 0.05, 0.12), blend(4, 1.6, 4)][this.vision]!);
+    this.troops.warm([0, blend(0.3, 0.2, 0.06, 0.15), blend(3.4, 1.4, 3.4)][this.vision]!);
+    const fog = this.scene.fog as Fog;
+    const air = { near: fog.near, far: fog.far, color: fog.color.clone() };
+    if (this.vision) {
+      fog.near *= VISION_RANGE;
+      fog.far *= VISION_RANGE;
+      // Bright haze would hide what is behind it.
+      if (this.vision === 1) fog.color.multiplyScalar(0.6);
+    }
     // Light is not heat: in the thermal view windows and lamps stay dark and only machines and fire stand out.
-    const lamps = this.vision === 2 ? [...this.buildings.lights, ...this.scenery.lights] : [];
+    const lamps = this.vision === 2 ? [...this.buildings.lights, ...this.scenery.lights, ...(this.interior?.lights ?? [])] : [];
     const lit = lamps.map((l) => l.clone());
     for (const l of lamps) l.multiplyScalar(0.03);
     this.filter.through(this.renderer, () => {
@@ -467,7 +510,41 @@ export class World {
       this.cockpit.render(this.renderer);
     } : undefined);
     glowWarm(0);
+    fog.near = air.near;
+    fog.far = air.far;
+    fog.color.copy(air.color);
     lamps.forEach((l, i) => l.copy(lit[i]!));
+  }
+
+  /** Under the ground the sun becomes the light of the lamps, and without power there is hardly any. */
+  private illuminate(dark: boolean, dt: number): void {
+    const { terrain } = this.arena;
+    if (!this.interior || !terrain.works) return;
+    const { x, y, z } = this.camera.position;
+    const roofed = terrain.indoors(x, z, y);
+    const goal = roofed ? smoothstep(0, 1, clamp((terrain.works.mouth + 7 - y) / 24, 0, 1)) : 0;
+    // Eyes need a moment, but a cut to another place does not.
+    this.depth = Math.abs(goal - this.depth) > 0.6 ? goal : towardsValue(this.depth, goal, dt * 1.4);
+    this.power = towardsValue(this.power, dark ? 0 : 1, dt * (dark ? 2.5 : 1));
+    const flicker = dark && this.power > 0 && Math.random() < 0.4 ? 0.2 : 1;
+    const lit = this.power * flicker;
+    const k = this.depth;
+    const { look } = this;
+    const mix = (a: number, b: number) => a + (b - a) * k;
+    this.sun.intensity = mix(look.sunPower, 0.3 + 1.1 * lit);
+    this.sun.color.set(look.sun).lerp(this.tone.set(lit > 0.3 ? 0xd8ecff : 0xff5038), k);
+    this.air.intensity = mix(look.ambient, 2 - 0.7 * lit);
+    this.air.color.set(look.skyLight).lerp(this.tone.set(lit > 0.3 ? 0xb8cfe0 : 0x8a4038), k);
+    this.air.groundColor.set(look.groundLight).lerp(this.tone.set(lit > 0.3 ? 0x54606a : 0x401814), k);
+    this.scene.environmentIntensity = mix(look.environment, 0.03 + 0.16 * lit);
+    const fog = this.scene.fog as Fog;
+    fog.color.set(look.horizon).lerp(this.tone.set(look.haze), 0.5).lerp(this.tone.set(lit > 0.3 ? 0x26323a : 0x070505), k);
+    fog.near = mix(look.fogNear, 20 + 60 * lit);
+    fog.far = mix(look.fogFar, 150 + 400 * lit);
+    this.interior.light(lit, this.time);
+    this.buildings.dim(mix(1, 0.12 + 0.88 * lit));
+    this.interior.shades = k < 0.5;
+    this.scenery.sheltered = roofed;
   }
 
   private moveSun(at: MechState): void {
@@ -477,11 +554,12 @@ export class World {
     const z = Math.round(at.z / grid) * grid;
     const y = Math.round(at.y / grid) * grid;
     this.sun.target.position.set(x, y, z);
-    this.sun.position.copy(this.look.sunDir).normalize().multiplyScalar(210).add(this.sun.target.position);
+    this.sun.position.copy(this.look.sunDir).normalize().lerp(OVERHEAD, this.depth).normalize().multiplyScalar(210).add(this.sun.target.position);
   }
 
   private placeCamera({ unit, mech }: UnitView, mode: CameraMode, state: CockpitState, dt: number): void {
-    const pose = cameraPose(mech, unit.chassis, mode, this.arena);
+    // While the mech raises its head, the camera behind it stays level, so that the movement can be seen.
+    const pose = cameraPose(state.waking !== null && mode === 'chase' ? { ...mech, torsoPitch: 0 } : mech, unit.chassis, mode, this.arena);
     const stride = mech.airborne ? 0 : Math.min(1, Math.abs(mech.speed) / 6);
     const weight = (mode === 'cockpit' ? 0.7 : 0.35) * (0.6 + unit.chassis.tons / 120);
     const beat = dip(mech.cycle);
@@ -536,6 +614,11 @@ export class World {
     for (const n of this.dropship.nozzles()) this.effects.thrust(n, 1.5);
     const ground = this.arena.terrain.height(at.x, at.z);
     if (at.y - ground < 45) this.effects.dustCloud({ x: at.x, y: ground + 0.6, z: at.z }, 2, 3);
+  }
+
+  /** The reactor starts, or a heavy part locks. */
+  shudder(strength: number): void {
+    this.kick(strength);
   }
 
   touchdown(at: Vec3): void {

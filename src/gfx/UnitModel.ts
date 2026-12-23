@@ -2,9 +2,9 @@ import {
   AdditiveBlending, Color, DoubleSide, Euler, IcosahedronGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Vector3, type BufferGeometry, type Object3D,
 } from 'three';
 import type { Chassis } from '../sim/chassis';
-import type { Loadout } from '../sim/loadout';
+import { isDevice, type Loadout } from '../sim/loadout';
 import { DUCK, strideAt, type MechState } from '../sim/mech';
-import { cloaked, sectionAlive, type Unit } from '../sim/unit';
+import { cloaked, fall as fallOf, lowered, sectionAlive, working, type Unit } from '../sim/unit';
 import { clamp, wrapAngle, type Vec3 } from '../sim/vec';
 import type { WeaponSpec } from '../sim/weapons';
 import { LEGS, mechParts, vehicleParts, type Paint } from './mechShapes';
@@ -105,6 +105,7 @@ export class UnitModel {
   private readonly glow: Mesh;
   private rotor: Mesh | null = null;
   private burnt = false;
+  private legless = false;
   private hidden = false;
   private bubble: Mesh | null = null;
   private last: { speed: number; heading: number; airborne: boolean; vy: number } | null = null;
@@ -120,6 +121,8 @@ export class UnitModel {
   private readonly rock = new Spring(110, 10);
 
   private outline: Shape | null = null;
+  /** How far the arms hang down without power, 0..1 */
+  limp = 0;
 
   constructor(private readonly chassis: Chassis, private readonly loadout: Loadout | null, private readonly paint: Paint) {
     const m = shared();
@@ -187,7 +190,7 @@ export class UnitModel {
       if (!(o instanceof Mesh) || o === still.glow || o === still.bubble) return;
       const arm = still.arms.find((a) => a.mesh === o);
       const leg = still.legs.find((l) => l.thigh === o || l.shin === o || l.foot === o);
-      pieces.push({ mesh: o, section: arm ? (arm.side < 0 ? 'la' : 'ra') : leg ? (leg.side < 0 ? 'll' : 'rl') : 'torso' });
+      pieces.push({ mesh: o, section: this.chassis.kind === 'turret' && o.parent === still.top ? 'head' : arm ? (arm.side < 0 ? 'la' : 'ra') : leg ? (leg.side < 0 ? 'll' : 'rl') : 'torso' });
     });
     return (this.outline = silhouette(this.chassis, still.root.matrixWorld, pieces));
   }
@@ -249,7 +252,7 @@ export class UnitModel {
     this.last = { speed: m.speed, heading: m.heading, airborne: m.airborne, vy: m.airborne ? m.vy : 0 };
     this.time += dt;
 
-    if (unit && (unit.device || unit.hologram !== null)) this.equipment(unit);
+    if (unit && (unit.loadout?.tools.some(isDevice) || unit.hologram !== null)) this.equipment(unit);
     this.root.position.set(m.x, m.y, m.z);
     this.root.rotation.set(0, m.heading, 0, 'YXZ');
     const nod = this.nod.step(0, dt);
@@ -284,6 +287,17 @@ export class UnitModel {
     } else top.rotation.x += nod;
     const dead = unit?.deadFor ?? null;
     if (dead === null) return;
+    if (unit!.disabled) {
+      // The guns of a tower are gone: its burnt head hangs down.
+      if (!this.burnt) {
+        this.glow.visible = false;
+        for (const o of top.children) if (o instanceof Mesh && o !== this.glow) o.material = shared().burnt;
+      }
+      const sink = Math.min(1, dead * 1.6) ** 2;
+      top.rotation.x += (-0.42 - top.rotation.x) * sink;
+      top.rotation.z = 0.14 * sink;
+      return;
+    }
     this.burn();
     if (chassis.kind === 'air') return;
     const t = Math.min(1, dead * 2.2);
@@ -297,10 +311,15 @@ export class UnitModel {
   private updateMech(m: MechState, unit: Unit | null, ground: ((x: number, z: number) => number) | null, acceleration: number, nod: number, rock: number, dt: number): void {
     const { root, body, top, chassis } = this;
     const spec = LEGS[chassis.id]!;
-    const dead = unit?.deadFor ?? null;
+    // An abandoned machine keeps standing or lying as it was, without power.
+    const off = unit?.disabled ?? false;
+    const dead = off ? null : (unit?.deadFor ?? null);
+    const fallen = unit ? fallOf(unit) : 0;
+    if (fallen > 0) this.scorchLegs();
+    if (!this.burnt) this.glow.visible = !off;
     const ease = (rate: number) => Math.min(1, dt * rate);
     this.air += ((m.airborne ? 1 : 0) - this.air) * ease(m.airborne ? 6 : 14);
-    this.slump += ((unit?.shutdown || dead !== null ? 1 : 0) - this.slump) * ease(unit?.shutdown ? 2.2 : 3.5);
+    this.slump += ((unit?.shutdown || off || dead !== null ? 1 : 0) - this.slump) * ease(unit?.shutdown ? 2.2 : 3.5);
 
     const speed = Math.abs(m.speed);
     const pace = Math.min(1, speed / 4) * (1 - this.air);
@@ -309,19 +328,21 @@ export class UnitModel {
     const effort = Math.max(pace, shuffle * 0.45);
     const weight = 0.7 + chassis.tons / 160;
     const wave = Math.sin(m.cycle * Math.PI * 2);
-    const breath = Math.sin(this.time * 1.1);
+    const breath = off ? 0 : Math.sin(this.time * 1.1);
 
     const press = clamp(this.crouch.step(0, dt), -0.25, 1.5);
-    const buckle = dead === null ? 0 : Math.min(1, dead / 0.5) * 0.9;
-    const hip = chassis.hip - 0.14 - pace * 0.2 - dip(m.cycle) * 0.32 * weight * effort - press - m.crouch * DUCK * chassis.hip - this.slump * 0.4 - buckle + breath * 0.012;
+    const buckle = dead === null || fallen > 0 ? 0 : Math.min(1, dead / 0.5) * 0.9;
+    const hip = chassis.hip - 0.14 - pace * 0.2 - dip(m.cycle) * 0.32 * weight * effort - press - (unit ? lowered(unit) : m.crouch * DUCK * chassis.hip) - this.slump * 0.4 * (1 - fallen) - buckle + breath * 0.012;
     const lean = this.lean.step(clamp(-acceleration * 0.0065, -0.13, 0.13) - run * 0.07 * Math.sign(m.speed) - this.air * clamp(m.speed * 0.012, -0.16, 0.16), dt);
     const roll = this.roll.step(clamp(this.turning * m.speed * 0.0055, -0.11, 0.11) - wave * 0.028 * effort, dt);
     // Weight moves over the leg that stands; the hips turn with the stride.
     const swing = Math.cos(m.cycle * Math.PI * 2) * 0.075 * pace;
     body.position.set(-wave * 0.2 * spec.spread * effort, hip, 0);
-    body.rotation.set(lean, swing, roll, 'YXZ');
+    // The hull comes to rest crooked, but the torso levels itself as long as somebody steers it.
+    const list = fallen * ((unit?.id ?? 0) % 2 ? 0.16 : -0.16);
+    body.rotation.set(lean + fallen * 0.1, swing, roll + list, 'YXZ');
     top.rotation.set(
-      m.torsoPitch - lean * 0.75 + nod - this.slump * 0.2 - press * 0.1 + breath * 0.004, m.torsoYaw - swing, rock - roll * 0.6, 'YXZ',
+      m.torsoPitch - lean * 0.75 - fallen * 0.1 + nod - this.slump * (off ? 0.3 : 0.2) - press * 0.1 + breath * 0.004, m.torsoYaw - swing, rock - roll * 0.6 - list * (off ? 0 : 1), 'YXZ',
     );
 
     for (const arm of this.arms) {
@@ -332,7 +353,7 @@ export class UnitModel {
       arm.sawing = Math.max(0, arm.sawing - dt);
       const blow = (arm.swing ? swingAngle(arm.swing) : 0) + (arm.sawing > 0 ? 0.12 + Math.sin(this.time * 60) * 0.02 : 0);
       if (arm.swing) top.rotation.y -= arm.side * blow * 0.16;
-      a += blow;
+      a += blow - this.limp * 0.45;
       arm.mesh.rotation.x = a;
       arm.mesh.position.set(0, y * (1 - Math.cos(a)), -y * Math.sin(a) + clamp(arm.push.step(0, dt), -0.1, 0.7));
     }
@@ -352,7 +373,7 @@ export class UnitModel {
       const p = (((m.cycle + leg.phase) % 1) + 1) % 1;
       const home = leg.side * spec.spread * (1 - run * 0.28);
       const standing = effort < 0.03 && !m.airborne;
-      const down = (standing ? leg.anchor !== null || leg.now.y < 0.05 : m.speed >= 0 ? p < duty : p > 1 - duty) && !m.airborne && dead === null;
+      const down = (standing ? leg.anchor !== null || leg.now.y < 0.05 : m.speed >= 0 ? p < duty : p > 1 - duty) && !m.airborne && dead === null && fallen === 0;
       let f: Foot;
       let toe = 0;
       if (down) {
@@ -390,6 +411,8 @@ export class UnitModel {
           leg.from = { ...f, y: 0 };
         }
       }
+      // Broken legs lie stretched out, one to the front and one to the back.
+      if (fallen > 0) f = { x: mix(f.x, home * 1.7, fallen), y: 0, z: mix(f.z, leg.side * reach * 0.8, fallen), yaw: leg.side * -0.5 * fallen };
       leg.now = f;
 
       let lift = 0;
@@ -406,9 +429,9 @@ export class UnitModel {
     if (dead === null) return;
     if (dead > 0.12) this.burn();
     const [pitch, side] = FALLS[(unit?.id ?? 0) % FALLS.length]!;
-    const t = clamp((dead - 0.35) / 1.25, 0, 1);
+    const t = fallen > 0 ? 0 : clamp((dead - 0.35) / 1.25, 0, 1);
     // Accelerating fall with one small bounce
-    const after = clamp((dead - 1.6) / 0.45, 0, 1);
+    const after = fallen > 0 ? 0 : clamp((dead - 1.6) / 0.45, 0, 1);
     const fall = t ** 2.6 - Math.sin(after * Math.PI) * 0.045;
     root.rotation.x = -pitch * fall;
     root.rotation.z = side * fall;
@@ -456,7 +479,7 @@ export class UnitModel {
         o.castShadow = !hide && o !== this.glow;
       });
     }
-    const shielded = unit.device === 'shield' && unit.active > 0;
+    const shielded = working(unit, 'shield');
     if (shielded && !this.bubble) {
       this.bubble = new Mesh(new IcosahedronGeometry(this.chassis.height * 0.68, 3), field);
       this.bubble.position.y = this.chassis.height * 0.5;
@@ -466,6 +489,12 @@ export class UnitModel {
     this.bubble.visible = shielded;
     this.bubble.scale.setScalar(1 + Math.sin(this.time * 9) * 0.015);
     this.bubble.rotation.y = this.time * 0.5;
+  }
+
+  private scorchLegs(): void {
+    if (this.legless) return;
+    this.legless = true;
+    for (const { thigh, shin, foot } of this.legs) for (const o of [thigh, shin, foot]) (o as Mesh).material = shared().burnt;
   }
 
   private burn(): void {

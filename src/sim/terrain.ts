@@ -1,5 +1,6 @@
 import { cityHeight } from './streets';
 import { clamp, type Vec2 } from './vec';
+import { floorOf, roofOf, roomAt, type Room, type Works } from './works';
 
 export type BiomeId = 'desert' | 'arctic' | 'city' | 'moon' | 'mesa' | 'forest';
 
@@ -11,6 +12,7 @@ export interface Flat extends Vec2 {
 /** A passage cut through the terrain, given by the indices of two flats. */
 export type Road = readonly [from: number, to: number];
 const ROAD_WIDTH = 17;
+const SOLID = 'solid';
 
 function hash(x: number, y: number, seed: number): number {
   let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(seed, 2147483647);
@@ -108,8 +110,12 @@ export class Terrain {
   readonly highest: number;
   /** Marks passages: 1 in the middle of a road, 0 away from it. */
   readonly tracks: Float32Array;
+  /** Height of the land above the rooms under the ground; the same as `heights` where there are none. */
+  private readonly surfaces: Float32Array;
+  /** For each cell the room it lies in, SOLID for the rock beside a room, or null. */
+  private readonly inner: (Room | typeof SOLID | null)[] | null = null;
 
-  constructor(readonly biome: BiomeId, readonly seed: number, flats: readonly Flat[] = [], roads: readonly Road[] = [], readonly size = 1728) {
+  constructor(readonly biome: BiomeId, readonly seed: number, flats: readonly Flat[] = [], roads: readonly Road[] = [], readonly size = 1728, readonly works: Works | null = null) {
     this.cells = size / 6;
     const n = this.cells + 1;
     const shape = SHAPES[biome];
@@ -146,11 +152,87 @@ export class Terrain {
           h += (levels[k]! - h) * w;
         });
         if (biome !== 'city') h += smoothstep(size / 2 - 94, size / 2 - 14, Math.max(Math.abs(x), Math.abs(z))) * 60;
+        if (works?.shape) h = works.shape(x, z, h);
         this.heights[j * n + i] = h;
         highest = Math.max(highest, h);
       }
     }
     this.highest = highest;
+    this.surfaces = this.heights;
+    if (works?.rooms.length) {
+      this.surfaces = this.heights.slice();
+      this.inner = this.dig(works.rooms);
+    }
+  }
+
+  /** Lower the ground to the floors of the rooms, and note what lies around them. */
+  private dig(rooms: readonly Room[]): (Room | typeof SOLID | null)[] {
+    const { cells, surfaces } = this;
+    const n = cells + 1;
+    const dug = new Uint8Array(n * n);
+    for (let k = 0; k < n * n; k++) {
+      // Whole metres, so that the sides of the rooms count as part of them.
+      const [x, z] = [Math.round(this.coord(k % n)), Math.round(this.coord(Math.floor(k / n)))];
+      const room = roomAt(rooms, x, z);
+      if (!room) continue;
+      dug[k] = 1;
+      this.heights[k] = floorOf(room, z);
+    }
+    return Array.from({ length: cells * cells }, (_, c) => {
+      const [i, j] = [c % cells, Math.floor(c / cells)];
+      const room = roomAt(rooms, this.coord(i + 0.5), this.coord(j + 0.5));
+      if (room) return room;
+      const corners = [0, 1, n, n + 1].map((k) => k + j * n + i);
+      const beside = corners.find((k) => dug[k]);
+      // Where the land outside is no higher than the floor, the room is open.
+      return beside !== undefined && corners.every((k) => surfaces[k]! > this.heights[beside]! + 20) ? SOLID : null;
+    });
+  }
+
+  private cell(x: number, z: number): Room | typeof SOLID | null {
+    if (!this.inner) return null;
+    const limit = this.cells - 1;
+    const i = clamp(Math.floor((x / this.size + 0.5) * this.cells), 0, limit);
+    const j = clamp(Math.floor((z / this.size + 0.5) * this.cells), 0, limit);
+    return this.inner[j * this.cells + i]!;
+  }
+
+  /** Room under the ground at a place. */
+  room(x: number, z: number): Room | null {
+    const c = this.cell(x, z);
+    return c === SOLID ? null : c;
+  }
+
+  /** Whether the place is the rock beside a room. */
+  solid(x: number, z: number): boolean {
+    return this.cell(x, z) === SOLID;
+  }
+
+  /** Whether somebody at this height stands in a room, not on the land above it. */
+  indoors(x: number, z: number, y: number): boolean {
+    return this.ceiling(x, z, y) < Infinity;
+  }
+
+  /** Height of the ceiling; endless under the sky. Who is no higher than the middle of the rock above counts as below it. */
+  ceiling(x: number, z: number, y: number): number {
+    const room = this.room(x, z);
+    if (!room) return Infinity;
+    const roof = roofOf(room, z);
+    return y < (roof + this.surface(x, z)) / 2 ? roof : Infinity;
+  }
+
+  /** Height of the land under the sky, whatever lies below it. */
+  surface(x: number, z: number): number {
+    return this.sample(this.cell(x, z) ? this.surfaces : this.heights, x, z);
+  }
+
+  /** How far a point is from the nearest matter below or above it; negative inside rock. */
+  clearance(x: number, y: number, z: number): number {
+    const c = this.cell(x, z);
+    if (!c) return y - this.height(x, z);
+    const over = y - this.surface(x, z);
+    if (c === SOLID || over > 0) return over;
+    return Math.min(y - this.height(x, z), roofOf(c, z) - y);
   }
 
   coord(index: number): number {

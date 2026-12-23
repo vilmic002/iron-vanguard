@@ -50,8 +50,18 @@ export function buildGround(terrain: Terrain, surfaces: ReturnType<typeof ground
           low = Math.min(low, h);
           high = Math.max(high, h);
           position.set([x, h, z], k);
-          const dx = (at(ci + i - 1, cj + j) - at(ci + i + 1, cj + j)) / (2 * cell);
-          const dz = (at(ci + i, cj + j - 1) - at(ci + i, cj + j + 1)) / (2 * cell);
+          const fall = (before: number, after: number) => {
+            // At the corners of a cliff the two sides would cancel out and leave a stripe of snow on the rock.
+            if (terrain.works && Math.max(Math.abs(before - h), Math.abs(h - after)) > cell * 2) return (Math.abs(before - h) > Math.abs(h - after) ? before - h : h - after) / cell;
+            return (before - after) / (2 * cell);
+          };
+          let dx = fall(at(ci + i - 1, cj + j), at(ci + i + 1, cj + j));
+          let dz = fall(at(ci + i, cj + j - 1), at(ci + i, cj + j + 1));
+          if (terrain.works && Math.hypot(dx, dz) < 2) {
+            // Triangles are cut along this diagonal, so a cliff can also begin there.
+            const across = fall(at(ci + i - 1, cj + j + 1), at(ci + i + 1, cj + j - 1)) / 2;
+            if (Math.abs(across) > 1) [dx, dz] = [across, -across];
+          }
           const l = Math.hypot(dx, 1, dz);
           normal.set([dx / l, 1 / l, dz / l], k);
           // Large scale variation; hollows are darker.
@@ -77,7 +87,10 @@ export function buildGround(terrain: Terrain, surfaces: ReturnType<typeof ground
       g.setAttribute('position', new BufferAttribute(position, 3));
       g.setAttribute('normal', new BufferAttribute(normal, 3));
       g.setAttribute('color', new BufferAttribute(color, 3));
-      g.setIndex(index);
+      // Rooms under the ground have floors of their own.
+      const roofed = (k: number) => terrain.room(terrain.coord(ci + (k % CHUNK) + 0.5), terrain.coord(cj + Math.floor(k / CHUNK) + 0.5)) !== null;
+      const holes = terrain.works?.rooms.length ? Array.from({ length: CHUNK * CHUNK }, (_, k) => roofed(k)) : [];
+      g.setIndex(holes.includes(true) ? index.filter((_, k) => !holes[Math.floor(k / 6)]) : index);
       const half = (CHUNK * cell) / 2;
       const centre = new Vector3(terrain.coord(ci) + half, (low + high) / 2, terrain.coord(cj) + half);
       g.boundingSphere = new Sphere(centre, Math.hypot(half, half, (high - low) / 2));

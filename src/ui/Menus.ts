@@ -4,8 +4,8 @@ import { SMOOTH, type Measured, type Verdict } from './Benchmark';
 import { DIFFICULTIES, buy, type Save, type Settlement } from '../sim/campaign';
 import { CHASSIS, CHASSIS_IDS, SECTION_NAMES, type ChassisId, type Hardpoint } from '../sim/chassis';
 import {
-  BASE_SINKS, ENGINES, MAX_EXTRA_SINKS, MODULES, MODULE_IDS, defaultLoadout, freeTons, isDevice, mechStats, problems, usedTons, weaponsFor,
-  type Loadout, type ModuleId,
+  BASE_SINKS, ENGINES, GEAR, GEAR_IDS, MAX_EXTRA_SINKS, MODULES, MODULE_IDS, defaultLoadout, freeTons, mechStats, problems, usedTons, weaponsFor,
+  type GearId, type Loadout, type ModuleId,
 } from '../sim/loadout';
 import { t } from '../i18n';
 import { controllerPicture } from './controller';
@@ -57,6 +57,12 @@ interface Control {
   enter?: () => void;
 }
 
+/** Where a part is being put: a hardpoint by its name, or a socket for a module or a tool by its number */
+interface Place {
+  what: string | number;
+  tool: boolean;
+}
+
 /** What a button of the controller does on a page. Shown at the bottom; the D-pad never goes there. */
 interface Action {
   button: number;
@@ -81,7 +87,7 @@ export class Menus {
   view: ChassisId;
   private tab = 0;
   /** Hardpoint or module socket for which a part is being chosen */
-  private picking: { what: string | number } | null = null;
+  private picking: Place | null = null;
   private returnTo = 0;
   /** Row of the picker to begin with */
   private start = -1;
@@ -252,11 +258,12 @@ export class Menus {
   /** The shoulder buttons switch between menus; while a part is being chosen, between the places for it. */
   shoulder(by: number): void {
     if (this.picking) {
-      const { what } = this.picking;
-      const list = typeof what === 'string' ? this.bays().map((h) => h.id) : CHASSIS[this.view].moduleSlots ? Array.from({ length: CHASSIS[this.view].moduleSlots }, (_, i) => i) : [];
+      const { what, tool } = this.picking;
+      const c = CHASSIS[this.view];
+      const list = typeof what === 'string' ? this.bays().map((h) => h.id) : Array.from({ length: tool ? c.toolSlots : c.moduleSlots }, (_, i) => i);
       const i = cycle((list as (string | number)[]).indexOf(what), by, list.length);
       this.returnTo += i - (list as (string | number)[]).indexOf(what);
-      this.picking = { what: list[i]! };
+      this.picking = { what: list[i]!, tool };
       this.focus = 0;
       this.host.click('move');
       this.render();
@@ -486,10 +493,6 @@ export class Menus {
       }, this.host.resolution())
       + flag('hints', 'Show D-pad functions', 'on the right screen')
       + flag('fps', 'Show fps', 'and share of full resolution')
-      + this.row('Language', s.language === 'sk' ? 'Slovenčina' : 'English', () => {
-        s.language = s.language === 'sk' ? 'en' : 'sk';
-        this.host.store();
-      }, s.language === 'sk' ? 'English' : 'Slovenčina')
       + this.row('Aim sensitivity', `${s.sensitivity + 1} / ${SENSITIVITIES.length}`, (by) => {
         s.sensitivity = Math.max(0, Math.min(SENSITIVITIES.length - 1, s.sensitivity + by));
         this.host.store();
@@ -736,7 +739,7 @@ export class Menus {
       }).join('');
       return `<div class="triggers ${this.mapping && side === this.side ? 'waiting' : ''}"><b>${t(SET_NAMES[side]!)}</b>${cells}</div>`;
     }).join('');
-    return [parts, `<div class="board"><h5>${t('{0} in battle: tap switches the set, hold opens the weapon wheel', setLabel())}</h5>${board}</div>`];
+    return [parts, `<div class="board"><h5>${t('{0} in battle switches the set', setLabel())}</h5>${board}</div>`];
   }
 
   /** Hardpoints from left to right, as they lie on the screen. */
@@ -756,18 +759,23 @@ export class Menus {
     const sockets = Array.from({ length: c.moduleSlots }, (_, i) => {
       const id = l.modules[i];
       const control = this.add({ press: () => this.pick(i), info: () => (id ? t(MODULES[id].text) : t('A chooses a module')) });
-      return `<div class="bay module ${id && isDevice(id) ? 'device' : ''}" data-c="${control}"><b>${id ? t(MODULES[id].name) : t('empty')}</b><small>${id ? `${MODULES[id].tons} t` : ''}</small></div>`;
+      return `<div class="bay module" data-c="${control}"><b>${id ? t(MODULES[id].name) : t('empty')}</b><small>${id ? `${MODULES[id].tons} t` : ''}</small></div>`;
+    }).join('');
+    const tools = Array.from({ length: c.toolSlots }, (_, i) => {
+      const id = l.tools[i];
+      const control = this.add({ press: () => this.pick(i, true), info: () => `${id ? t(GEAR[id].text) : t('A chooses a tool')}<br>${t('In battle: hold {0} for the tool wheel, D-pad ↓ uses the tool', setLabel())}` });
+      return `<div class="bay module device" data-c="${control}"><b>${id ? t(GEAR[id].name) : t('empty')}</b><small>${id ? `${GEAR[id].tons} t` : ''}</small></div>`;
     }).join('');
     return step('Armor', `${l.armor} t`, 'armor', 0.5, c.maxArmor, 1, `max ${c.maxArmor} t`)
       + step('Engine', ENGINES[l.engine]!, 'engine', 1, ENGINES.length - 1, 0, `${Math.round(mechStats(l).speed * 3.6)} km/h`)
       + step('Heat sinks', `${BASE_SINKS} + ${l.sinks}`, 'sinks', 1, MAX_EXTRA_SINKS, 0, `${mechStats(l).cooling.toFixed(1)}/s`)
       + step('Jump jets', `${l.jets} / ${c.maxJets}`, 'jets', 1, c.maxJets, 0, l.jets ? `${mechStats(l).jetTime.toFixed(1)} s` : '')
-      + `<h4>${t('Modules')} ${l.modules.length} / ${c.moduleSlots}</h4><div class="sockets">${sockets}</div>`;
+      + `<h4>${t('Modules')} ${l.modules.length} / ${c.moduleSlots}</h4><div class="sockets">${sockets}</div><h4>${t('Tools')} ${l.tools.length} / ${c.toolSlots}</h4><div class="sockets tools">${tools}</div>`;
   }
 
-  private pick(what: string | number): void {
+  private pick(what: string | number, tool = false): void {
     this.returnTo = this.focus;
-    this.picking = { what };
+    this.picking = { what, tool };
     this.focus = 0;
   }
 
@@ -782,7 +790,7 @@ export class Menus {
   }
 
   /** Everything that fits into a bay; the mech and its values already show the highlighted part. */
-  private picker({ what }: { what: string | number }): string {
+  private picker({ what, tool }: Place): string {
     const l = this.loadout;
     const item = (name: string, cells: readonly string[], chosen: boolean, trial: () => Loadout, info: string, kind = '') => {
       const control = this.add({
@@ -819,18 +827,27 @@ export class Menus {
           const w = WEAPONS[id];
           return item(w.name, [`${w.salvo > 1 ? `${w.salvo}×` : ''}${w.damage}`, `${w.heat}`, `${w.cooldown} s`, `${w.range} m`, `${w.tons}`], id === now, fit(id), `${keys(id) ? t('Fires with {0}', keys(id)) : t('No button is free; X puts it on one')}${NOTES[id] ? `. ${t(NOTES[id]!)}` : ''}`, h.type);
         }).join('');
+    } else if (tool) {
+      const now = l.tools[what];
+      title = t('Tools');
+      head = ['Tons'];
+      const fit = (id: GearId | null) => () => ({ ...l, tools: replaced(l.tools, what, id) });
+      rows = item('empty', [''], !now, fit(null), '') + GEAR_IDS.filter((id) => id === now || !l.tools.includes(id)).map((id) => item(GEAR[id].name, [`${GEAR[id].tons}`], id === now, fit(id), t(GEAR[id].text), 'device')).join('');
     } else {
       const now = l.modules[what];
       title = t('Modules');
       head = ['Tons'];
-      const fit = (id: ModuleId | null) => () => {
-        const others = l.modules.filter((m, i) => i !== what && m !== id && !(id && isDevice(id) && isDevice(m)));
-        return { ...l, modules: id ? [...others.slice(0, what), id, ...others.slice(what)] : others };
-      };
-      rows = item('empty', [''], !now, fit(null), '') + MODULE_IDS.filter((id) => id === now || !l.modules.includes(id)).map((id) => item(MODULES[id].name, [`${MODULES[id].tons}`], id === now, fit(id), t(MODULES[id].text), isDevice(id) ? 'device' : '')).join('');
+      const fit = (id: ModuleId | null) => () => ({ ...l, modules: replaced(l.modules, what, id) });
+      rows = item('empty', [''], !now, fit(null), '') + MODULE_IDS.filter((id) => id === now || !l.modules.includes(id)).map((id) => item(MODULES[id].name, [`${MODULES[id].tons}`], id === now, fit(id), t(MODULES[id].text))).join('');
     }
     return `<header><b>${title}</b><span class="places"><kbd>LT</kbd>${t(typeof what === 'string' ? 'other place' : 'other socket')}<kbd>RT</kbd></span></header><div class="scroll"><table class="picker"><tr><th></th>${head.map((x) => `<th>${t(x)}</th>`).join('')}</tr>${rows}</table></div>`;
   }
+}
+
+/** A list with something else in one place, or with nothing there. */
+function replaced<T>(list: readonly T[], at: number, by: T | null): T[] {
+  const others = list.filter((x, i) => i !== at && x !== by);
+  return by === null ? others : [...others.slice(0, at), by, ...others.slice(at)];
 }
 
 /** What the numbers do not say */

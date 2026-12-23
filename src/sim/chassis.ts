@@ -51,6 +51,8 @@ export interface Chassis {
   maxArmor: number;
   maxJets: number;
   moduleSlots: number;
+  /** Tools besides sneaking, the headlight and what is built in; more than six on the wheel are hard to tell apart. */
+  toolSlots: number;
   hardpoints: Hardpoint[];
 }
 
@@ -65,7 +67,7 @@ export const CHASSIS: Record<ChassisId, Chassis> = {
     id: 'lelek', name: 'Nightjar', role: 'Stealth scout', kind: 'mech', tons: 20, price: 2_200_000, legs: 'reverse',
     hip: 3.75, eye: { y: 1.45, z: -1.6 }, radius: 1.6, height: 6, stride: 9.5, signature: 0.5,
     speed: kmh(138), spoolUp: 1.4, turnRate: deg(98), torsoRate: deg(155), yawLimit: deg(130), pitchUp: deg(38), pitchDown: deg(30),
-    maxArmor: 4.5, maxJets: 6, moduleSlots: 2,
+    maxArmor: 4.5, maxJets: 6, moduleSlots: 2, toolSlots: 4,
     hardpoints: [
       hp('ra1', 'ra', 'ballistic', 2, 1.6, 0.75, -0.7), hp('la1', 'la', 'energy', 2, -1.6, 0.75, -0.7), hp('ct1', 'ct', 'energy', 1, 0, 0.35, -1.4),
     ],
@@ -74,7 +76,7 @@ export const CHASSIS: Record<ChassisId, Chassis> = {
     id: 'rys', name: 'Lynx', role: 'Light scout', kind: 'mech', tons: 30, price: 2_500_000, legs: 'reverse',
     hip: 4.5, eye: { y: 1.9, z: -1.9 }, radius: 2.0, height: 7.6, stride: 11,
     speed: kmh(118), spoolUp: 2, turnRate: deg(78), torsoRate: deg(130), yawLimit: deg(120), pitchUp: deg(35), pitchDown: deg(28),
-    signature: 0.75, maxArmor: 7, maxJets: 5, moduleSlots: 1,
+    signature: 0.75, maxArmor: 7, maxJets: 5, moduleSlots: 1, toolSlots: 3,
     hardpoints: [
       hp('ra1', 'ra', 'energy', 2, 2.0, 1.0, -0.9), hp('la1', 'la', 'energy', 2, -2.0, 1.0, -0.9),
       hp('ct1', 'ct', 'ballistic', 1, 0, 0.55, -1.7), hp('rt1', 'rt', 'missile', 1, 1.05, 2.5, -0.5),
@@ -84,7 +86,7 @@ export const CHASSIS: Record<ChassisId, Chassis> = {
     id: 'sakal', name: 'Jackal', role: 'Medium attack', kind: 'mech', tons: 50, price: 4_500_000, legs: 'human',
     hip: 5.1, eye: { y: 2.9, z: -1.5 }, radius: 2.3, height: 9.4, stride: 11.5,
     speed: kmh(90), spoolUp: 2.4, turnRate: deg(60), torsoRate: deg(105), yawLimit: deg(110), pitchUp: deg(32), pitchDown: deg(26),
-    signature: 0.95, maxArmor: 11.5, maxJets: 5, moduleSlots: 2,
+    signature: 0.95, maxArmor: 11.5, maxJets: 5, moduleSlots: 2, toolSlots: 4,
     hardpoints: [
       hp('ra1', 'ra', 'ballistic', 2, 2.5, 1.0, -1.4), hp('ra2', 'ra', 'energy', 1, 2.5, 0.35, -1.4),
       hp('la1', 'la', 'energy', 2, -2.5, 1.0, -1.4), hp('la2', 'la', 'energy', 1, -2.5, 0.35, -1.4),
@@ -95,7 +97,7 @@ export const CHASSIS: Record<ChassisId, Chassis> = {
     id: 'kondor', name: 'Condor', role: 'Heavy support', kind: 'mech', tons: 70, price: 7_500_000, legs: 'reverse',
     hip: 5.6, eye: { y: 2.5, z: -3.1 }, radius: 2.7, height: 10.4, stride: 12.5,
     speed: kmh(74), spoolUp: 2.9, turnRate: deg(47), torsoRate: deg(84), yawLimit: deg(105), pitchUp: deg(30), pitchDown: deg(24),
-    signature: 1.1, maxArmor: 15.5, maxJets: 4, moduleSlots: 2,
+    signature: 1.1, maxArmor: 15.5, maxJets: 4, moduleSlots: 2, toolSlots: 3,
     hardpoints: [
       hp('ra1', 'ra', 'energy', 3, 3.1, 1.3, -1.6), hp('ra2', 'ra', 'ballistic', 2, 3.1, 0.55, -1.6),
       hp('la1', 'la', 'energy', 3, -3.1, 1.3, -1.6), hp('la2', 'la', 'ballistic', 2, -3.1, 0.55, -1.6),
@@ -107,7 +109,7 @@ export const CHASSIS: Record<ChassisId, Chassis> = {
     id: 'kolos', name: 'Colossus', role: 'Assault', kind: 'mech', tons: 95, price: 11_000_000, legs: 'human',
     hip: 6.1, eye: { y: 4.3, z: -1.7 }, radius: 3.0, height: 12, stride: 12.5,
     speed: kmh(58), spoolUp: 3.4, turnRate: deg(37), torsoRate: deg(66), yawLimit: deg(95), pitchUp: deg(28), pitchDown: deg(24),
-    signature: 1.25, maxArmor: 21, maxJets: 3, moduleSlots: 3,
+    signature: 1.25, maxArmor: 21, maxJets: 3, moduleSlots: 3, toolSlots: 3,
     hardpoints: [
       hp('ra1', 'ra', 'ballistic', 3, 3.6, 1.0, -1.7), hp('ra2', 'ra', 'energy', 1, 3.6, 0.2, -1.7),
       hp('la1', 'la', 'energy', 3, -3.6, 1.0, -1.7), hp('la2', 'la', 'energy', 1, -3.6, 0.2, -1.7),
@@ -119,7 +121,7 @@ export const CHASSIS: Record<ChassisId, Chassis> = {
 export const CHASSIS_IDS = Object.keys(CHASSIS) as ChassisId[];
 
 const vehicle = {
-  price: 0, legs: 'human', signature: 0.8, maxArmor: 0, maxJets: 0, moduleSlots: 0, stride: 6, spoolUp: 2, yawLimit: Math.PI * 1000,
+  price: 0, legs: 'human', signature: 0.8, maxArmor: 0, maxJets: 0, moduleSlots: 0, toolSlots: 0, stride: 6, spoolUp: 2, yawLimit: Math.PI * 1000,
 } as const;
 
 export const VEHICLES: Record<VehicleId, Chassis> = {
@@ -157,12 +159,12 @@ export const VEHICLES: Record<VehicleId, Chassis> = {
     ...vehicle, id: 'flak', name: 'AA tower', role: 'Air defence', kind: 'turret', tons: 30,
     hip: 4.4, eye: { y: 1, z: 0 }, radius: 2.8, height: 7.4, speed: 0, turnRate: 0, torsoRate: deg(110),
     pitchUp: deg(75), pitchDown: deg(15),
-    hardpoints: [hp('t1', 'ct', 'ballistic', 2, 1.15, 1.2, -1), hp('t2', 'ct', 'ballistic', 2, -1.15, 1.2, -1), hp('t3', 'ct', 'missile', 2, 0, 2.6, -0.3)],
+    hardpoints: [hp('t1', 'head', 'ballistic', 2, 1.15, 1.2, -1), hp('t2', 'head', 'ballistic', 2, -1.15, 1.2, -1), hp('t3', 'head', 'missile', 2, 0, 2.6, -0.3)],
   },
   turret: {
     ...vehicle, id: 'turret', name: 'Turret', role: 'Defence', kind: 'turret', tons: 30,
     hip: 6, eye: { y: 1, z: 0 }, radius: 2.6, height: 8.6, speed: 0, turnRate: 0, torsoRate: deg(70),
     pitchUp: deg(50), pitchDown: deg(30),
-    hardpoints: [hp('t1', 'ct', 'energy', 3, 0.8, 1.2, -1.2), hp('t2', 'ct', 'missile', 2, -0.9, 1.3, -0.8)],
+    hardpoints: [hp('t1', 'head', 'energy', 3, 0.8, 1.2, -1.2), hp('t2', 'head', 'missile', 2, -0.9, 1.3, -0.8)],
   },
 };

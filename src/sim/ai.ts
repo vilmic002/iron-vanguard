@@ -1,7 +1,7 @@
 import type { Building } from './arena';
 import type { Battle } from './battle';
 import { NO_CONTROLS, type MechControls } from './mech';
-import { cloakReach, alive, centre, cloaked, condition, mountAlive, type Mount, type Order, type Unit } from './unit';
+import { cloakReach, alive, centre, cloaked, condition, lowered, mountAlive, type Mount, type Order, type Unit } from './unit';
 import { CURIOUS, HUNTER, visibility } from './stealth';
 import { call, pinning, plan, tacticsOf, type Plan, type Tactics } from './tactics';
 import { bearing, clamp, distance2d, wrapAngle, type Random, type Vec2, type Vec3 } from './vec';
@@ -12,6 +12,8 @@ export interface AiState {
   leader: Unit | null;
   /** Place to guard or walk to while nothing is in sight. */
   post: Vec2 | null;
+  /** Area that it does not leave */
+  zone: { west: number; east: number; north: number; south: number } | null;
   /** Building to destroy. */
   siege: Building | null;
   /** Hostile units farther than this are ignored until the unit is attacked. */
@@ -63,7 +65,7 @@ export interface AiOrders {
 
 export function createAi(random: Random, skill = 0.5, sight = 420): AiState {
   return {
-    order: 'free', leader: null, post: null, siege: null, sight, alerted: false,
+    order: 'free', leader: null, post: null, zone: null, siege: null, sight, alerted: false,
     side: random() < 0.5 ? -1 : 1, sideTimer: 4 + random() * 6, stuck: 0, reverse: 0, spot: { x: 0, z: 0 }, trying: 0,
     hold: 0.8 + random() * 1.5, think: random() * 0.3, canSee: false, jump: 4 + random() * 10,
     error: { x: 0, y: 0, z: 0 }, retreat: 0, skill,
@@ -206,7 +208,7 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
     ai.pins = !u.player && !ai.plan && pinning(u, battle);
     if (ai.siege?.dead) ai.siege = null;
     const goal = u.target ? centre(u.target) : ai.siege ? { x: ai.siege.x, y: ai.siege.y + ai.siege.h * 0.6, z: ai.siege.z } : null;
-    const eye = { x: m.x, y: m.y + u.chassis.height * 0.75, z: m.z };
+    const eye = { x: m.x, y: m.y + u.chassis.height * 0.75 - lowered(u), z: m.z };
     ai.canSee = false;
     if (goal && u.target) ai.canSee = arena.clear(eye, goal);
     else if (goal && ai.siege) {
@@ -291,6 +293,13 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
       throttle = 0.6;
     } else throttle = 0;
 
+    // Whoever holds a place does not leave it, however good the chase.
+    if (ai.zone && course !== null) {
+      const { zone } = ai;
+      const out = (x: number, z: number) => x < zone.west || x > zone.east || z < zone.north || z > zone.south;
+      if (out(m.x, m.z)) course = path(`p${zone.west},${zone.north}`, { x: (zone.west + zone.east) / 2, z: (zone.north + zone.south) / 2 }) ?? course;
+      else if (out(m.x - Math.sin(course) * 14, m.z - Math.cos(course) * 14)) throttle = 0;
+    }
     // Fights must not wander off to the edge of the map.
     if (throttle > 0 && !leader && !u.player && !ai.patrol && Math.hypot(m.x, m.z) > arena.edge * 0.72) course = path('middle', { x: 0, z: 0 }) ?? course;
 

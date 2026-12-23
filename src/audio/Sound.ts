@@ -323,6 +323,19 @@ export class Sound {
     if (this.running) this.tone('sawtooth', 28, 330, 1.7, 0.16);
   }
 
+  /** Sounds of the systems that report after the drop, quieter than the computer that talks meanwhile; 5 is the torso clicking into place. */
+  boot(step: number): void {
+    if (!this.running) return;
+    if (step === 0) this.effect('step', 0.35, HERE, 0.6);
+    else if (step === 1) this.tones([1250, 1650], 'sine', 0.05, 0.07);
+    else if (step === 2) {
+      this.effect('mark', 0.3, HERE, 0.5);
+      this.effect('mark', 0.3, HERE, 0.42, 0.14);
+    } else if (step === 3) this.tone('triangle', 150, 310, 1, 0.09);
+    else if (step === 4) this.tones([660, 990], 'sine', 0.05, 0.12);
+    else this.effect('step', 0.3, HERE, 1.3);
+  }
+
   impact(): void {
     if (this.running) this.effect('land', 1.1);
   }
@@ -395,6 +408,17 @@ export class Sound {
           this.effect('tear', e.unit.player ? 0.9 : Math.max(0.2, 0.9 * p.gain), p);
           break;
         }
+        case 'toppled': {
+          const p = this.place(e.unit.mech, listener);
+          this.effect('land', Math.max(0.3, p.gain), p, 0.8, 1.6);
+          break;
+        }
+        case 'disabled': {
+          // The reactor runs down.
+          const p = this.place(e.unit.mech, listener);
+          this.tone('sawtooth', 240, 24, 1.6, 0.2 * Math.max(0.3, p.gain), p.pan);
+          break;
+        }
         case 'destroyed': {
           const p = this.place(e.unit.mech, listener);
           const gain = Math.max(0.4, p.gain);
@@ -402,6 +426,12 @@ export class Sound {
           // The hull hits the ground.
           if (e.unit.chassis.kind === 'mech') this.effect('land', gain * 0.8, p, 0.85, 1.6);
           if (e.unit.team === 1 && e.unit.chassis.kind === 'mech') this.say('Target destroyed');
+          break;
+        }
+        case 'door': {
+          const p = this.place(e.building, listener);
+          this.effect('land', Math.max(0.35, p.gain), p, 0.6, 2.2);
+          this.hiss(700, 1.3, 0.12 * Math.max(0.3, p.gain), HERE, 'lowpass');
           break;
         }
         case 'collapse': {
@@ -417,11 +447,12 @@ export class Sound {
           break;
         case 'device':
           if (!e.unit.player) break;
-          if (e.unit.device === 'smoke') this.hiss(900, 1.6, 0.4, HERE);
-          else if (e.unit.device === 'repair') this.tones([520, 660, 520, 660], 'triangle', 0.07, 0.12);
-          else if (e.unit.device === 'emp') break;
-          else if (e.unit.device === 'shield') this.tone('sine', 90, 420, 0.7, 0.2);
-          else if (e.unit.device === 'cloak') this.shimmer(true);
+          if (e.device === 'smoke') this.hiss(900, 1.6, 0.4, HERE);
+          else if (e.device === 'repair') this.tones([520, 660, 520, 660], 'triangle', 0.07, 0.12);
+          else if (e.device === 'emp') break;
+          else if (e.device === 'decoy') this.hiss(1400, 0.25, 0.4, HERE, 'bandpass');
+          else if (e.device === 'shield') this.tone('sine', 90, 420, 0.7, 0.2);
+          else if (e.device === 'cloak') this.shimmer(true);
           break;
         case 'flares':
           this.hiss(1800, 0.8, 0.3, HERE, 'highpass');
@@ -437,6 +468,12 @@ export class Sound {
           this.hiss(1600, 2.2, 0.35, HERE, 'bandpass', 1.1);
           this.effect('rockets', 0.8, HERE, 0.45, 1.5);
           break;
+        case 'decoy': {
+          const p = this.place(e.at, listener);
+          this.tone('square', 740, 700, 0.22, 0.16 * p.gain, p.pan);
+          this.tone('square', 555, 525, 0.3, 0.16 * p.gain, p.pan, 0.24);
+          break;
+        }
         case 'mine':
           this.tones([1900, 1900], 'square', 0.05, 0.05);
           break;
@@ -463,14 +500,17 @@ export class Sound {
         }
         case 'deviceOver':
           if (!e.unit.player) break;
-          if (e.unit.device === 'cloak') this.shimmer(false);
-          else if (e.unit.device === 'shield') this.tone('sine', 420, 80, 0.5, 0.14);
+          if (e.device === 'cloak') this.shimmer(false);
+          else if (e.device === 'shield') this.tone('sine', 420, 80, 0.5, 0.14);
           break;
         case 'absorbed':
           if (e.unit.player && this.timers.mark <= 0) {
             this.timers.mark = 0.07;
             this.tone('sine', 520, 260, 0.16, 0.12);
           }
+          break;
+        case 'lamp':
+          this.tone('square', e.on ? 180 : 120, 60, 0.05, 0.1);
           break;
         case 'silent':
           this.tone('sine', e.on ? 380 : 90, e.on ? 90 : 380, 0.6, 0.14);

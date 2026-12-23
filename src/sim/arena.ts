@@ -21,6 +21,12 @@ export const BUILDINGS = {
   crane: { name: 'Crane', w: 7, d: 7, h: 52, hp: 70 },
   stack: { name: 'Smokestack', w: 9, d: 9, h: 60, hp: 120 },
   ruin: { name: 'Ruin', w: 40, d: 18, h: 30, hp: 300 },
+  gate: { name: 'Blast door', w: 36, d: 5, h: 27, hp: 240 },
+  door: { name: 'Bulkhead', w: 36, d: 4, h: 26, hp: 520 },
+  crack: { name: 'Cracked wall', w: 36, d: 5, h: 26, hp: 110 },
+  console: { name: 'Control panel', w: 4, d: 2.4, h: 4.4, hp: 60 },
+  pillar: { name: 'Pillar', w: 9, d: 9, h: 46, hp: 900 },
+  vat: { name: 'Culture tank', w: 8, d: 8, h: 15, hp: 45 },
   deck: { name: 'Viaduct', w: 18, d: 30, h: 2.4, hp: 260 },
   pier: { name: 'Bridge pier', w: 6, d: 3.6, h: 18, hp: 150 },
 } as const;
@@ -32,6 +38,10 @@ export interface BuildingSpec extends Vec2 {
   turned?: boolean;
   /** Turned by any angle, in radians to the left. */
   yaw?: number;
+  /** A door that stands open at the beginning */
+  open?: boolean;
+  /** Hit points, if other than those of its kind and size */
+  hp?: number;
   /** Height of the roof, for what hangs in the air. */
   top?: number;
   /** Owner: 0 = player's side, 1 = enemy, null = nobody. */
@@ -62,6 +72,8 @@ export interface Building extends Vec3 {
   team: 0 | 1 | null;
   tag: string;
   dead: boolean;
+  /** A door that has been raised; nothing is in the way any more. */
+  open: boolean;
   wide: number;
   tall: number;
   deep: number;
@@ -80,6 +92,7 @@ const DETOUR = 30_000;
 const SQUARE = 48;
 const MARGIN = 10;
 const NONE: readonly Building[] = [];
+const SIDES = Array.from({ length: 8 }, (_, i) => [Math.cos(i * 0.785), Math.sin(i * 0.785)] as const);
 const UNREACHED = 65535;
 
 /** The battlefield: terrain, buildings and path finding. */
@@ -104,7 +117,7 @@ export class Arena {
   constructor(readonly terrain: Terrain, specs: readonly BuildingSpec[] = []) {
     this.gravity = terrain.biome === 'moon' ? 5.5 : 14;
     this.edge = terrain.size / 2 - 84;
-    this.nav = terrain.biome === 'city' ? 8 : 12;
+    this.nav = terrain.biome === 'city' || terrain.works ? 8 : 12;
     this.navSize = terrain.size / this.nav;
     this.buildings = specs.map((s, id) => {
       const b = BUILDINGS[s.kind];
@@ -113,12 +126,12 @@ export class Arena {
       const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
       const w = turned ? b.d * deep : b.w * wide;
       const d = turned ? b.w * wide : b.d * deep;
-      const hp = Math.round(b.hp * Math.sqrt(wide * deep) * tall);
+      const hp = s.hp ?? Math.round(b.hp * Math.sqrt(wide * deep) * tall);
       const corners = [-1, 1].flatMap((i) => [-1, 1].map((j) => terrain.height(s.x + (i * w * cos + j * d * sin) / 2, s.z + (j * d * cos - i * w * sin) / 2)));
       const h = b.h * tall;
       return {
         id, kind: s.kind, name: b.name, turned, yaw, cos, sin, hangs: s.kind === 'deck', x: s.x, y: s.top === undefined ? Math.min(...corners) : s.top - h, z: s.z, w, d, h, wide, tall, deep,
-        hp, maxHp: hp, team: s.team ?? null, tag: s.tag ?? '', dead: false,
+        hp, maxHp: hp, team: s.team ?? null, tag: s.tag ?? '', dead: false, open: s.open ?? false,
       };
     });
     this.seen = new Uint32Array(this.buildings.length);
@@ -142,7 +155,7 @@ export class Arena {
   /** Building whose footprint, grown by `pad`, covers the point and whose roof is above `y`. */
   obstacle(x: number, z: number, y: number, pad: number): Building | null {
     for (const b of this.around(x, z)) {
-      if (b.dead || b.y + b.h <= y + 1 || (b.hangs && y + HEADROOM < b.y) || !covers(b, x, z, pad)) continue;
+      if (b.dead || b.open || b.y + b.h <= y + 1 || (b.hangs && y + HEADROOM < b.y) || !covers(b, x, z, pad)) continue;
       return b;
     }
     return null;
@@ -150,13 +163,24 @@ export class Arena {
 
   /** Height of the surface under a mech at height `y`: the terrain, or a roof it stands on. */
   ground(x: number, z: number, y: number): number {
-    let h = this.terrain.height(x, z);
+    const inside = this.terrain.indoors(x, z, y);
+    let h = inside || !this.terrain.works ? this.terrain.height(x, z) : this.terrain.surface(x, z);
     for (const b of this.around(x, z)) {
       const top = b.y + b.h;
-      if (b.dead || top > y + 1 || top <= h) continue;
+      if (b.dead || b.open || top > y + 1 || top <= h) continue;
       if (covers(b, x, z, 0)) h = top;
     }
     return h;
+  }
+
+  /** Whether a body would touch the walls or the ceiling of a room under the ground, or stand on land that is closed. */
+  cramped(x: number, z: number, y: number, radius: number, height: number): boolean {
+    const { terrain } = this;
+    if (!terrain.works) return false;
+    if (terrain.works.closed?.(x, z)) return true;
+    const ceiling = terrain.ceiling(x, z, y);
+    if (y + height > ceiling) return true;
+    return SIDES.some(([i, j]) => terrain.solid(x + i * radius, z + j * radius) && y < terrain.surface(x + i * radius, z + j * radius));
   }
 
   /** First thing a ray meets: ground or a building. `d` must be a unit vector. */
@@ -170,7 +194,7 @@ export class Arena {
     const next = (start: number, dir: number, cell: number) => (dir > 0 ? ((cell + 1) * SQUARE - start) / dir : dir < 0 ? (cell * SQUARE - start) / dir : Infinity);
     for (let t = 0; t <= (best ?? max);) {
       for (const b of this.squares.get(i * 4096 + j) ?? NONE) {
-        if (b.dead || this.seen[b.id] === ray) continue;
+        if (b.dead || b.open || this.seen[b.id] === ray) continue;
         this.seen[b.id] = ray;
         const hit = rayBox(o, d, b, best ?? max);
         if (hit === null) continue;
@@ -207,7 +231,9 @@ export class Arena {
 
   private rayTerrain(o: Vec3, d: Vec3, max: number): number | null {
     const { terrain } = this;
-    const above = (t: number) => o.y + d.y * t - terrain.height(o.x + d.x * t, o.z + d.z * t);
+    const above = terrain.works
+      ? (t: number) => terrain.clearance(o.x + d.x * t, o.y + d.y * t, o.z + d.z * t)
+      : (t: number) => o.y + d.y * t - terrain.height(o.x + d.x * t, o.z + d.z * t);
     const step = 3;
     for (let t = Math.min(step, max); ; t = Math.min(t + step, max)) {
       if (d.y >= 0 && o.y + d.y * t > terrain.highest) return null;
@@ -329,7 +355,7 @@ export class Arena {
       for (let i = 0; i < n; i++) {
         const x = this.centre(i);
         const z = this.centre(j);
-        if (!this.inside(x, z)) continue;
+        if (!this.inside(x, z) || terrain.works?.closed?.(x, z)) continue;
         let steep = 0;
         for (let k = -6; k <= 6; k += 6) {
           steep = Math.max(
@@ -342,7 +368,7 @@ export class Arena {
       }
     }
     for (const b of this.buildings) {
-      if (b.dead) continue;
+      if (b.dead || b.open) continue;
       if (b.hangs && b.y > terrain.height(b.x, b.z) + HEADROOM) continue;
       const pad = 5;
       const reach = Math.hypot(b.w, b.d) / 2 + pad;

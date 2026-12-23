@@ -57,13 +57,21 @@ export interface Unit {
   tag: string;
   /** Seconds since destruction; null while alive. */
   deadFor: number | null;
-  /** Equipment used by hand: how far it is charged, seconds it still works, damage the shield still takes. */
-  device: DeviceId | null;
-  charge: number;
-  active: number;
+  /** Out of the fight, but not a wreck: the pilot is gone or has given up, and the machine stays where it is. */
+  disabled: boolean;
+  /** Seconds since it lost both legs and fell; null while it stands. */
+  fallen: number | null;
+  /** Seconds that a fallen one has had nobody to shoot at, and who brought it down */
+  idle: number;
+  felledBy: Unit | null;
+  /** Equipment used by hand: how far each piece is charged and seconds it still works. */
+  devices: Partial<Record<DeviceId, { charge: number; active: number }>>;
+  /** Damage the shield still takes */
   shield: number;
   /** The reactor runs at low power: slow, badly cooled, hard to notice. */
   silent: boolean;
+  /** The headlight is on. */
+  lamp: boolean;
   /** Light and heat of the last shots, 0..1. */
   flare: number;
   /** Time until the interceptor can shoot again. */
@@ -90,7 +98,7 @@ const mount = (slot: Hardpoint, id: WeaponId): Mount =>
 function base(id: number, team: Team, chassis: Chassis, mech: MechState) {
   return {
     id, team, player: false, chassis, mech, heat: 0, shutdown: false, target: null, lock: 0, power: 1, tag: '',
-    deadFor: null, intercept: 0, device: null, charge: 1, active: 0, shield: 0, silent: false, flare: 0, ai: null, hologram: null, stagger: 0, lunge: 0, cargo: false, aim: { x: mech.x, y: mech.y + 6, z: mech.z - 100 },
+    deadFor: null, disabled: false, fallen: null, idle: 0, felledBy: null, intercept: 0, devices: {}, shield: 0, silent: false, lamp: false, flare: 0, ai: null, hologram: null, stagger: 0, lunge: 0, cargo: false, aim: { x: mech.x, y: mech.y + 6, z: mech.z - 100 },
   };
 }
 
@@ -108,7 +116,7 @@ export function createMechUnit(
   }
   return {
     ...base(id, team, chassis, createMech(arena, at.x, at.z, heading)),
-    name: chassis.name, loadout, mounts, sections, modules: loadout.modules, device: loadout.modules.find(isDevice) ?? null,
+    name: chassis.name, loadout, mounts, sections, modules: loadout.modules, devices: Object.fromEntries(loadout.tools.filter(isDevice).map((d) => [d, { charge: 1, active: 0 }])),
     mobility: { chassis, maxSpeed: stats.speed, jetTime: stats.jetTime, jetThrust: stats.jetThrust * (arena.gravity / 14) ** 0.5 },
     heatCap: stats.heatCap, cooling: stats.cooling * coolingFactor,
     coolant: loadout.modules.includes('coolant') ? 2 : 1,
@@ -118,6 +126,8 @@ export function createMechUnit(
 export const VEHICLE_WEAPONS: Record<VehicleId, WeaponId[]> = {
   tank: ['cannonL', 'rockets6'], truck: ['guided10'], scout: ['gun'], turret: ['laserL', 'rockets6'], flak: ['cannonL', 'cannonL', 'guided10'], heli: ['gun', 'rockets6'], apc: ['gun'],
 };
+/** Head with the guns on top of a tower; `ct` is its base. Without the head it stands there harmless, without the base all of it falls. */
+const TOWER_HEAD: Partial<Record<VehicleId, [armor: number, core: number]>> = { turret: [22, 10], flak: [23, 11] };
 const VEHICLE_ARMOR: Record<VehicleId, [armor: number, core: number]> = { tank: [15, 8], truck: [10, 7], scout: [4, 4], apc: [9, 7], turret: [34, 14], flak: [28, 12], heli: [7, 6] };
 
 export function createVehicle(id: number, team: Team, kind: VehicleId, arena: Arena, at: Vec2, heading: number): Unit {
@@ -125,7 +135,7 @@ export function createVehicle(id: number, team: Team, kind: VehicleId, arena: Ar
   return {
     ...base(id, team, chassis, createMech(arena, at.x, at.z, heading)),
     name: chassis.name, loadout: null, modules: kind === 'flak' ? ['interceptor'] : [],
-    sections: { ct: section(...VEHICLE_ARMOR[kind]) },
+    sections: { ct: section(...VEHICLE_ARMOR[kind]), ...(TOWER_HEAD[kind] && { head: section(...TOWER_HEAD[kind]) }) },
     mounts: chassis.hardpoints.map((slot, i) => mount(slot, VEHICLE_WEAPONS[kind][i]!)),
     mobility: { chassis, maxSpeed: chassis.speed, jetTime: 0, jetThrust: 0 },
     heatCap: 60, cooling: 6, coolant: 0,
@@ -133,14 +143,21 @@ export function createVehicle(id: number, team: Team, kind: VehicleId, arena: Ar
 }
 
 export const alive = (u: Unit) => u.deadFor === null;
+/** Whether shots and machines run into it. */
+export const solid = (u: Unit) => alive(u) || u.disabled;
+export const working = (u: Unit, id: DeviceId) => (u.devices[id]?.active ?? 0) > 0;
 /** Hidden from everyone who is not close. */
-export const cloaked = (u: Unit) => u.device === 'cloak' && u.active > 0;
+export const cloaked = (u: Unit) => working(u, 'cloak');
 /** From how near a cloaked unit is noticed: whoever stands still can be much nearer than whoever runs. */
 export const cloakReach = (u: Unit) => 14 + 31 * Math.min(1, Math.abs(u.mech.speed) / 22) * (u.silent ? 0.6 : 1);
 export const sectionAlive = (u: Unit, s: SectionId) => (u.sections[s]?.core ?? 0) > 0;
 export const mountAlive = (u: Unit, m: Mount) => sectionAlive(u, m.slot.section);
-/** How much lower a sneaking unit stands, in metres */
-const lowered = (u: Unit) => u.mech.crouch * DUCK * u.chassis.hip;
+/** Height of the hips above the ground when the legs are gone, as a share of the usual one, and seconds of the fall */
+const FALLEN = { hip: 0.3, time: 0.75 } as const;
+/** How far it has fallen after losing both legs, 0..1 */
+export const fall = (u: Unit) => (u.fallen === null ? 0 : Math.min(1, u.fallen / FALLEN.time) ** 2);
+/** How much lower a sneaking or a fallen unit is, in metres */
+export const lowered = (u: Unit) => u.chassis.hip * Math.max(u.mech.crouch * DUCK, fall(u) * (1 - FALLEN.hip));
 /** Point to aim at: the middle of the torso. */
 export const centre = (u: Unit): Vec3 => ({ x: u.mech.x, y: u.mech.y + u.chassis.height * 0.66 - lowered(u), z: u.mech.z });
 
@@ -179,9 +196,12 @@ export const muzzle = (u: Unit, m: Mount) =>
 /** Section hit by a shot that struck the unit at the given point. */
 /** `exact` is for aimed shots, which hit the head whenever they go there. */
 export function hitSection(u: Unit, at: Vec3, random: () => number, exact = false): SectionId {
-  if (u.chassis.kind !== 'mech') return 'ct';
   const m = u.mech;
-  const h = clamp((at.y - m.y) / (u.chassis.height - lowered(u)), 0, 1);
+  // The head of a tower begins where it turns.
+  if (u.chassis.kind !== 'mech') return sectionAlive(u, 'head') && at.y - m.y > u.chassis.hip ? 'head' : 'ct';
+  const share = clamp((at.y - m.y) / (u.chassis.height - lowered(u)), 0, 1);
+  // Of a fallen one only the body is left to hit.
+  const h = u.fallen === null ? share : 0.45 + share * 0.55;
   const legs = h < 0.45;
   const yaw = m.heading + (legs ? 0 : m.torsoYaw);
   const side = ((at.x - m.x) * Math.cos(yaw) - (at.z - m.z) * Math.sin(yaw)) / u.chassis.radius;
@@ -195,7 +215,7 @@ export function hitSection(u: Unit, at: Vec3, random: () => number, exact = fals
   if ((s === 'la' || s === 'ra') && !sectionAlive(u, s)) s = s === 'la' ? 'lt' : 'rt';
   if (s === 'll' && !sectionAlive(u, 'll')) s = 'rl';
   if (s === 'rl' && !sectionAlive(u, 'rl')) s = 'll';
-  if ((s === 'lt' || s === 'rt') && !sectionAlive(u, s)) s = 'ct';
+  if ((s === 'lt' || s === 'rt' || s === 'head') && !sectionAlive(u, s)) s = 'ct';
   return s;
 }
 

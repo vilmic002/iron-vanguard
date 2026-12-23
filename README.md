@@ -19,7 +19,7 @@ Push do `main` spustí testy a zverejní hru na GitHub Pages.
 
 Vetvy, ktoré majú niečo nové oproti `main`, sa dajú zahrať na https://vilmic002.github.io/iron-vanguard/preview/. Push do vetvy jej skúšobnú verziu obnoví (vetva musí obsahovať aktuálny `deploy.yml`, inak sa obnoví až pri ďalšom zverejnení). Každá má vlastný postup a nastavenia, oddelené od zverejnenej hry (`scripts/previews.mjs`).
 
-Zvuky, hlasy a hudba sú nahrávky v `src/audio`, vytvárajú ich `scripts/sounds.py`, `scripts/voice.py` a `scripts/music.py` (čo potrebujú, je napísané na začiatku každého). Po zmene hlášky treba znova spustiť `voice.py`. Texty sú v kóde po anglicky, slovenský preklad je v `src/i18n.ts`.
+Zvuky, hlasy a hudba sú nahrávky v `src/audio`, vytvárajú ich `scripts/sounds.py`, `scripts/voice.py` a `scripts/music.py` (čo potrebujú, je napísané na začiatku každého). Po zmene hlášky treba znova spustiť `voice.py`. Texty sú v kóde po anglicky, slovenský preklad je v `src/i18n.ts` a zatiaľ sa nedopĺňa ani nepoužíva.
 
 ## Ovládanie
 
@@ -29,11 +29,12 @@ Zvuky, hlasy a hudba sú nahrávky v `src/audio`, vytvárajú ich `scripts/sound
 | Mierenie trupom | pravá páčka | šípky |
 | Vycentrovať trup | R3 | X |
 | Zbrane (jedna na každom tlačidle) | RT LT LB B | J K L U |
-| Druhá sada zbraní / kruh zbraní | RB / podržať RB | E / podržať I |
+| Druhá sada zbraní / kruh nástrojov | RB / podržať RB | E / podržať I |
 | Skokové motory | A (držať) | medzerník |
 | Vypustiť chladivo | D-pad ← (držať) | F |
 | Vybrať cieľ / cieľ, na ktorý mierim | X / podržať X | T / G |
 | Kokpit alebo pohľad zvonka | Y | C |
+| Použiť vybraný nástroj / podpora zhora | D-pad ↓ / podržať D-pad ↓ | 2 / – |
 | Priblíženie / tempomat | L3 / podržať L3 | Z / V |
 | Nočné videnie, termovízia / výkon | View / podržať View | N / P |
 | Wingman: útoč, za mnou, stoj, voľne | D-pad ↑ ↓ ← → | 1 2 3 4 |

@@ -38,6 +38,63 @@ const SHAPES: Record<BuildingKind, () => Parts> = {
     const { w, d, h } = BUILDINGS.pier;
     return { metal: new ShapeBuilder(6).box(w, h + 4, d * 0.8, [0, h / 2 - 2, 0], { color: CONCRETE, bevel: 0.5 }).box(w * 2.5, 2.2, d, [0, h - 1.1, 0], { color: 0x98948a, bevel: 0.4 }).box(w * 1.2, 1.6, d * 1.2, [0, 0.4, 0], { color: 0x86827a, bevel: 0.3 }).build() };
   },
+  gate() {
+    const { w, d, h } = BUILDINGS.gate;
+    const b = new ShapeBuilder(8).box(w, h, d * 0.6, [0, h / 2, 0], { color: 0x5c646a, bevel: 0.3 });
+    // Two leaves with heavy ribs, and warning stripes along the seam
+    for (const s of [-1, 1]) for (let i = 0; i < 4; i++) b.box(w * 0.44, 2.2, d, [s * w * 0.25, 4 + i * 6.2, 0], { color: i % 2 ? 0x4a5258 : 0x6c757b, bevel: 0.4 });
+    for (let i = 0; i < 9; i++) b.box(3, 1.5, d + 0.3, [0, 1.5 + i * 3, 0], { color: i % 2 ? 0xc89a28 : 0x26282a, bevel: 0.1 });
+    const glow = new ShapeBuilder();
+    for (const s of [-1, 1]) for (const f of [-1, 1]) glow.box(0.7, 5, 0.2, [s * w * 0.44, 14, f * (d / 2 + 0.1)], { color: 0xff5a20 });
+    return { metal: b.build(), glow: glow.build() };
+  },
+  door() {
+    const { w, d, h } = BUILDINGS.door;
+    const b = new ShapeBuilder(8).box(w, h, d * 0.6, [0, h / 2, 0], { color: 0x747e84, bevel: 0.3 });
+    for (let i = -2; i <= 2; i++) b.box(1.6, h * 0.94, d, [i * w * 0.19, h / 2, 0], { color: 0x525a60, bevel: 0.3 });
+    for (let i = 0; i < 12; i++) b.box(w / 12, 1.6, d * 0.8, [(i - 5.5) * (w / 12), 0.9, 0], { color: i % 2 ? 0xc89a28 : 0x26282a, bevel: 0.05 });
+    const glow = new ShapeBuilder();
+    for (const f of [-1, 1]) glow.box(w * 0.5, 0.6, 0.2, [0, h * 0.62, f * (d / 2 + 0.1)], { color: 0xffa030 });
+    return { metal: b.build(), glow: glow.build() };
+  },
+  crack() {
+    // Bare concrete that has burst; light comes through from behind.
+    const { w, d, h } = BUILDINGS.crack;
+    const b = new ShapeBuilder(9);
+    const glow = new ShapeBuilder();
+    const random = createRandom(9);
+    const seam = Array.from({ length: 8 }, () => (random() - 0.5) * 9);
+    for (let i = 0; i < 7; i++) {
+      const [y, s] = [(i + 0.5) * (h / 7), h / 7];
+      const [left, right] = [seam[i]! - 0.4 - random(), seam[i]! + 0.4 + random()];
+      b.box(left + w / 2, s, d * (0.5 + random() * 0.4), [(left - w / 2) / 2, y, 0], { color: i % 2 ? 0x8a8378 : 0x7c766c, bevel: 0.25 });
+      b.box(w / 2 - right, s, d * (0.5 + random() * 0.4), [(right + w / 2) / 2, y, 0], { color: i % 2 ? 0x7c766c : 0x8a8378, bevel: 0.25 });
+      glow.box(right - left, s, 0.3, [(left + right) / 2, y, 0], { color: 0xd8a860 });
+    }
+    for (const f of [-1, 1]) for (let i = 0; i < 6; i++) b.box(1 + random() * 2.4, 0.8 + random() * 1.4, 1 + random() * 1.6, [seam[0]! + (random() - 0.5) * 14, 0.4, f * (d / 2 + 0.6)], { color: 0x6e685e, rot: [random(), random() * 3, 0] });
+    return { metal: b.build(), glow: glow.build() };
+  },
+  console() {
+    const b = new ShapeBuilder(3).box(4, 2.6, 2, [0, 1.3, 0], { color: 0x4c545a, top: [0.9, 0.7], bevel: 0.15 }).box(3.4, 1.8, 0.5, [0, 3.5, 0], { color: 0x33393e, bevel: 0.1 });
+    return { metal: b.build(), glow: new ShapeBuilder().box(2.9, 1.3, 0.62, [0, 3.5, 0], { color: 0x38ff9a }).box(0.25, 5, 0.25, [1.9, 6, 0], { color: 0x38ff9a }).build() };
+  },
+  pillar() {
+    const { w, d, h } = BUILDINGS.pillar;
+    const b = new ShapeBuilder(8).box(w * 0.72, h, d * 0.72, [0, h / 2, 0], { color: 0x868c90, bevel: 0.8 }).box(w, 4, d, [0, 2, 0], { color: 0x6a7074, bevel: 0.5 }).box(w * 1.1, 3, d * 1.1, [0, h - 1.5, 0], { color: 0x5a6064, bevel: 0.4 });
+    for (let i = 0; i < 4; i++) b.box(w * 0.76, 0.8, d * 0.76, [0, 5 + i * 0.9 * 2, 0], { color: i % 2 ? 0x26282a : 0xb88c28, bevel: 0.05 });
+    const glow = new ShapeBuilder();
+    for (const s of [-1, 1]) glow.box(0.3, 14, 1.2, [s * w * 0.37, 20, 0], { color: 0xbfe6ff }).box(1.2, 14, 0.3, [0, 20, s * d * 0.37], { color: 0xbfe6ff });
+    return { metal: b.build(), glow: glow.build() };
+  },
+  vat() {
+    const { w, h } = BUILDINGS.vat;
+    const r = w / 2 - 0.4;
+    const b = new ShapeBuilder(5).cylinder(r + 0.3, 2.4, [0, 1.2, 0], { color: 0x5a6268, sides: 18 }).cylinder(r + 0.3, 2, [0, h - 1, 0], { color: 0x5a6268, sides: 18 });
+    for (let i = 0; i < 6; i++) b.box(0.4, h - 3, 0.4, [Math.cos(i * 1.047) * r, h / 2, Math.sin(i * 1.047) * r], { color: 0x3c4348 });
+    // Something is floating in there.
+    b.box(1.8, 5, 1.4, [0, h * 0.52, 0], { color: 0x1c2a22, top: [0.6, 0.7], bevel: 0.4 });
+    return { metal: b.build(), glow: new ShapeBuilder().cylinder(r - 0.5, h - 4.4, [0, h / 2, 0], { color: 0x2c9c5c, sides: 18 }).build() };
+  },
   towerB() {
     const { w, d, h } = BUILDINGS.towerB;
     return {
@@ -212,6 +269,7 @@ const SHAPES: Record<BuildingKind, () => Parts> = {
 };
 
 const FALL_TIME = 2.2;
+const DOOR_TIME = 1.6;
 
 /** All buildings of a map, drawn in a few instanced batches. Destroyed ones sink into rubble. */
 export class Buildings {
@@ -220,11 +278,15 @@ export class Buildings {
   private readonly slots = new Map<number, { batch: Detail; item: Item }[]>();
   private readonly batches: Detail[] = [];
   private readonly falling: { b: Building; age: number }[] = [];
+  /** Doors on their way, and how far each of them is up, 0..1 */
+  private readonly moving: Building[] = [];
+  private readonly raised = new Map<number, number>();
   private readonly rubble: InstancedMesh;
   private rubbleCount = 0;
 
   /** Colours of windows and signs, which the thermal view turns down */
   readonly lights: readonly Color[];
+  private readonly full: readonly Color[];
 
   constructor(arena: Arena, night: boolean) {
     const office = facadeSurface('office');
@@ -240,6 +302,7 @@ export class Buildings {
       glow: new MeshBasicMaterial({ vertexColors: true, color: night ? new Color(1.6, 1.6, 1.6) : new Color(0.8, 0.8, 0.8) }),
     };
     this.lights = [materials.office, materials.flat].map((m) => (m as MeshStandardMaterial).emissive).concat((materials.glow as MeshBasicMaterial).color);
+    this.full = this.lights.map((c) => c.clone());
     const kinds = new Map<BuildingKind, Building[]>();
     for (const b of arena.buildings) kinds.set(b.kind, [...(kinds.get(b.kind) ?? []), b]);
     for (const [kind, list] of kinds) {
@@ -264,6 +327,16 @@ export class Buildings {
     this.group.add(this.rubble);
   }
 
+  /** Signs and lamps on buildings go dim without power; `share` 1 is their full light. */
+  dim(share: number): void {
+    this.lights.forEach((c, i) => c.copy(this.full[i]!).multiplyScalar(share));
+  }
+
+  /** Raise or lower a door; it slides up into the rock. */
+  slide(b: Building): void {
+    if (!this.moving.includes(b)) this.moving.push(b);
+  }
+
   /** Finer models for what is close to the player */
   look(watcher: Watcher): void {
     for (const batch of this.batches) batch.update(watcher);
@@ -272,7 +345,7 @@ export class Buildings {
   private pose(b: Building, scale: number): Matrix4 {
     const tilt = (1 - scale) * 0.12;
     return new Matrix4().compose(
-      new Vector3(b.x, b.y - (1 - scale) * b.h * 0.25, b.z),
+      new Vector3(b.x, b.y - (1 - scale) * b.h * 0.25 + (this.raised.get(b.id) ?? (b.open ? 1 : 0)) * b.h * 0.94, b.z),
       new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), b.yaw + (b.turned ? Math.PI / 2 : 0))
         .premultiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0.6).normalize(), tilt)),
       new Vector3(b.wide, Math.max(0.0001, scale * b.tall), b.deep),
@@ -303,6 +376,13 @@ export class Buildings {
   }
 
   update(dt: number): void {
+    for (const b of [...this.moving]) {
+      const up = this.raised.get(b.id) ?? (b.open ? 0 : 1);
+      const next = Math.max(0, Math.min(1, up + (b.open ? dt : -dt) / DOOR_TIME));
+      this.raised.set(b.id, next);
+      if (!b.dead) this.place(b, 1);
+      if (b.dead || next === (b.open ? 1 : 0)) this.moving.splice(this.moving.indexOf(b), 1);
+    }
     for (let i = this.falling.length - 1; i >= 0; i--) {
       const f = this.falling[i]!;
       f.age += dt;

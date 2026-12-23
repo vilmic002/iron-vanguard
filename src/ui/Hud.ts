@@ -1,15 +1,16 @@
 import { t } from '../i18n';
 import type { Vision } from '../gfx/Filter';
 import { LENS } from '../gfx/World';
-import { FLYOVER, INTRO, DROP, BOOT } from '../gfx/cinema';
+import { FLYOVER, INTRO, DROP, BOOT, REPORTS } from '../gfx/cinema';
 import { CABINS, MONITORS, type Layout, type MonitorId } from '../gfx/layouts';
 import { dyed, type Shape } from '../gfx/silhouette';
-import { BARRAGE, BOMBS, MINES, SPECIALS, SUPPORT, SUPPORT_CHARGES, type SupportId } from '../sim/abilities';
+import { BARRAGE, BOMBS, DECOY, MINES, SPECIALS, SUPPORT, SUPPORT_CHARGES, type SupportId } from '../sim/abilities';
 import { FADE, SCAN, type Contact } from '../sim/contacts';
 import { chart } from './chart';
-import { CLOAK_START, DEVICES, MODULES, SHIELD } from '../sim/loadout';
+import { GEAR, SHIELD } from '../sim/loadout';
 import { groupLabel, setLabel, usesRightBumper } from '../input/layout';
 import { GROUPS, SET_NAMES, buttonOf } from '../sim/sets';
+import { TOOLS, supportsOf, toolState, toolsOf, type ToolId } from '../sim/tools';
 import { spoke } from './wheel';
 import type { Battle, BattleEvent, Objective } from '../sim/battle';
 import { standing } from '../sim/infantry';
@@ -17,7 +18,7 @@ import { SECTION_NAMES, type ChassisId, type SectionId } from '../sim/chassis';
 import { awake } from '../sim/sparring';
 import { CURIOUS, HUNTER, signature } from '../sim/stealth';
 import type { MissionDef } from '../sim/missions';
-import { cloakReach, cloaked, alive, centre, condition, mountAlive, type Mount, type Order, type Unit } from '../sim/unit';
+import { cloakReach, cloaked, alive, centre, condition, mountAlive, working, type Mount, type Order, type Unit } from '../sim/unit';
 import { bearing, clamp, distance2d, wrapAngle, type Vec2, type Vec3 } from '../sim/vec';
 
 /** Colour of the instruments, which differs from mech to mech: full, half and faint; then title bar, letters on it, glass */
@@ -78,8 +79,8 @@ export interface HudState {
   hints: boolean;
   /** The map covers the screen and the battle waits. */
   map: boolean;
-  /** The open weapon wheel and the weapon that is pointed at */
-  wheel: { slot: string | null } | null;
+  /** The open tool wheel and the tool that is pointed at */
+  wheel: { tool: ToolId } | null;
   /** Place and kind of support that is being aimed from above */
   aim: { x: number; z: number; kind: SupportId; line: number; drawing: boolean; cursor: Vec2; view: number } | null;
   supports: SupportId[];
@@ -89,6 +90,8 @@ export interface HudState {
 }
 
 const PARTS: Record<SectionId, string> = { head: 'HEAD', ct: 'CENTRE TORSO', lt: 'LEFT TORSO', rt: 'RIGHT TORSO', la: 'LEFT ARM', ra: 'RIGHT ARM', ll: 'LEFT LEG', rl: 'RIGHT LEG' };
+/** The two parts of a tower */
+const TOWER_PARTS: Partial<Record<SectionId, string>> = { head: 'GUNS', ct: 'BASE' };
 
 /** The goal of the moment first, then what else is to be done, at last what is settled. */
 const rank = (o: Objective) => (o.state !== 'active' ? 3 : o.step ? 0 : o.bonus ? 2 : 1);
@@ -120,6 +123,8 @@ export class Hud {
   private hits: { angle: number; age: number }[] = [];
   private hitMark = 9;
   private killMark = 9;
+  /** How the last enemy was beaten */
+  private beaten = '';
   /** Whether the last hit went through the armor. */
   private hard = false;
   /** Parts of the target that were hit a moment ago. */
@@ -190,11 +195,12 @@ export class Hud {
       else if (e.type === 'order') this.ordered = 0;
       else if (e.type === 'denied') this.say(e.text, AMBER);
       else if (e.type === 'notice') this.say(e.text, '#fff');
+      else if (e.type === 'toppled' && e.unit.team === 1) this.say('LEGS DESTROYED', '#fff');
       else if (e.type === 'marked') this.say(e.on ? t('{0} marked', t(e.unit.name)) : 'MARK REMOVED', '#fff');
       else if (e.type === 'staggered' && e.unit !== player) this.say('KNOCKED OFF BALANCE', '#fff');
       if ((e.type === 'fire' || e.type === 'swing') && e.unit === player && e.spec.level !== undefined) this.force = { level: e.spec.level, age: 0 };
       if (e.type === 'denied' || e.type === 'notice' || e.type === 'marked' || e.type === 'staggered') continue;
-      else if (e.type === 'section' && e.unit === player.target) this.say(t('{0} destroyed', t(SECTION_NAMES[e.section])), AMBER);
+      else if (e.type === 'section' && e.unit === player.target && e.unit.chassis.kind === 'mech') this.say(t('{0} destroyed', t(SECTION_NAMES[e.section])), AMBER);
       else if (e.type === 'impact' && e.owner === player && e.target) {
         if (this.hitMark > 0.1 || e.breach) this.hard = e.breach || e.target.sections[e.section!]!.armor <= 0;
         this.hitMark = 0;
@@ -206,7 +212,10 @@ export class Hud {
         const m = player.mech;
         this.hits.push({ angle: bearing(m, e.owner.mech) - m.heading - m.torsoYaw, age: 0 });
         if (this.hits.length > 5) this.hits.shift();
-      } else if (e.type === 'destroyed' && e.unit.team === 1) this.killMark = 0;
+      } else if ((e.type === 'destroyed' || e.type === 'disabled') && e.unit.team === 1) {
+        this.killMark = 0;
+        this.beaten = e.type !== 'disabled' ? 'TARGET DESTROYED' : e.cause === 'pilot' ? 'PILOT ELIMINATED' : e.cause === 'guns' ? 'TOWER DISARMED' : 'ENEMY SURRENDERED';
+      }
     }
   }
 
@@ -273,11 +282,12 @@ export class Hud {
     const { player } = battle;
     this.inside = s.inside;
     this.shape = s.shape;
-    if (player.active > 0 && (player.device === 'shield' || player.device === 'cloak')) {
+    const shielded = working(player, 'shield');
+    if (shielded || cloaked(player)) {
       // A coloured rim shows from inside that the shield or the cloak works.
       const g = c.createRadialGradient(w / 2, h / 2, h * 0.5, w / 2, h / 2, w * 0.56);
       g.addColorStop(0, 'rgba(0,0,0,0)');
-      g.addColorStop(1, player.device === 'shield' ? `rgba(60,140,255,${0.14 + 0.3 * (player.shield / SHIELD)})` : 'rgba(120,190,200,.3)');
+      g.addColorStop(1, shielded ? `rgba(60,140,255,${0.14 + 0.3 * (player.shield / SHIELD)})` : 'rgba(120,190,200,.3)');
       c.fillStyle = g;
       c.fillRect(0, 0, w, h);
     }
@@ -297,13 +307,13 @@ export class Hud {
     this.paint('right', s.inside, 4, 3, (r) => this.status(r, battle, s.hints));
     this.paint('weapons', s.inside, 4, 1, (r) => this.weapons(r, battle));
     this.paint('tasks', s.inside, 4, 3, (r) => this.tasks(r, battle));
-    const modes = [s.cruise && 'CRUISE', s.vision === 1 && 'NIGHT VISION', s.vision === 2 && 'THERMAL', player.silent && 'SNEAKING', player.active > 0 && ({ shield: 'SHIELD', cloak: 'CLOAKED', repair: 'REPAIRING', emp: '', smoke: 'SMOKE' } as const)[player.device!],
+    const modes = [s.cruise && 'CRUISE', s.vision === 1 && 'NIGHT VISION', s.vision === 2 && 'THERMAL', player.silent && 'SNEAKING', player.lamp && 'HEADLIGHT', ...(['shield', 'cloak', 'repair', 'smoke'] as const).map((d) => working(player, d) && ({ shield: 'SHIELD', cloak: 'CLOAKED', repair: 'REPAIRING', smoke: 'SMOKE' } as const)[d]),
       battle.kit.working > 0 && SPECIALS[player.chassis.id as ChassisId].short, battle.contacts.scanning > 0 && 'SCANNING'].filter((m): m is Exclude<typeof m, false> => !!m);
     // From how near the cloak is of no use
     const near = cloaked(player) ? ` < ${Math.round(cloakReach(player))} m` : '';
     if (modes.length) this.text(modes.map((m) => t(m)).join('  ·  ') + near, w / 2, h * 0.67, 9, AMBER, 'center');
     c.globalAlpha = 1;
-    if (s.wheel) this.chooser(battle, s.wheel.slot);
+    if (s.wheel) this.chooser(battle, s.wheel.tool);
     this.radio();
     this.warnings(battle);
     if (s.intro !== null) this.boot(s.intro - FLYOVER - DROP);
@@ -524,6 +534,17 @@ export class Hud {
       c.fillStyle = '#fff';
       if (near) c.fillRect(x - 0.8, y - 0.8, 1.6, 1.6);
     }
+    for (const d of b.decoys) {
+      const [x, y, near] = spot(d);
+      if (!near) continue;
+      this.poly(AMBER, x, y - 3, x + 3, y, x, y + 3, x - 3, y);
+      const k = (d.age / DECOY.gap) % 1;
+      c.strokeStyle = `rgba(255,192,74,${0.8 * (1 - k)})`;
+      c.lineWidth = 1.2;
+      c.beginPath();
+      c.arc(x, y, 3 + k * 9, 0, 7);
+      c.stroke();
+    }
     if (b.contacts.scanning > 0) {
       const wave = ((SCAN.time - b.contacts.scanning) * 0.8) % 1;
       c.strokeStyle = `rgba(160,255,190,${0.8 * (1 - wave)})`;
@@ -568,7 +589,7 @@ export class Hud {
       c.globalAlpha = base * alpha;
       c.drawImage(picture, x, y, w, h);
     };
-    const whole = u.chassis.kind !== 'mech';
+    const whole = !u.sections.head;
     for (const id of ['ct', 'lt', 'rt', 'head', 'll', 'rl', 'la', 'ra'] as const) {
       const s = u.sections[id];
       if (!s || !shape.parts[id]) continue;
@@ -621,7 +642,8 @@ export class Hud {
     const { c } = this;
     const { player: u } = b;
     const { w } = r;
-    const step = Math.min(14, (r.h - 15) / (u.mounts.length + (u.device ? 1 : 0)));
+    const device = b.quick;
+    const step = Math.min(14, (r.h - 15) / (u.mounts.length + (device ? 1 : 0)));
     const size = Math.min(10, step - 1);
     this.panel(r);
     this.text(SET_NAMES[b.set]!, r.x + 42, r.y + 6.5, 8.5, AMBER, 'left', true);
@@ -648,52 +670,48 @@ export class Hud {
       this.text(ok ? `${m.spec.range}` : 'LOST', r.x + w - 5, y, size - 0.5, ok && active && !near ? RED : color, 'right');
       if (!ok) this.line(color, 1, r.x + 41, y, r.x + w - 34, y);
     });
-    if (!u.device) return;
+    if (!device) return;
     const y = r.y + 13 + step * (u.mounts.length + 0.5);
-    const { time, reload } = DEVICES[u.device];
-    const on = u.active > 0;
-    const cloak = u.device === 'cloak';
-    const level = on ? u.active / time : u.charge;
-    const color = on ? BLUE : u.charge < (cloak ? CLOAK_START : 1) ? AMBER : GREEN;
+    const { state, level, text } = toolState(b, device);
+    const color = state === 'on' ? BLUE : state === 'waiting' ? AMBER : GREEN;
     this.text(usesRightBumper() ? 'Y' : 'X', r.x + 13, y, size - 0.5, color, 'center', true);
     c.fillStyle = FAINT;
     c.fillRect(r.x + 26, y - 4, 10, 8);
     c.fillStyle = color;
     c.fillRect(r.x + 26, y + 4 - 8 * level, 10, 8 * level);
-    this.text(MODULES[u.device].name, r.x + 42, y, size, color);
-    this.text(cloak && (on || u.charge < 1) ? `${Math.round(level * 100)} %` : on ? `${Math.ceil(u.active)} s` : u.charge < 1 ? `${Math.ceil((1 - u.charge) * reload)} s` : 'READY', r.x + w - 5, y, size - 0.5, color, 'right');
+    this.text(GEAR[device].name, r.x + 42, y, size, color);
+    this.text(text, r.x + w - 5, y, size - 0.5, color, 'right');
   }
 
-  /** The weapon wheel: all weapons around, what the buttons fire now in the middle. */
-  private chooser(b: Battle, chosen: string | null): void {
+  /** The tool wheel: everything the mech can use besides its weapons, with what is left or how long it recharges. */
+  private chooser(b: Battle, chosen: ToolId): void {
     const { c, w, h } = this;
-    const { player: u } = b;
-    const [x, y, radius] = [w / 2, h / 2, Math.min(140, h * 0.355)];
-    const set = u.loadout!.sets[b.set]!;
+    const tools = toolsOf(b.player);
+    const [x, y, radius] = [w / 2, h / 2, Math.min(140, h * 0.33)];
     c.fillStyle = 'rgba(0,8,5,.68)';
     c.fillRect(0, 0, w, h);
-    u.mounts.forEach((m, i) => {
-      const [dx, dy] = spoke(i, u.mounts.length);
-      const [bx, by] = [x + dx * radius * 1.35, y + dy * radius];
-      const [on, ok, button] = [m.slot.id === chosen, mountAlive(u, m), buttonOf(set, m.slot.id)];
+    tools.forEach((id, i) => {
+      const [dx, dy] = spoke(i, tools.length);
+      const [bx, by] = [x + dx * radius * 1.5, y + dy * radius];
+      const on = id === chosen;
+      const { state, level, text } = toolState(b, id);
+      const color = state === 'on' ? BLUE : state === 'ready' ? GREEN : AMBER;
       c.fillStyle = on ? '#3a3210' : 'rgba(4,24,14,.95)';
-      c.fillRect(bx - 56, by - 17, 112, 34);
-      c.strokeStyle = on ? AMBER : ok ? GREEN : '#8a4a40';
+      c.fillRect(bx - 66, by - 19, 132, 38);
+      c.strokeStyle = on ? AMBER : color;
       c.lineWidth = on ? 2.5 : 1;
-      c.strokeRect(bx - 56, by - 17, 112, 34);
-      this.text(m.spec.short, bx - 49, by - 7, 10.5, !ok ? '#8a4a40' : on ? AMBER : '#fff', 'left', true);
-      this.text(ok ? `${m.spec.range} m` : 'LOST', bx - 49, by + 8, 9, ok ? GREEN : '#c0563f');
-      if (button) this.text(groupLabel(button), bx + 49, by + 8, 10.5, '#fff', 'right', true);
+      c.strokeRect(bx - 66, by - 19, 132, 38);
+      this.text(TOOLS[id].name, bx - 59, by - 8, 10.5, on ? AMBER : '#fff', 'left', true);
+      this.text(text, bx - 59, by + 7, 9.5, color);
+      if (level < 1) this.bar(bx - 6, by + 5, 64, 4, level, color);
     });
-    this.text(SET_NAMES[b.set]!, x, y - 42, 12, AMBER, 'center', true);
-    GROUPS.forEach((g, i) => {
-      const m = b.mountOn(g);
-      const line = y - 22 + i * 15;
-      this.text(groupLabel(g), x - 50, line, 10, '#fff', 'left', true);
-      this.text(m ? m.spec.short : '—', x - 28, line, 10, m && m.slot.id === chosen ? AMBER : GREEN);
-    });
-    this.text(chosen ? 'PRESS ITS BUTTON' : 'RIGHT STICK: WEAPON', x, y + 45, 9, AMBER, 'center', true);
-    if (!usesRightBumper()) this.text(`X ${t(u.device ? MODULES[u.device].name : '—')}  ·  VIEW ${t('CAMERA')}`, x, h - this.inset.bottom - 8, 9, PALE, 'center');
+    const { name, text } = TOOLS[chosen];
+    c.fillStyle = 'rgba(2,14,9,.8)';
+    c.fillRect(x - 125, y - 27, 250, 58);
+    this.text(name, x, y - 14, 13, AMBER, 'center', true);
+    this.text(text, x, y + 3, 9, PALE, 'center');
+    this.text('USE IT WITH D-PAD ↓', x, y + 20, 9, GREEN, 'center', true);
+    if (!usesRightBumper()) this.text(`VIEW ${t('CAMERA')}`, x, h - this.inset.bottom - 8, 9, PALE, 'center');
   }
 
   /** Goals of the mission, and below them the wingman. */
@@ -771,11 +789,12 @@ export class Hud {
     const wait = (k: number, reload: number) => (k < 1 ? ` ${Math.ceil((1 - k) * reload)}` : '');
     const orders: Record<Order, string> = { free: 'FREE', attack: 'ATTACK', follow: 'FOLLOW', hold: 'HOLD' };
     const next = b.nextOrder;
+    const tool = toolState(b, b.tool);
     const tone = (ready: boolean, on = false) => (on ? BLUE : ready ? GREEN : AMBER);
     const rows: [number, number, string, string, string, string][] = [
       [0, -1, 'MARK', GREEN, `${t('SCAN')}${wait(kit.scan, SCAN.reload)}`, tone(kit.scan === 1, b.contacts.scanning > 0)],
       [1, 0, `${t('FLARES')} ${kit.flares}`, tone(kit.flares > 0, kit.flaring > 0), `${t(special.short)}${kit.working > 0 ? '' : wait(kit.special, special.reload)}`, tone(kit.special === 1, kit.working > 0)],
-      [0, 1, 'SNEAK', player.silent ? BLUE : GREEN, `${t('SUPPORT')} ${kit.support}`, tone(kit.support > 0)],
+      [0, 1, tool.state === 'ready' ? TOOLS[b.tool].name : `${t(TOOLS[b.tool].name)} ${t(tool.text)}`, tone(tool.state === 'ready', tool.state === 'on'), supportsOf(player).length ? `${t('SUPPORT')} ${kit.support}` : '—', tone(kit.support > 0)],
       !b.sparring ? [-1, 0, next ? orders[next] : '—', next ? GREEN : DIM, 'COOLANT', '#7fe4ff']
         : [-1, 0, player.target ? (awake(player.target) ? 'CEASE FIRE' : 'FIGHT ME') : '—', player.target ? GREEN : DIM, 'COOLANT', '#7fe4ff'],
     ];
@@ -788,7 +807,7 @@ export class Hud {
         c.fillStyle = i === dx && j === dy ? '#fff' : ink(0.28);
         c.fillRect(r.x + 7 + i * 4 - 1.8, y + step / 2 + j * 4 - 1.8, 3.6, 3.6);
       }
-      const size = Math.min(9, step * 0.46, (r.w - 32) / (Math.max(9, t(hold).length) * 0.61));
+      const size = Math.min(9, step * 0.46, (r.w - 32) / (Math.max(9, t(hold).length, t(tap).length - 3) * 0.61));
       this.text(tap, r.x + 18, y + step * 0.29, size, a, 'left', true);
       // A bar before the name stands for keeping it pressed.
       if (!hold) return;
@@ -1084,7 +1103,7 @@ export class Hud {
     const y = r.y + r.h - 7;
     const left = condition(target);
     this.text(`${Math.round(distance2d(b.player.mech, target.mech))} m`, box.x, y, 9.5, GREEN);
-    this.text(target.shutdown ? 'SHUT DOWN' : `${Math.round(left * 100)} %`, r.x + r.w - 5, y, 9.5, target.shutdown ? AMBER : this.health(left), 'right', true);
+    this.text(target.shutdown ? 'SHUT DOWN' : target.fallen !== null ? 'IMMOBILE' : `${Math.round(left * 100)} %`, r.x + r.w - 5, y, 9.5, target.shutdown || target.fallen !== null ? AMBER : this.health(left), 'right', true);
     if (b.player.mounts.some((m) => m.spec.shot === 'guided' && mountAlive(b.player, m))) {
       const locked = b.player.lock >= 1;
       this.bar(box.x + 46, y - 2, r.w - 96, 4, b.player.lock, locked ? RED : AMBER);
@@ -1129,7 +1148,7 @@ export class Hud {
     c.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
     if (!b.aimed || !b.aimedPart) return;
     const s = b.aimed.sections[b.aimedPart]!;
-    this.text(`${t(PARTS[b.aimedPart])} ${Math.round(((s.armor + s.core) / (s.maxArmor + s.maxCore)) * 100)} %`, x, y + 60, 10, AMBER, 'center', true);
+    this.text(`${t((b.aimed.chassis.kind === 'turret' && TOWER_PARTS[b.aimedPart]) || PARTS[b.aimedPart])} ${Math.round(((s.armor + s.core) / (s.maxArmor + s.maxCore)) * 100)} %`, x, y + 60, 10, AMBER, 'center', true);
   }
 
   /** The reticle changes with what lies under it: an enemy turns it red, with a name and a turning wheel. */
@@ -1210,7 +1229,7 @@ export class Hud {
       }
       c.globalAlpha = 1;
     }
-    if (this.killMark < 1.6) this.text('TARGET DESTROYED', x, y - 62, 14, AMBER, 'center', true);
+    if (this.killMark < 1.6) this.text(this.beaten, x, y - 62, 14, AMBER, 'center', true);
     else if (this.notice.age < 1.5) this.text(this.notice.text, x, y - 60, 11, this.notice.color, 'center', true);
     for (const e of this.hits) {
       c.strokeStyle = `rgba(255,70,40,${1 - e.age / 1.2})`;
@@ -1427,7 +1446,7 @@ export class Hud {
     const lines = ['REACTOR .......... ONLINE', 'SENSORS .......... ONLINE', 'WEAPONS .......... ONLINE', 'TORSO ............ UNLOCKED', 'ALL SYSTEMS NOMINAL'];
     this.c.globalAlpha = Math.min(1, (BOOT - time) * 2);
     lines.forEach((l, i) => {
-      const shown = t(l).slice(0, Math.max(0, Math.floor((time - 0.4 - i * 0.45) * 60)));
+      const shown = t(l).slice(0, Math.max(0, Math.floor((time - REPORTS[i]!) * 60)));
       this.text(shown, this.w / 2 - 100, this.h * 0.3 + i * 17, 12, i === lines.length - 1 ? AMBER : GREEN);
     });
     this.c.globalAlpha = 1;
