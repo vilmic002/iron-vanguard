@@ -402,13 +402,6 @@ function weaponShape(b: ShapeBuilder, g: ShapeBuilder, w: WeaponSpec, at: { x: n
   }
 }
 
-/** One weapon by itself, for the pictures in the workshop */
-export function weaponParts(w: WeaponSpec, p: Paint): { body: BufferGeometry; glow: BufferGeometry } {
-  const [b, g] = [new ShapeBuilder(), new ShapeBuilder()];
-  weaponShape(b, g, w, { x: 0, y: 0, z: 0 }, p);
-  return { body: b.build(), glow: g.build() };
-}
-
 const cache = new Map<string, MechParts>();
 
 export function mechParts(c: Chassis, l: Loadout, p: Paint): MechParts {

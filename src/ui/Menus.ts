@@ -9,8 +9,9 @@ import {
   type GearId, type Loadout, type ModuleId,
 } from '../sim/loadout';
 import { t } from '../i18n';
-import { NOTES, compare, icon } from './arsenal';
+import { NOTES, figures, icon } from './arsenal';
 import { controllerPicture } from './controller';
+import { block } from './pictograms';
 import { MISSIONS, MISSION_IDS, THREATS, createArena, type MissionId } from '../sim/missions';
 import { SEATS, SQUAD_GEAR, SQUAD_MODULES, companions, going, loadoutOf, memberLoadout, pressure, resize, seats, type Member } from '../sim/squad';
 import { Btn } from '../input/gamepad';
@@ -41,8 +42,7 @@ export interface MenuHost {
   leave(): void;
   click(kind: 'move' | 'ok' | 'no'): void;
   report(): string;
-  /** Pictures of the models, or null until they have been taken */
-  weaponPicture(id: WeaponId): HTMLCanvasElement | null;
+  /** Picture of a mech, or null until it has been taken */
   mechPicture(l: Loadout): HTMLCanvasElement | null;
 }
 
@@ -85,6 +85,8 @@ const KEYS: Record<number, string> = { [Btn.A]: 'A', [Btn.B]: 'B', [Btn.X]: 'X',
 
 const money = (v: number) => `${Math.round(v).toLocaleString('en-US').replaceAll(',', ' ')} ₡`;
 const SIZE = ['', 'small', 'medium', 'large'];
+/** Names over the slots */
+const PLACE = { ra: 'R. arm', rt: 'R. torso', ct: 'Centre', lt: 'L. torso', la: 'L. arm' } as const;
 const TYPE: Record<SlotType, string> = { energy: 'energy', ballistic: 'ballistic', missile: 'missile' };
 /** The menus between which the shoulder buttons switch */
 const TABS = [['missions', 'Missions'], ['squad', 'Squad'], ['arms', 'Weapons'], ['systems', 'Systems'], ['settings', 'Settings']] as const;
@@ -229,34 +231,10 @@ export class Menus {
       const cell = width / (SEATS + 1);
       return { mode: 'row', mechs, across: mechs.map((_, i) => x(cell * (i + 0.5))), down: y((66 + height - 132) / 2 + 4), tall: tall(height - 222), chosen: this.who, out: mechs.map((_, i) => i > 0 && !save.squad[i - 1]!.on) };
     }
-    if (this.page === 'arms') {
-      const close = this.picking && typeof this.picking.what === 'string' ? this.bay(this.picking.what) : null;
-      if (this.picking) return { mode: 'bench', mechs: [this.tried], across: [x(118)], down: y(height * 0.5), tall: tall(210), close };
-      return { mode: 'bench', mechs: [this.loadout], across: [x(width / 2)], down: y((72 + height - 130) / 2), tall: tall(height - 200) };
-    }
+    // Behind its slots the mech stands still and faces the player.
+    if (this.page === 'arms') return { mode: 'plan', mechs: [this.tried], across: [x((248 + width) / 2)], down: y((height + 2) / 2), tall: tall(height - 142) };
     if (this.page === 'systems') return { mode: 'bench', mechs: [this.tried], across: [x(118)], down: y(height * 0.54), tall: tall(height - 158) };
     return { mode: 'front', mechs: [0, 1, 2, 3].filter((i) => !i || save.squad[i - 1]!.on).map((i) => this.loadoutFor(i)), across: [x(width * 0.6)], down: y(height * 0.52), tall: tall(height * 0.68) };
-  }
-
-  /** Lines from the weapons to their places on the mech, drawn anew in every frame because the mech can be turned. */
-  wire(locate: (h: Hardpoint) => { x: number; y: number } | null, w: number, h: number): void {
-    const svg = this.root.querySelector<SVGElement>('svg.wires');
-    if (!svg) return;
-    const box = this.root.getBoundingClientRect();
-    for (const line of svg.querySelectorAll<SVGPathElement>('path[data-wire]')) {
-      const card = this.root.querySelector<HTMLElement>(`.bay[data-slot="${line.dataset.wire}"]`);
-      const spot = locate(this.bay(line.dataset.wire!)!);
-      if (!card || !spot) continue;
-      const r = card.getBoundingClientRect();
-      const left = card.parentElement!.classList.contains('left');
-      const [x0, y0] = [((left ? r.right : r.left) - box.left) / this.scale, (r.top + r.height / 2 - box.top) / this.scale];
-      const [x1, y1] = [(spot.x * w - box.left) / this.scale, (spot.y * h - box.top) / this.scale];
-      const bend = x0 + (left ? 16 : -16);
-      line.setAttribute('d', `M${x0} ${y0}H${bend}L${x1.toFixed(1)} ${y1.toFixed(1)}`);
-      const dot = svg.querySelector(`circle[data-wire="${line.dataset.wire}"]`)!;
-      dot.setAttribute('cx', x1.toFixed(1));
-      dot.setAttribute('cy', y1.toFixed(1));
-    }
   }
 
   // ---- Controller ----------------------------------------------------------------------------
@@ -370,6 +348,11 @@ export class Menus {
     return this.controls.length - 1;
   }
 
+  /** Something that only a finger uses */
+  private touch(press: () => void): number {
+    return this.actions.push({ button: -1, press }) - 1;
+  }
+
   private button(label: string, press: () => void, kind = '', note = ''): string {
     return `<button class="b ${kind}" data-c="${this.add({ press })}">${t(label)}${note ? `<small>${note}</small>` : ''}</button>`;
   }
@@ -426,12 +409,14 @@ export class Menus {
   /** Show what is highlighted and what belongs to it. */
   private mark(): void {
     const control = this.controls[this.focus];
-    for (const e of this.root.querySelectorAll<HTMLElement>('[data-c]')) e.classList.toggle('on', Number(e.dataset.c) === this.focus);
-    for (const e of this.root.querySelectorAll<HTMLElement>('[data-slot], [data-wire]')) e.classList.toggle('mine', !!control?.slot && (e.dataset.slot ?? e.dataset.wire) === control.slot);
     const put = (where: string, html: () => string) => {
       const e = this.root.querySelector(where);
       if (e) e.innerHTML = html();
     };
+    for (const e of this.root.querySelectorAll<HTMLElement>('[data-c]')) e.classList.toggle('on', Number(e.dataset.c) === this.focus);
+    for (const e of this.root.querySelectorAll<HTMLElement>('[data-slot]')) e.classList.toggle('mine', !!control?.slot && e.dataset.slot === control.slot);
+    // The weapon that is highlighted in the list is already in the slot.
+    if (this.page === 'arms' && control?.trial) put(`.bay[data-slot="${control.slot}"] .art`, () => block(this.bay(control.slot!)!, control.trial!().weapons[control.slot!] ?? null));
     put('.does', () => t(control?.does ?? 'Select'));
     put('.detail', () => control?.info?.() ?? '');
     put('.strip', () => this.stats());
@@ -678,51 +663,85 @@ export class Menus {
     this.host.launch('range', this.loadout);
   }
 
-  /** The mech in the middle, its weapons at the sides where they sit, and lines between them */
+  /** The slots over the mech, where they sit on it, and beside them the list of what fits into the highlighted one */
   private arms(): string {
-    if (this.picking) return this.picker(this.picking);
     const l = this.loadout;
     const { hardpoints } = CHASSIS[l.chassis];
     const { sets } = l;
     const mine = this.who === 0;
     const missing = unused(sets, l.weapons);
     const { practice } = this;
-    const card = (h: Hardpoint) => {
+    const picking = this.picking ? String(this.picking.what) : null;
+    const about = (h: Hardpoint): string => {
       const id = l.weapons[h.id] ?? null;
-      const w = id && WEAPONS[id];
       const line = practice?.who === this.who && practice.chassis === l.chassis ? practice.lines.find((x) => x.id === id && x.shots > 0) : undefined;
-      const control = this.add({
-        slot: h.id, does: w ? 'Change weapon' : 'Choose weapon', press: () => (this.mapping ? (this.mapping = null) : this.pick(h.id)),
-        info: () => (this.mapping ? `<strong>${t('Press RT, LT, LB or B for {0}', t(WEAPONS[l.weapons[this.mapping.slot]!].name))}</strong> · ${t(SET_NAMES[this.side]!)}, ${t('◀ ▶ other set')}`
-          : !w ? t('Room for a {0} {1} weapon', t(SIZE[h.size]!), t(TYPE[h.type])) : mine && missing.includes(h.id) ? `<strong>${t('No button fires it.')}</strong> ${t('X puts it on a button')}`
-            : line ? t('On the test range: {0} % hits, {1} damage', Math.round((line.hits / line.shots) * 100), Math.round(line.damage)) : `<b>${t(w.name)}</b> · ${t(NOTES[id])}`),
-      });
-      const keys = !w || !mine ? '' : missing.includes(h.id) ? '<kbd class="none">?</kbd>' : sets.map((s, i) => {
-        const g = buttonOf(s, h.id);
-        return g ? `<span class="set s${i}">${t(i ? 'long' : 'close')}<kbd>${groupLabel(g)}</kbd></span>` : '';
-      }).join('');
-      const size = Array.from({ length: h.size }, (_, i) => `<i class="${w && i < w.size ? 'full' : ''}"></i>`).join('');
-      return `<div class="bay ${h.type} ${w ? '' : 'empty'}" data-c="${control}" data-slot="${h.id}"><span class="size">${size}</span><h5>${t(SECTION_NAMES[h.section])}</h5><b>${w ? t(w.short) : t('empty')}</b>${w ? `${this.picture(() => this.host.weaponPicture(id))}<small>${w.tons} t</small>` : ''}<em>${keys}</em></div>`;
+      const text = this.mapping ? `<strong>${t('Press RT, LT, LB or B for {0}', t(WEAPONS[l.weapons[this.mapping.slot]!].name))}</strong> · ${t(SET_NAMES[this.side]!)}, ${t('◀ ▶ other set')}`
+        : !id ? t('Room for a {0} {1} weapon', t(SIZE[h.size]!), t(TYPE[h.type])) : mine && missing.includes(h.id) ? `<strong>${t('No button fires it.')}</strong> ${t('X puts it on a button')}`
+          : line ? t('On the test range: {0} % hits, {1} damage', Math.round((line.hits / line.shots) * 100), Math.round(line.damage)) : t(NOTES[id]);
+      return `<p>${text}</p>${figures(id, id)}`;
     };
-    // The mech faces the player, so its right arm is on the left. What sits in the middle goes to the emptier side.
-    const high = (list: Hardpoint[]) => list.sort((p, q) => q.at.y - p.at.y);
-    const right = hardpoints.filter((h) => h.section === 'ra' || h.section === 'rt');
-    const left = hardpoints.filter((h) => h.section === 'la' || h.section === 'lt');
-    for (const h of hardpoints) if (!right.includes(h) && !left.includes(h)) (right.length < left.length ? right : left).push(h);
-    const columns = `<div class="column left">${high(right).map(card).join('')}</div><div class="column right">${high(left).map(card).join('')}</div>`;
-    const wires = `<svg class="wires">${hardpoints.map((h) => `<path class="${h.type}" data-wire="${h.id}"/><circle class="${h.type}" data-wire="${h.id}" r="3"/>`).join('')}</svg>`;
-    const board = mine ? sets.map((set, side) => `<div class="triggers ${this.mapping && side === this.side ? 'waiting' : ''}"><b>${t(SET_NAMES[side]!)}</b>${GROUP_ORDER.map((g) => {
+    // The mech faces the player, so its right arm is on the left.
+    const sections = ['ra', 'rt', 'ct', 'lt', 'la'] as const;
+    const order = sections.flatMap((section) => hardpoints.filter((h) => h.section === section));
+    const slots = sections.map((section) => {
+      const list = order.filter((h) => h.section === section).map((h) => {
+        const id = l.weapons[h.id] ?? null;
+        // While a weapon is being chosen the D-pad stays in the list; a finger may still go to another slot.
+        const tie = picking ? `data-a="${this.touch(() => ((this.returnTo = order.indexOf(h)), (this.picking = { what: h.id, tool: false }), (this.focus = -1)))}"`
+          : `data-c="${this.add({ slot: h.id, gentle: true, does: id ? 'Change weapon' : 'Choose weapon', press: () => this.pick(h.id), info: () => about(h) })}"`;
+        const keys = !id || !mine ? '' : missing.includes(h.id) ? '<kbd class="none">?</kbd>' : sets.map((s) => {
+          const g = buttonOf(s, h.id);
+          return `<kbd class="${g ? '' : 'no'}">${g ? groupLabel(g) : ''}</kbd>`;
+        }).join('');
+        return `<div class="bay ${h.type}" data-slot="${h.id}" ${tie}><span class="art">${block(h, id)}</span><em>${keys}</em></div>`;
+      }).join('');
+      return `<div class="place ${section}">${list ? `<h5>${t(PLACE[section])}</h5>${list}` : ''}</div>`;
+    }).join('');
+    const bad = problems(l)[0];
+    const legend = `<div class="legend">${(['energy', 'ballistic', 'missile'] as const).map((type) => `<span class="${type}"><i></i>${t(TYPE[type])}</span>`).join('')}${bad ? `<strong>${t(bad)}</strong>` : mine ? `<span class="sides">${t('Buttons: close above, long range below')}</span>` : ''}</div>`;
+    // The slots of the largest mech need the whole height.
+    const full = (['rt', 'lt'] as const).some((section) => order.filter((h) => h.section === section).reduce((n, h) => n + h.size, 0) > 4);
+    const board = this.mapping ? `<div class="board">${sets.map((set, side) => `<div class="triggers ${side === this.side ? 'waiting' : ''}"><b>${t(SET_NAMES[side]!)}</b>${GROUP_ORDER.map((g) => {
       const slot = set[g];
       const id = slot ? l.weapons[slot] : null;
       // With a finger the waiting weapon goes where one taps.
-      const tap = this.mapping ? `data-a="${this.actions.push({ button: -1, press: () => ((this.side = side), this.map(TRIGGERS[g - 1]!)) }) - 1}"` : '';
-      return `<button class="trigger ${id ? '' : 'idle'}" data-slot="${slot ?? ''}" ${tap}><kbd>${groupLabel(g)}</kbd>${id ? t(WEAPONS[id].short) : '—'}</button>`;
-    }).join('')}</div>`).join('') : `<p>${t('{0} picks the weapon for each distance alone.', this.nameOf)}</p>`;
-    const bad = problems(l)[0];
-    return `${this.tabs('arms')}<div class="strip"></div><div class="stage"></div>${wires}${columns}<div class="board"><div class="detail"></div>${bad ? `<strong>${t(bad)}</strong>` : board}</div>`
+      return `<button class="trigger ${id ? '' : 'idle'}" data-slot="${slot ?? ''}" data-a="${this.touch(() => ((this.side = side), this.map(TRIGGERS[g - 1]!)))}"><kbd>${groupLabel(g)}</kbd>${id ? t(WEAPONS[id].short) : '—'}</button>`;
+    }).join('')}</div>`).join('')}</div>` : '';
+    const keys = picking ? this.keys([[Btn.B, 'Cancel', () => this.back()]])
       // While a weapon waits for its button, B is one of those buttons.
-      + (this.mapping ? this.keys([[Btn.X, 'Cancel', () => this.map(Btn.X)]], false) : this.keys([[Btn.B, 'Back', () => this.back()], [Btn.Y, 'Test range', () => this.testMech(), bad ? 'bad' : ''],
-        [Btn.View, 'Next pilot', () => this.nextPilot()], mine ? [Btn.X, 'Set button', () => this.beginMapping()] : null]));
+      : this.mapping ? this.keys([[Btn.X, 'Cancel', () => this.map(Btn.X)]], false) : this.keys([[Btn.B, 'Back', () => this.back()], [Btn.Y, 'Test range', () => this.testMech(), bad ? 'bad' : ''],
+        [Btn.View, 'Next pilot', () => this.nextPilot()], mine ? [Btn.X, 'Set button', () => this.beginMapping()] : null]);
+    const at = picking ?? order[Math.max(0, Math.min(this.focus, order.length - 1))]!.id;
+    return `${this.tabs('arms')}<div class="strip"></div>${this.arsenal(this.bay(at)!, picking !== null)}<div class="scheme"><div class="slots ${full ? 'full' : ''}">${slots}</div>${legend}${board}<div class="detail"></div></div>${keys}`;
+  }
+
+  /** Everything that fits into a slot, as a list. It is only read until a weapon is being chosen. */
+  private arsenal(h: Hardpoint, choosing: boolean): string {
+    const l = this.loadout;
+    const now = l.weapons[h.id] ?? null;
+    const refit = (id: WeaponId | null) => {
+      const sets = structuredClone(l.sets);
+      // A changed weapon keeps the buttons of its place.
+      if (id && !sets.some((s) => buttonOf(s, h.id))) place(sets, h.id, id);
+      tidy(sets, { ...l.weapons, [h.id]: id });
+      return sets;
+    };
+    const row = (id: WeaponId | null, i: number) => {
+      const w = id && WEAPONS[id];
+      const trial = () => ({ ...l, weapons: { ...l.weapons, [h.id]: id }, sets: refit(id) });
+      const tie = choosing ? `data-c="${this.add({
+        slot: h.id, trial, gentle: true, does: id === now ? 'Keep' : 'Install',
+        press: () => {
+          Object.assign(l, trial());
+          this.cancel();
+          this.host.store();
+        },
+        info: () => `<p>${id ? t(NOTES[id]) : t('Leaves this place free and saves weight')}</p>${figures(id, now)}`,
+      })}"` : `data-a="${this.touch(() => (this.pick(h.id), (this.focus = i)))}"`;
+      if (choosing && id === now) this.start = this.controls.length - 1;
+      return `<div class="gun ${id === now ? 'now' : ''} ${freeTons(trial()) < 0 ? 'heavy' : ''}" ${tie}><span class="size">${'<i></i>'.repeat(w ? w.size : 0)}</span><b>${t(w ? w.name : 'empty')}</b><small>${w ? w.tons.toFixed(1) : ''}</small></div>`;
+    };
+    return `<section class="arsenal ${h.type} ${choosing ? 'live' : ''}" data-of="${h.id}"><header><b>${t(SECTION_NAMES[h.section])}</b>${t(SIZE[h.size]!)} · ${t(TYPE[h.type])}</header><div class="heads"><span>${t('Slots')}</span><span>${t('Name')}</span><span>${t('Tons')}</span></div>${[null, ...weaponsFor(h)].map(row).join('')}</section>`;
   }
 
   private beginMapping(): void {
@@ -748,63 +767,36 @@ export class Menus {
     this.focus = this.returnTo;
   }
 
-  /** Everything that fits into a place, as pictures. The mech and its values already show the highlighted part. */
-  private picker({ what, tool }: Place): string {
+  /** Modules or tools that fit into a socket. The mech and its values already show the highlighted one. */
+  private picker(what: number, tool: boolean): string {
     const l = this.loadout;
-    const arms = typeof what === 'string';
-    const item = (label: string, tons: number, art: string, chosen: boolean, trial: () => Loadout, info: () => string, kind: string) => {
-      const next = trial();
-      const control = this.add({
-        trial, info, gentle: true, does: chosen ? 'Keep' : 'Install',
-        press: () => {
-          Object.assign(l, trial());
-          this.cancel();
-          this.host.store();
-        },
-      });
-      if (chosen) this.start = control;
-      return `<div class="item ${kind} ${chosen ? 'chosen' : ''} ${freeTons(next) < 0 ? 'heavy' : ''}" data-c="${control}">${art}<b>${t(label)}</b>${tons ? `<small>${tons} t</small>` : ''}</div>`;
+    const mine = this.who === 0;
+    const tiles = <T extends ModuleId | GearId>(key: 'modules' | 'tools', all: readonly T[], from: Record<T, { name: string; tons: number; text: string }>, kind: string) => {
+      const list = l[key] as readonly (ModuleId | GearId)[] as readonly T[];
+      const now = list[what] ?? null;
+      return [null, ...all.filter((id) => id === now || !list.includes(id))].map((id) => {
+        const trial = () => ({ ...l, [key]: replaced(list, what, id) });
+        const control = this.add({
+          trial, gentle: true, does: id === now ? 'Keep' : 'Install',
+          press: () => {
+            Object.assign(l, trial());
+            this.cancel();
+            this.host.store();
+          },
+          info: () => `<h3>${t(id ? from[id].name : 'empty')}</h3><p>${t(id ? from[id].text : 'Leaves this place free and saves weight')}</p>`,
+        });
+        if (id === now) this.start = control;
+        return `<div class="item ${id ? kind : 'none'} ${id === now ? 'chosen' : ''} ${freeTons(trial()) < 0 ? 'heavy' : ''}" data-c="${control}">${id ? icon(id) : '<span class="nothing">–</span>'}<b>${t(id ? from[id].name : 'empty')}</b>${id ? `<small>${from[id].tons} t</small>` : ''}</div>`;
+      }).join('');
     };
-    let title: string;
-    let items: string;
-    if (arms) {
-      const h = this.bay(what)!;
-      const now = l.weapons[what] ?? null;
-      title = `<b>${t(SECTION_NAMES[h.section])}</b> ${t(SIZE[h.size]!)} · ${t(TYPE[h.type])}`;
-      const refit = (id: WeaponId | null) => {
-        const sets = structuredClone(l.sets);
-        // A changed weapon keeps the buttons of its place.
-        if (id && !sets.some((s) => buttonOf(s, what))) place(sets, what, id);
-        tidy(sets, { ...l.weapons, [what]: id });
-        return sets;
-      };
-      const fit = (id: WeaponId | null) => () => ({ ...l, weapons: { ...l.weapons, [what]: id }, sets: refit(id) });
-      const about = (id: WeaponId | null) => () => {
-        const keys = id && this.who === 0 ? [...new Set(refit(id).flatMap((s) => buttonOf(s, what) ?? []))].map((g) => `<kbd>${groupLabel(g)}</kbd>`).join(' ') : '';
-        return `<div class="say"><h3>${id ? t(WEAPONS[id].name) : t('empty')}</h3><p>${id ? t(NOTES[id]) : t('Leaves this place free and saves weight')}</p>${this.who === 0 && id ? `<p class="fires">${keys ? t('Fires with {0}', keys) : t('No button is free; X puts it on one')}</p>` : ''}</div><div class="bars">${compare(id, now)}</div>`;
-      };
-      items = item('empty', 0, '<span class="nothing">–</span>', now === null, fit(null), about(null), 'none')
-        + weaponsFor(h).map((id) => item(WEAPONS[id].short, WEAPONS[id].tons, this.picture(() => this.host.weaponPicture(id)), id === now, fit(id), about(id), h.type)).join('');
-    } else {
-      const mine = this.who === 0;
-      const say = (name: string, text: string) => () => `<div class="say wide"><h3>${t(name)}</h3><p>${t(text)}</p></div>`;
-      const tiles = <T extends ModuleId | GearId>(key: 'modules' | 'tools', all: readonly T[], from: Record<T, { name: string; tons: number; text: string }>, kind: string) => {
-        const list = l[key] as readonly (ModuleId | GearId)[] as readonly T[];
-        const now = list[what];
-        const fit = (id: T | null) => () => ({ ...l, [key]: replaced(list, what, id) });
-        return item('empty', 0, '<span class="nothing">–</span>', !now, fit(null), say('empty', 'Leaves this place free and saves weight'), 'none')
-          + all.filter((id) => id === now || !list.includes(id)).map((id) => item(from[id].name, from[id].tons, icon(id), id === now, fit(id), say(from[id].name, from[id].text), kind)).join('');
-      };
-      title = `<b>${t(tool ? 'Tools' : 'Modules')}</b> ${mine ? '' : t('what {0} can use', this.nameOf)}`;
-      items = tool ? tiles('tools', mine ? GEAR_IDS : SQUAD_GEAR, GEAR, 'device') : tiles('modules', mine ? MODULE_IDS : SQUAD_MODULES, MODULES, 'module');
-    }
-    return `${this.tabs(this.page)}<div class="strip"></div><div class="stage half"></div><section class="panel"><header>${title}</header><div class="grid ${arms ? '' : 'plain'}">${items}</div><div class="detail about"></div></section>${this.keys([[Btn.B, 'Cancel', () => this.back()]])}`;
+    const items = tool ? tiles('tools', mine ? GEAR_IDS : SQUAD_GEAR, GEAR, 'device') : tiles('modules', mine ? MODULE_IDS : SQUAD_MODULES, MODULES, 'module');
+    return `${this.tabs('systems')}<div class="strip"></div><div class="stage half"></div><section class="panel"><header><b>${t(tool ? 'Tools' : 'Modules')}</b> ${mine ? '' : t('what {0} can use', this.nameOf)}</header><div class="grid">${items}</div><div class="detail about"></div></section>${this.keys([[Btn.B, 'Cancel', () => this.back()]])}`;
   }
 
   // ---- Systems -------------------------------------------------------------------------------
 
   private systems(): string {
-    if (this.picking) return this.picker(this.picking);
+    if (this.picking) return this.picker(Number(this.picking.what), this.picking.tool);
     const { save } = this.host;
     const l = this.loadout;
     const c = CHASSIS[l.chassis];

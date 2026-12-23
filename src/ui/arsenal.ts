@@ -44,17 +44,16 @@ export function numbers(id: WeaponId): { dps: number; hps: number; punch: number
   return { dps: (w.damage * w.salvo) / cycle, hps: w.heat / cycle, punch: w.damage * w.salvo, reload: w.cooldown, range: w.range };
 }
 
-/** Bars that compare a weapon with the one it would replace. The scale is uneven, so that small weapons can be told apart too. */
-export function compare(id: WeaponId | null, now: WeaponId | null): string {
+/** The numbers of a weapon beside those of the one that it would replace. The scale is uneven, so that small weapons can be told apart too. */
+export function figures(id: WeaponId | null, now: WeaponId | null): string {
   const [next, was] = [id && numbers(id), now && numbers(now)];
-  const line = (label: string, key: 'dps' | 'punch' | 'hps' | 'reload' | 'range', most: number, text: (v: number) => string, less = false) => {
+  const cell = (label: string, key: 'dps' | 'punch' | 'hps' | 'reload' | 'range', most: number, text: (v: number) => string, less = false) => {
     const share = (v: number) => Math.min(1, v / most) ** 0.6 * 100;
     const [a, b] = [was ? was[key] : 0, next ? next[key] : 0];
     const kind = !was || !next || Math.abs(a - b) < 1e-6 ? '' : (b > a) !== less ? 'good' : 'worse';
-    return `<div class="bar ${kind}"><span>${t(label)}</span><i><u style="width:${share(b)}%"></u>${was ? `<s style="left:${share(a)}%"></s>` : ''}</i><b>${next ? text(b) : '–'}</b></div>`;
+    return `<div class="bar ${kind}"><span>${t(label)}</span><b>${next ? text(b) : '–'}</b><i><u style="width:${share(b)}%"></u>${was && id !== now ? `<s style="left:${share(a)}%"></s>` : ''}</i></div>`;
   };
-  return line('Damage', 'dps', 22, (v) => `${v.toFixed(1)}/s`) + line('One shot', 'punch', 42, (v) => (v < 10 ? v.toFixed(1) : `${Math.round(v)}`))
-    + line('Heat', 'hps', 10, (v) => `${v.toFixed(1)}/s`, true) + line('Reload', 'reload', 11, (v) => `${v} s`, true) + line('Range', 'range', 1400, (v) => `${v} m`);
+  return `<div class="bars">${cell('Damage', 'dps', 22, (v) => `${v.toFixed(1)}/s`)}${cell('Shot', 'punch', 42, (v) => (v < 10 ? v.toFixed(1) : `${Math.round(v)}`))}${cell('Heat', 'hps', 10, (v) => `${v.toFixed(1)}/s`, true)}${cell('Reload', 'reload', 11, (v) => `${v} s`, true)}${cell('Range', 'range', 1400, (v) => `${v} m`)}</div>`;
 }
 
 /** Line drawings of what has no model of its own, in a square of 24 */

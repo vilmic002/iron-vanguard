@@ -149,7 +149,6 @@ const menus = new Menus(ui, {
   tested: () => (tested ? { results: tested.results, verdicts: verdicts(tested) } : null),
   resolution: () => `${renderer.domElement.width}×${renderer.domElement.height}`,
   sample: () => sound.sample(),
-  weaponPicture: (id) => gallery.weapon(id),
   mechPicture: (l) => gallery.mech(l),
   report,
 });
@@ -670,7 +669,6 @@ function frame(now: number): void {
       hangar.turn(polled.look[0] * dt * 2.6 + menus.drag.x * 0.011, polled.look[1] * dt * 1.4 + menus.drag.y * 0.006);
       menus.drag.x = menus.drag.y = 0;
       hangar.render(dt, w / Math.max(1, h));
-      menus.wire((spot) => hangar.locate(spot), w, h);
     }
     sound.update(null, false, 0, dt);
   }

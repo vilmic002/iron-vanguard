@@ -3,7 +3,7 @@ import {
   ReinhardToneMapping, RingGeometry, Scene, SpotLight, Vector3, type WebGLRenderer,
 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { CHASSIS, type Hardpoint } from '../sim/chassis';
+import { CHASSIS } from '../sim/chassis';
 import type { Loadout } from '../sim/loadout';
 import type { MechState } from '../sim/mech';
 import type { Filter } from './Filter';
@@ -18,8 +18,8 @@ export const STILL: MechState = {
 
 /** Where the mechs stand on the screen, in fractions of the picture, and what the camera looks at */
 export interface HangarView {
-  /** `front`: the first mech before the others; `row`: side by side; `bench`: only the first, turned by the player */
-  mode: 'front' | 'row' | 'bench';
+  /** `front`: the first mech before the others; `row`: side by side; `bench`: only the first, turned by the player; `plan`: only the first, still, facing the camera, in a blue hall */
+  mode: 'front' | 'row' | 'bench' | 'plan';
   mechs: readonly Loadout[];
   /** Middle of the mech on the screen; in a row one place across for each mech */
   across: readonly number[];
@@ -30,8 +30,6 @@ export interface HangarView {
   chosen?: number;
   /** Those who stay at home stand in the dark. */
   out?: readonly boolean[];
-  /** Place of a weapon that the camera goes close to */
-  close?: Hardpoint | null;
 }
 
 interface Stand {
@@ -135,7 +133,6 @@ export class Hangar {
   show(view: HangarView): void {
     // From one kind of page to another the camera cuts instead of flying through the mechs.
     if (view.mode !== this.view.mode) this.fresh = true;
-    if (view.mode === 'bench' && this.view.close && !view.close) this.yaw = 0.35;
     this.view = view;
     this.stands.forEach((s, i) => {
       const l = view.mechs[i] ?? null;
@@ -156,21 +153,16 @@ export class Hangar {
     this.pitch = Math.max(-0.12, Math.min(1.1, this.pitch + pitch));
   }
 
-  /** Where a place on the first mech is in the picture, in fractions of its size */
-  locate(h: Hardpoint): { x: number; y: number } | null {
-    const p = this.stands[0]!.model?.mount(h.at);
-    if (!p) return null;
-    p.project(this.camera);
-    return { x: (p.x + 1) / 2, y: (1 - p.y) / 2 };
-  }
-
   render(dt: number, aspect: number): void {
     const { camera, renderer, view, stands } = this;
     this.time += dt;
     const [first] = stands;
     const height = first!.loadout ? CHASSIS[first!.loadout.chassis].height : 9;
     const single = view.mode === 'bench';
-    this.bay.visible = view.mode !== 'row' && view.mechs.length < 2 || single;
+    const plan = view.mode === 'plan';
+    this.bay.visible = single || (view.mode === 'front' && view.mechs.length < 2);
+    this.fog.color.setHex(plan ? 0x1c2a78 : 0x0b0d10);
+    (this.scene.background as Color).copy(this.fog.color);
     // The light covers the whole row, or only the one that stands on the turntable.
     const row = view.mode === 'row';
     this.key.angle = single ? 0.55 : 0.95;
@@ -187,18 +179,7 @@ export class Hangar {
       shift = 0;
       up = 0.09;
     } else if (single) up = this.pitch;
-    else side = 0.2 + Math.sin(this.time * 0.07) * 0.12;
-    if (single && view.close) {
-      // Close to one arm or shoulder, seen a little from its side
-      const { at } = view.close;
-      const outer = Math.sign(at.x);
-      const swing = Math.min(1, dt * 5);
-      this.yaw += (-outer * 0.75 - this.yaw) * swing;
-      this.pitch += (0.12 - this.pitch) * swing;
-      const p = first!.model?.mount(at);
-      if (p) goal.set(p.x * 0.8, p.y, 0);
-      distance = Math.max(9, height * 1.4);
-    }
+    else if (!plan) side = 0.2 + Math.sin(this.time * 0.07) * 0.12;
 
     stands.forEach((s, i) => {
       if (!s.root.visible) return;
@@ -206,9 +187,9 @@ export class Hangar {
       if (view.mode === 'row') {
         root.position.set(((view.across[i] ?? 0.5) - 0.5) * aspect * SPAN * distance, 0, 0);
         root.rotation.y = Math.PI + 0.32 - root.position.x * 0.012;
-      } else if (single) {
+      } else if (single || plan) {
         root.position.set(0, 0, 0);
-        root.rotation.y = Math.PI + this.yaw;
+        root.rotation.y = Math.PI + (plan ? 0 : this.yaw);
       } else {
         // The squad stands behind on both sides.
         root.position.set([0, 10.5, -9.5, 20][i]!, 0, [0, -8, -9, -12][i]!);
@@ -228,8 +209,8 @@ export class Hangar {
     this.lift += (lift - this.lift) * ease;
     this.distance += (distance - this.distance) * ease;
     // Whoever stands far away is seen as well as from close.
-    this.fog.near = this.distance + 6;
-    this.fog.far = this.distance + 52;
+    this.fog.near = this.distance + (plan ? 3 : 6);
+    this.fog.far = this.distance + (plan ? 30 : 52);
     const { look } = this;
     camera.position.set(look.x + Math.sin(side) * this.distance, Math.max(0.6, look.y + Math.sin(up) * this.distance), look.z + Math.cos(side) * Math.cos(up) * this.distance);
     camera.lookAt(look);

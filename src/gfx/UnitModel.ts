@@ -176,12 +176,6 @@ export class UnitModel {
     for (const { mesh } of this.arms) mesh.castShadow = casts;
   }
 
-  /** Where a place on the torso is in the world */
-  mount(at: Vec3): Vector3 {
-    this.top.updateWorldMatrix(true, false);
-    return this.top.localToWorld(new Vector3(at.x, at.y, at.z));
-  }
-
   /** Its outline for the instruments, standing still. */
   shape(): Shape {
     if (this.outline) return this.outline;

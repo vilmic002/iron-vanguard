@@ -26,6 +26,14 @@ const [w = 874, h = 402, side = 62, bottom = 21] = process.argv.slice(2).map(Num
       pages++;
       const say = (text) => problems.push(`${name}: ${text}`);
       const all = root.getBoundingClientRect();
+      // The list has to belong to the highlighted slot, and to say what is in it.
+      if (menus.page === 'arms') {
+        const slot = menus.controls[menus.focus]?.slot;
+        const h = slot && menus.bay(slot);
+        const list = root.querySelector('.arsenal');
+        if (!h || !root.querySelector(`.bay.mine[data-slot="${slot}"]`) || !list.classList.contains(h.type) || !list.querySelector('.gun.now')) say('the list does not belong to the slot');
+        if (list.dataset.of !== slot) say(`the list is of ${list.dataset.of}, highlighted is ${slot}`);
+      }
       const keys = root.querySelector('.keys')?.getBoundingClientRect();
       for (const e of root.querySelectorAll('*')) {
         if (e.closest('svg, .stage') || e.matches('.photo')) continue;
@@ -34,8 +42,8 @@ const [w = 874, h = 402, side = 62, bottom = 21] = process.argv.slice(2).map(Num
         if (!r.width || !r.height) continue;
         if (r.left < all.left - 9 * menus.scale || r.right > all.right + 9 * menus.scale || r.top < all.top - 1 || r.bottom > all.bottom + 1) say(`outside ${what}`);
         if (keys && !e.closest('.keys') && !e.matches('.tip') && r.bottom > keys.top + 1) say(`under the bottom line ${what}`);
-        if (e.scrollHeight > e.clientHeight + 2 && e.clientHeight && getComputedStyle(e).display !== 'inline' && e.matches('.sheet, .panel, article, .seat, .item, .bay, .socket, .detail, .about, .say, .b, .grid, .rows, .board, .columns, .plan, .column')) say(`too high by ${e.scrollHeight - e.clientHeight} ${what}`);
-        if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth && e.matches('.sheet, .panel, article, .seat, .item, .socket, .bay, .b, .v, .l, .key, .tabs, .keys, .detail, .cell, .trigger, .facts, .who, .what, .slots')) say(`too wide by ${e.scrollWidth - e.clientWidth} ${what}`);
+        if (e.scrollHeight > e.clientHeight + 2 && e.clientHeight && getComputedStyle(e).display !== 'inline' && e.matches('.sheet, .panel, article, .seat, .item, .bay, .socket, .detail, .about, .say, .b, .grid, .rows, .board, .columns, .plan, .arsenal, .scheme, .slots, .place, .gun')) say(`too high by ${e.scrollHeight - e.clientHeight} ${what}`);
+        if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth && e.matches('.sheet, .panel, article, .seat, .item, .socket, .bay, .b, .v, .l, .key, .tabs, .keys, .detail, .cell, .bar, .detail p, .gun, .gun b, .arsenal, .legend, .place, .trigger, .facts, .who, .what, .slots')) say(`too wide by ${e.scrollWidth - e.clientWidth} ${what}`);
       }
     };
     /** Can the D-pad get everywhere from the first control? Left and right change values, so there it uses only up and down. */
