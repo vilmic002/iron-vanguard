@@ -83,14 +83,14 @@ export function autoplay(b: Battle, limit: number, look?: () => void): void {
 }
 
 /** Each mission has its own test file so that they run in parallel. */
-export function testWinnable(id: MissionId, minimum = 2, limit = 1000, seeds = [1, 2, 3, 4, 5, 6]): void {
+export function testWinnable(id: MissionId, minimum = 2, limit = 1000, seeds = [1, 2, 3, 4, 5, 6], power: number = DIFFICULTIES[1].power): void {
   it(`${id} can be won by an automatic pilot`, () => {
     const rows = seeds.map((seed) => {
       const loadout = defaultLoadout(id === 'harbor' ? 'kondor' : 'sakal');
       // The automatic pilot needs weapons for longer distances than the default ones.
       if (id !== 'harbor') Object.assign(loadout.weapons, { ra1: null, rt1: null, lt1: 'guided10' });
       loadout.sets = defaultSets(loadout.weapons);
-      const b = missionBattle(id, loadout, seed);
+      const b = missionBattle(id, loadout, seed, power);
       autoplay(b, limit);
       return {
         seed, phase: b.phase, time: Math.round(b.time), armor: +condition(b.player).toFixed(2), kills: b.record.kills,
