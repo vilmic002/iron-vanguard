@@ -23,6 +23,7 @@
 - Lano: `HOOK` v `src/sim/hook.ts`; lezenie po stenách: `CLIMB` v `climb.ts`; tím ženistov: `CREW` v `crew.ts`; strelivo: `AMMO` v `ammo.ts`
 - Voda, láva, ľad, víry a počasie: `src/sim/hazards.ts`; tvor v piesku a v mori: `BEAST` v `beast.ts`; zvieratá: `fauna.ts`; noví nepriatelia: `foes.ts`
 - Živý les (krytie, padanie stromov, požiar): `WOODS` v `src/sim/woods.ts`; na novej mape sa zapína poľom `woods`, návod je v `docs/zivy-les.md`
+- Velenie čate: rozkazy a ich vykonávanie `LANCE` v `src/sim/lance.ts` (do hlavy stroja vkladajú plán, `ai.ts` a `tactics.ts` o nich nevedia); ovládanie pohľadu a spomalenie času `src/ui/command.ts`, kresba `src/ui/CommandView.ts`, spoločná s podporou zhora `src/ui/Drone.ts`. Misia, ktorá ho potrebuje: `src/sim/divided.ts`; vlastnú čatu má misia v poli `lance`
 - Farby a svetlo prostredí: `src/gfx/biomes.ts`; zvuk zbraní: `src/audio/Sound.ts` (`shot`)
 
 ## Vetvy
@@ -53,6 +54,7 @@ Hotové, na iPhone ešte neskúšané:
   - lano (šplhanie, ťahanie blokov, strhávanie veží), lezenie po stenách pri plížení, tím ženistov s rozkazmi, päť druhov streliva, šesť nových zbraní
   - bunkre, opravár, štítový stroj, neviditeľný lovec, torpédové člny, tvor v piesku a v mori, zvieratá, ktoré prezradia pohyb
   - voda a láva, ktoré stúpajú a klesajú, ľadové kryhy, búrky, pohyb pod vodou, relé, nášľapné dosky a panely
+- velenie čate zhora (D-pad ←): presun, tlak, útok, smer alebo strana útoku ťahaním, poradie rozkazov, zákaz streľby; misia Divided Front. Automatický pilot na Normal s jednoduchým plánom rozkazov vyhral 6 z 12 behov (2 nestihol do 15 minút) a pozície udržal vo všetkých; keď ho čata iba nasledovala, prehral všetkých 6; keď robila, čo chcela, vyhral 3 zo 6 a vždy stratil aspoň jednu pozíciu
 - živý les a skúšobná misia Wildfire (kópia Timberline, tá ostáva nezmenená); zmerať treba hlavne dym a oheň
 
 ## Čo hra ešte nemá

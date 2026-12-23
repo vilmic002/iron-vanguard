@@ -1,5 +1,6 @@
 import type { Group } from './sets';
-import { createAi, think, velocity } from './ai';
+import { createAi, velocity } from './ai';
+import { Lance } from './lance';
 import { MAX_SLOPE, covers, type Arena, type Building } from './arena';
 import { CHASE, cameraPose, type CameraMode } from './camera';
 import { SECTION_NAMES, VEHICLES, type ChassisId, type SectionId, type VehicleId } from './chassis';
@@ -11,7 +12,7 @@ import { CLOAK_START, DEVICES, SHIELD, type DeviceId, type Loadout } from './loa
 import { NO_CONTROLS, stepAircraft, stepMech, turnTorso, type MechControls } from './mech';
 import {
   alive, centre, cloakReach, cloaked, createMechUnit, createVehicle, hitSection, mountAlive, muzzle, rayUnit, sectionAlive, solid, working,
-  type Mount, type Order, type Team, type Unit,
+  type Mount, type Team, type Unit,
 } from './unit';
 import { LEVELS, levelFor, type Tactics } from './tactics';
 import { footfall, loudness, radarContact, signature, stateOf, suspect, type Radar, type WatchState } from './stealth';
@@ -60,7 +61,7 @@ export type BattleEvent =
   | { type: 'collapse'; building: Building }
   | { type: 'door'; building: Building }
   | { type: 'radio'; text: string; from: 'command' | 'wing' }
-  | { type: 'order'; order: Order }
+  | { type: 'order' }
   | { type: 'denied'; text: string }
   | { type: 'notice'; text: string }
   | { type: 'swing'; unit: Unit; weapon: WeaponId; spec: WeaponSpec; side: number }
@@ -179,6 +180,8 @@ export class Battle {
   readonly hook = new Hook();
   /** People who go with the player, and where they have something to do */
   crew: Crew | null = null;
+  /** The machines that take orders from the player */
+  readonly lance = new Lance();
   sites: Site[] = [];
   plates: Plate[] = [];
   relays: Relay[] = [];
@@ -506,38 +509,9 @@ export class Battle {
 
   // ---- Player commands --------------------------------------------------------------------
 
-  command(order: Order): void {
-    if (this.wingmen.length === 0 || this.phase !== 'fighting') return;
-    if (order === 'attack' && !this.player.target) {
-      this.events.push({ type: 'denied', text: 'Select a target first.' });
-      return;
-    }
-    // The same order again is only confirmed on the display.
-    const known = this.wingmen.every((w) => w.ai!.order === order && (order !== 'attack' || w.target === this.player.target));
-    this.events.push({ type: 'order', order });
-    if (known) return;
-    for (const w of this.wingmen) {
-      w.ai!.order = order;
-      if (order === 'attack') w.target = this.player.target;
-    }
-    this.radio({
-      attack: 'Copy, attacking your target.', follow: 'Forming up on you.', hold: 'Holding position.', free: 'Engaging at will.',
-    }[order], 'wing');
-  }
-
-  /** The order that one more press would give. */
-  get nextOrder(): Order | null {
-    const w = this.wingmen[0];
-    if (!w) return null;
-    const { target } = this.player;
-    if (target && (w.ai!.order !== 'attack' || w.target !== target)) return 'attack';
-    return ({ attack: 'follow', follow: 'hold', hold: 'free', free: 'follow' } as const)[w.ai!.order];
-  }
-
+  /** The engineers get their next order at once; everybody else is commanded from above. */
   orderNext(): void {
-    if (this.crew?.count && this.phase === 'fighting') return this.crew.command(this);
-    const order = this.nextOrder;
-    if (order) this.command(order);
+    if (this.crew?.count && this.phase === 'fighting') this.crew.command(this);
   }
 
   /** Angle between the middle of the screen and a unit. */
@@ -1254,7 +1228,7 @@ export class Battle {
       this.move(u, NO_CONTROLS, dt);
       return;
     }
-    const orders = think(u, this, dt);
+    const orders = this.lance.think(u, this, dt);
     if (orders.aim) u.aim = orders.aim;
     this.move(u, orders.controls, dt);
     for (const m of orders.fire) this.trigger(u, m);

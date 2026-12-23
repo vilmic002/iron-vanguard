@@ -27,6 +27,7 @@ import { Benchmark, lines, verdicts, type Load } from './ui/Benchmark';
 import { populate, sustain } from './sim/crowd';
 import { FrameStats } from './ui/FrameStats';
 import { Hud } from './ui/Hud';
+import { COMMAND_PACE, glide, openCommand, pressCommand, type CommandView, type Flight } from './ui/command';
 import { Menus } from './ui/Menus';
 import { Resolution } from './ui/Resolution';
 import { SENSITIVITIES, parseSettings } from './ui/settings';
@@ -79,14 +80,8 @@ if (ALL_MECHS) ownAll(save);
 const settings = parseSettings(read(SETTINGS_KEY));
 
 type Stage = 'menu' | 'loading' | 'intro' | 'fight' | 'outro';
-interface Aim {
-  x: number;
-  z: number;
+interface Aim extends Flight {
   kind: SupportId;
-  /** Direction in which the drone looks, and how close it is, 0..1 */
-  view: number;
-  near: number;
-  open: number;
   /** Where the line of bombs begins while it is being drawn */
   from: Vec2 | null;
 }
@@ -111,6 +106,8 @@ interface Session {
   map: boolean;
   /** Support is being aimed with the picture of a drone. */
   aim: Aim | null;
+  /** The lance is commanded from above; the battle almost stands still meanwhile. */
+  command: CommandView | null;
   /** The tool wheel is open; the battle goes on slowly meanwhile. */
   wheel: Wheel | null;
   /** The triggers count again once they have been let go. */
@@ -204,7 +201,7 @@ async function launch(id: MissionId, trial?: Loadout, test: Benchmark | null = n
   battle.bumper = settings.rightBumper;
   hud.equip(loadout.chassis);
   const world = new World(renderer, arena, mission, loadout.chassis, filter, hud.screens);
-  session = { battle, world, mission: id, stage: settings.intro && id !== 'range' && !test ? 'intro' : 'fight', paused: false, map: false, aim: null, wheel: null, hush: false, clock: 0, test, burden: null, before: new Map() };
+  session = { battle, world, mission: id, stage: settings.intro && id !== 'range' && !test ? 'intro' : 'fight', paused: false, map: false, aim: null, command: null, wheel: null, hush: false, clock: 0, test, burden: null, before: new Map() };
   world.resize(renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight));
   hud.reset();
   await world.prepare({ unit: battle.player, mech: battle.player.mech });
@@ -420,6 +417,15 @@ function buttons({ pressed, tapped, held, wheel, move, player }: InputFrame): vo
     return;
   }
   const { battle } = s;
+  if (s.command) {
+    const answer = pressCommand(s.command, battle, pressed, input.down);
+    if (answer) sound.click(answer === 'close' ? 'ok' : answer);
+    if (answer === 'close') {
+      s.command = null;
+      s.hush = true;
+    }
+    return;
+  }
   if (s.aim) {
     const { aim } = s;
     const kinds = supportsOf(battle.player);
@@ -510,8 +516,13 @@ function buttons({ pressed, tapped, held, wheel, move, player }: InputFrame): vo
   if (tapped.has(Btn.Down)) useTool(s);
   // A long press releases coolant.
   if (tapped.has(Btn.Left)) {
-    if (!battle.sparring) battle.orderNext();
-    else {
+    if (!battle.sparring) {
+      if (battle.crew?.count) battle.orderNext();
+      else if ((s.command = openCommand(battle))) {
+        s.world.zoom = 0;
+        sound.click('ok');
+      } else sound.click('no');
+    } else {
       const on = challenge(battle);
       sound.click(on === null ? 'no' : 'ok');
       hud.remark(on === null ? 'SELECT A TARGET WITH X' : on ? 'IT FIGHTS YOU' : 'IT CEASES FIRE');
@@ -666,7 +677,7 @@ function play(s: Session, pad: PlayerInput, look: readonly [number, number], dt:
   const { battle, world } = s;
   const running = !s.paused && !s.map;
   // Time runs slowly while support is being aimed or a tool chosen.
-  const step = running ? dt * (s.aim ? 0.3 : s.wheel ? 0.2 : 1) : 0;
+  const step = running ? dt * (s.command ? COMMAND_PACE : s.aim ? 0.3 : s.wheel ? 0.2 : 1) : 0;
   s.clock += step;
   let control = NO_INPUT;
   if (s.stage === 'fight' && !s.test) {
@@ -684,16 +695,12 @@ function play(s: Session, pad: PlayerInput, look: readonly [number, number], dt:
     control = { ...control, controls: { ...control.controls, torsoYaw: 0, torsoPitch: 0, centerTorso: false } };
   }
   if (s.hush && !pad.fire.some(Number)) s.hush = false;
-  if (s.hush || s.aim || s.wheel) control = { ...control, fire: NO_INPUT.fire };
+  if (s.hush || s.aim || s.command || s.wheel) control = { ...control, fire: NO_INPUT.fire };
   if (s.aim && running) {
     const { aim } = s;
     control = { ...control, controls: NO_INPUT.controls };
-    aim.view -= pad.controls.turn * dt * 1.9;
-    aim.near = Math.max(0, Math.min(1, aim.near + pad.controls.throttle * dt * 0.9));
-    const pace = 135 - aim.near * 70;
-    const [right, up] = [pad.controls.torsoYaw * pace * dt, pad.controls.torsoPitch * pace * dt * (input.invert ? -1 : 1)];
-    const [sin, cos] = [Math.sin(aim.view), Math.cos(aim.view)];
-    let [x, z] = [aim.x + right * cos - up * sin, aim.z - right * sin - up * cos];
+    glide(aim, pad, dt, 135 - aim.near * 70, input.invert);
+    let { x, z } = aim;
     // Within reach and on the map
     const { mech } = battle.player;
     const far = Math.max(1, Math.hypot(x - mech.x, z - mech.z) / SUPPORT_CHARGES.range);
@@ -701,8 +708,17 @@ function play(s: Session, pad: PlayerInput, look: readonly [number, number], dt:
     const edge = battle.arena.edge - 4;
     aim.x = Math.max(-edge, Math.min(edge, x));
     aim.z = Math.max(-edge, Math.min(edge, z));
-    aim.open += dt * 2.6;
     if (battle.phase !== 'fighting' || battle.player.shutdown) s.aim = null;
+  }
+  if (s.command && running) {
+    const { command } = s;
+    // The mech walks on if the cruise control is on, and nothing else happens to it.
+    control = { ...control, controls: { ...NO_INPUT.controls, throttle: cruise ?? 0 }, flush: false };
+    glide(command, pad, dt, 320 - command.near * 220, input.invert);
+    const edge = battle.arena.edge - 4;
+    command.x = Math.max(-edge, Math.min(edge, command.x));
+    command.z = Math.max(-edge, Math.min(edge, command.z));
+    if (battle.phase !== 'fighting' || !alive(battle.player)) s.command = null;
   }
 
   battle.precise = world.zoom > 0;
@@ -744,6 +760,7 @@ function play(s: Session, pad: PlayerInput, look: readonly [number, number], dt:
   }
 
   if (s.aim && s.stage === 'fight') shot = overhead(battle.arena, s.aim, s.aim.view, s.aim.near, s.aim.open);
+  if (s.command && s.stage === 'fight') shot = overhead(battle.arena, s.command, s.command.view, s.command.near, s.command.open, true);
 
   const part = accumulator / STEP;
   const intro = s.stage === 'intro';
@@ -767,9 +784,10 @@ function play(s: Session, pad: PlayerInput, look: readonly [number, number], dt:
   hud.handle(events, player);
   hud.draw({
     battle, mission: MISSIONS[s.mission], shape: (u) => world.shape(u), project: (p, lens) => world.project(p, lens), intro: intro ? s.clock : null, outro: s.stage === 'outro' ? s.clock : null,
-    power, inside, zoom: world.zoomed ? world.zoom : 0, vision: world.vision, cruise: cruise !== null, paused: s.paused, hints: settings.hints, map: s.map && s.stage === 'fight', aim: s.stage === 'fight' && s.aim ? { ...run(s.aim), kind: s.aim.kind, drawing: s.aim.from !== null, cursor: s.aim, view: s.aim.view } : null, supports: supportsOf(battle.player), wheel: s.stage === 'fight' ? s.wheel : null,
+    power, inside, zoom: world.zoomed ? world.zoom : 0, vision: world.vision, cruise: cruise !== null, paused: s.paused, hints: settings.hints, map: s.map && s.stage === 'fight', aim: s.stage === 'fight' && s.aim ? { ...run(s.aim), kind: s.aim.kind, drawing: s.aim.from !== null, cursor: s.aim, view: s.aim.view } : null, command: s.stage === 'fight' ? s.command : null, supports: supportsOf(battle.player), wheel: s.stage === 'fight' ? s.wheel : null,
     speed: settings.fps ? { fps: shownFps, scale: share() } : null,
-  }, step);
+    // Whoever gives orders reads the messages at the usual pace.
+  }, s.command && running ? dt : step);
   world.refresh(hud.fresh);
 }
 

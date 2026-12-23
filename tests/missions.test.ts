@@ -9,6 +9,7 @@ const PLACES: Record<MissionId, { x: number; z: number }[]> = {
   icefield: [{ x: 0, z: -600 }, { x: 470, z: -420 }, { x: -340, z: -300 }, { x: -560, z: -250 }],
   harbor: [{ x: -80, z: -330 }, { x: 655, z: 40 }, { x: 440, z: -52 }, { x: -380, z: -285 }, { x: -14, z: 396 }],
   timber: [{ x: -60, z: 330 }, { x: 60, z: -60 }, { x: -420, z: -180 }, { x: 430, z: -140 }, { x: 40, z: -580 }, { x: 40, z: -400 }],
+  divided: [{ x: -410, z: -135 }, { x: 60, z: -80 }, { x: 420, z: -95 }, { x: -700, z: -330 }, { x: 45, z: -400 }, { x: 720, z: -300 }, { x: 40, z: -580 }],
   wildfire: [{ x: -60, z: 330 }, { x: 40, z: -580 }],
   vault: [{ x: 0, z: 400 }, { x: 0, z: 200 }, { x: 0, z: -60 }, { x: 0, z: -240 }, { x: 0, z: -468 }, { x: 132, z: -380 }, { x: -132, z: -650 }, { x: 132, z: -630 }],
   highwater: [{ x: 92, z: 430 }, { x: 90, z: 250 }, { x: 0, z: -40 }, { x: -165, z: -195 }, { x: -342, z: -180 }, { x: -330, z: -418 }, { x: -100, z: -420 }, { x: 100, z: -420 }, { x: 640, z: -110 }, { x: 415, z: -420 }],
@@ -46,7 +47,7 @@ describe('missions', () => {
       else if (l.startsWith('D-pad ↓')) b.toggleSilent(), say({}, 0.3);
       else if (l.startsWith('Hold RB')) (b.tool = 'strike'), say({}, 0.3);
       else if (l.startsWith('D-pad →')) b.flare(), say({}, 0.3);
-      else if (l.startsWith('D-pad ←')) b.orderNext(), say({}, 0.3);
+      else if (l.startsWith('D-pad ←')) b.lance.give(b, b.wingmen, 'move', { at: b.player.mech }), say({}, 0.3);
       else {
         if (l.includes('destroy') || l.startsWith('Destroy')) { const u = b.hostiles()[0]; if (u) u.deadFor = 0; b.record.kills++; }
         say({}, 0.3);

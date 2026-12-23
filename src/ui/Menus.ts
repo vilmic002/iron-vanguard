@@ -395,7 +395,7 @@ export class Menus {
       this.host.store();
     }, bad.length ? `<strong>${t(bad[0]!)}</strong>` : `${CHASSIS[save.current].tons} t`);
     return `<header><h2>${t(m.name)}</h2><span>${t(m.place)}</span></header><div class="plan"><canvas class="map" width="560" height="560"></canvas><div class="sheet"><div class="text"><p>${t(m.brief)}</p>${m.route ? `<ol>${m.goals.map((g, i) => (i < m.route!.length ? `<li>${t(g)}</li>` : `<p class="small">${t(g)}</p>`)).join('')}</ol>` : `<ul>${m.goals.map((g) => `<li>${t(g)}</li>`).join('')}</ul>`}</div>`
-      + `${choice ? '' : `<p class="small">Wingman: ${t(m.wingman ? CHASSIS[m.wingman].name : 'none')}</p>`}${level}${mech}${wingman}</div></div>`
+      + `${choice ? '' : `<p class="small">${m.lance ? `${t('Lance')}: ${m.lance.map((l) => `${l.name} (${t(CHASSIS[l.chassis].name)})`).join(', ')}` : `Wingman: ${t(m.wingman ? CHASSIS[m.wingman].name : 'none')}`}</p>`}${level}${mech}${wingman}</div></div>`
       + `<div class="bottom">${this.action(Btn.B, 'Back', () => this.back())}${this.action(Btn.Y, 'Edit mech', () => this.openLab())}${start}</div>`;
   }
 

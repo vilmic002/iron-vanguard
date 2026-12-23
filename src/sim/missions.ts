@@ -11,6 +11,7 @@ import { advance, around, at, count, drive, escort, left, near, nearest, staged,
 import { distance2d, type Vec2 } from './vec';
 import { BRIDGE, CORE, CROSSING, DATA as RECORDS, DOOR, HALL, VAULT, VAULT_BUILDINGS, YARD } from './vault';
 import { CRUCIBLE } from './crucible';
+import { divided } from './divided';
 import { DUSTLINE } from './dustline';
 import { UNDERTOW } from './undertow';
 import { HIGHWATER } from './highwater';
@@ -18,7 +19,7 @@ import type { WeaponId } from './weapons';
 import type { WoodsSpec } from './woods';
 import type { Works } from './works';
 
-export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber' | 'vault' | 'wildfire' | 'highwater' | 'dustline' | 'crucible' | 'undertow';
+export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber' | 'vault' | 'wildfire' | 'highwater' | 'dustline' | 'crucible' | 'undertow' | 'divided';
 
 export interface MissionDef {
   id: MissionId;
@@ -36,6 +37,8 @@ export interface MissionDef {
   start: Vec2;
   heading: number;
   wingman: ChassisId | null;
+  /** Several mechs that go with the player instead of a wingman */
+  lance?: readonly { name: string; chassis: ChassisId }[];
   seed: number;
   /** Length of a side of the map in metres; must be divisible by 144. */
   size?: number;
@@ -430,7 +433,6 @@ function dummy(b: Battle, at: Vec2, kind: 'tank' | 'truck' = 'tank'): void {
 function lessons(): Lesson[] {
   const gate = { x: 0, z: 190 };
   let memory = 0;
-  let ordered: string | undefined;
   let set = 0;
   return [
     { text: 'Left stick: walk to the marker', say: 'Welcome to the range. The left stick walks and turns the legs.', marker: gate, done: (b) => near(b, gate, 22) },
@@ -464,7 +466,10 @@ function lessons(): Lesson[] {
       needs: (b) => b.bumper === bumper, begin: (b) => { b.tool = 'sneak'; }, done: (b) => b.tool !== 'sneak',
     })),
     { text: 'D-pad →: drop flares', say: 'D-pad right drops flares against missiles. Hold it for the special ability of your mech.', done: (b) => b.kit.flaring > 0 },
-    { text: 'D-pad ←: give your wingman an order', say: 'D-pad left commands your wingman. Each press gives the order that the display shows.', needs: (b) => b.wingmen.length > 0, begin: (b) => { ordered = b.wingmen[0]?.ai!.order; }, done: (b) => b.wingmen[0]?.ai!.order !== ordered },
+    {
+      text: 'D-pad ←, then RT: send your wingman somewhere', say: 'D-pad left shows the battlefield from above, and time almost stops. Point at a place or an enemy and press the right trigger. Keep it pressed to draw a direction.',
+      needs: (b) => b.wingmen.length > 0, done: (b) => b.wingmen.some((w) => b.lance.steps(w).length > 0),
+    },
     { text: 'Destroy the remaining targets', say: 'Hold X to target the enemy you aim at, hold L3 for cruise control. Now finish the exercise.', done: (b) => b.hostiles().length === 0 },
   ];
 }
@@ -896,6 +901,8 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
     ], script: harbor,
   },
   timber: FOREST_ROAD,
+  // The same map again, for a lance that has to be in several places at once
+  divided: divided(FOREST_ROAD, { village: VILLAGE, fork: FORK, west: GUNS_WEST, east: GUNS_EAST, hq: HQ }),
   // The same map and the same goals, but the wood is alive. Timberline itself stays as it was.
   wildfire: {
     ...FOREST_ROAD, id: 'wildfire', name: 'Wildfire', place: 'Forest highlands, dry summer', type: 'Trial',
@@ -930,7 +937,7 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
 /** Missions with pay; the training stands apart. */
 /** The scale of `threat` */
 export const THREATS = 5;
-export const MISSION_IDS: MissionId[] = ['canyon', 'timber', 'wildfire', 'icefield', 'harbor', 'valley', 'vault', 'highwater', 'crucible', 'dustline', 'undertow', 'arena'];
+export const MISSION_IDS: MissionId[] = ['canyon', 'timber', 'divided', 'wildfire', 'icefield', 'harbor', 'valley', 'vault', 'highwater', 'crucible', 'dustline', 'undertow', 'arena'];
 
 export const createArena = (m: MissionDef) => new Arena(new Terrain(m.biome, m.seed, m.flats, m.roads, m.size, m.works), m.buildings, m.woods, [m.start, ...m.flats], m.pools);
 

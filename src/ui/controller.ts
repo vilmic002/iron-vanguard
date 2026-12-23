@@ -7,7 +7,7 @@ type Label = readonly [y: number, key: string, tap: string, hold: string, wireX:
 
 const LEFT: Label[] = [
   [16, 'LT', 'no weapon', '', 306, 42], [44, 'LB', 'no weapon', '', 306, 66], [76, 'Left stick', 'walk and turn the legs', '', 312, 118],
-  [106, 'L3', 'sniper mode 4× / 8×', 'hold: cruise control', 312, 128], [134, 'D-pad ↑', 'mark a target', 'hold: scan', 354, 150], [156, 'D-pad ←', 'wingman: next order', 'hold: coolant', 338, 167],
+  [106, 'L3', 'sniper mode 4× / 8×', 'hold: cruise control', 312, 128], [134, 'D-pad ↑', 'mark a target', 'hold: scan', 354, 150], [156, 'D-pad ←', 'command your units', 'hold: coolant', 338, 167],
   [178, 'D-pad ↓', 'use the chosen tool', 'hold: support', 354, 184], [200, 'D-pad →', 'flares', 'hold: special', 374, 171], [222, 'View', 'night vision / thermal', 'hold: map', 368, 104],
 ];
 const RIGHT: Label[] = [

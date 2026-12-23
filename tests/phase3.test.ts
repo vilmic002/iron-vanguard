@@ -30,17 +30,6 @@ describe('third round of changes', () => {
     expect(distance2d(heli.mech, b.player.mech)).toBeLessThan(290);
   });
 
-  it('an order without a target is refused, the same order twice is confirmed only once by voice', () => {
-    const b = quiet();
-    b.player.target = null;
-    b.takeEvents();
-    b.command('attack');
-    expect(b.takeEvents().map((e) => e.type)).toEqual(['denied']);
-    b.command('hold');
-    b.command('hold');
-    expect(b.takeEvents().filter((e) => e.type === 'radio')).toHaveLength(1);
-  });
-
   it('every pack of recordings matches its index', () => {
     for (const name of ['fx', 'radio', 'computer1', 'computer2', 'computer3', 'computer4']) {
       expect(existsSync(`src/audio/${name}.pack`)).toBe(true);

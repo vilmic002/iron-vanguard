@@ -98,13 +98,13 @@ export function orbit(arena: Arena, u: Unit, t: number): Shot {
   return { eye, look: { x, y: y + h * (u.deadFor === null ? 0.6 : 0.25), z }, fov: 46 };
 }
 
-/** Picture of a drone that circles above a place. `yaw` is the direction it looks in, `near` how close it is, 0..1. */
-export function overhead(arena: Arena, at: Vec2, yaw: number, near: number, open: number): Shot {
+/** Picture of a drone that circles above a place. `yaw` is the direction it looks in, `near` how close it is, 0..1. A high one sees far more, and from steeper above. */
+export function overhead(arena: Arena, at: Vec2, yaw: number, near: number, open: number, high = false): Shot {
   const y = arena.terrain.height(at.x, at.z);
   const k = ease(clamp(open, 0, 1));
-  const far = mix(30, mix(165, 68, near), k);
+  const far = mix(30, high ? mix(360, 110, near) : mix(165, 68, near), k);
   // Flatter up close, steeper from afar
-  const slope = mix(0.95, 0.72, near);
+  const slope = high ? mix(1.2, 0.95, near) : mix(0.95, 0.72, near);
   const eye = { x: at.x + Math.sin(yaw) * far * Math.cos(slope), y: y + far * Math.sin(slope), z: at.z + Math.cos(yaw) * far * Math.cos(slope) };
   eye.y = Math.max(eye.y, above(arena, eye.x, eye.z, 9).y);
   return { eye, look: { x: at.x, y, z: at.z }, fov: 48 };

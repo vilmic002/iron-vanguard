@@ -16,10 +16,10 @@ root = pathlib.Path(__file__).parent.parent / 'src'
 quoted = r"'((?:[^'\\\n]|\\.)+)'"
 missions, battle, sound = ((root / f).read_text() for f in ('sim/missions.ts', 'sim/battle.ts', 'audio/Sound.ts'))
 # The long missions have files of their own.
-missions += ''.join((root / f'sim/{f}.ts').read_text() for f in ('highwater', 'dustline', 'crucible', 'undertow'))
+missions += ''.join((root / f'sim/{f}.ts').read_text() for f in ('highwater', 'dustline', 'crucible', 'undertow', 'divided'))
 sound += (root / 'main.ts').read_text()
 
-orders = set(re.findall(quoted, re.search(r'this\.radio\(\{(.*?)\}', battle, re.S).group(1)))
+orders = set(re.findall(r"(?:confirm\(b, |settle\(b, units, '\w+', |(?:move|push|attack): )" + quoted, (root / 'sim/lance.ts').read_text()))
 orders |= set(re.findall(r'radio\(' + quoted + r", 'wing'\)", battle))
 command = set(re.findall(r'(?:radio\(|say: |gives: )' + quoted, missions + battle)) - orders
 command.add('The first opponent is entering the arena.')

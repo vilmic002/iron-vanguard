@@ -57,11 +57,11 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .version { position: absolute; top: 4px; right: 0; text-align: right; font-size: 11px; line-height: 1.4; color: #cfe8d6; text-shadow: 0 0 3px #000, 0 1px 4px #000; pointer-events: none; }
 
 .missions, .brief, .settings, .controls, .result { display: flex; flex-direction: column; gap: 10px; }
-.cards { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; flex: 1; min-height: 0; }
-.card { position: relative; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; padding: 12px; border: 1px solid #2f4a3b; color: #dfeee4; }
-.card b { font-size: 17px; color: #fff; }
-.card small { position: absolute; top: 10px; left: 12px; color: #ffc04a; font-size: 12px; }
-.card u { position: absolute; top: 10px; right: 12px; text-decoration: none; color: #7dff9a; font-size: 10px; }
+.cards { display: grid; grid-template-columns: repeat(7, 1fr); gap: 7px; flex: 1; min-height: 0; }
+.card { position: relative; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; padding: 9px; border: 1px solid #2f4a3b; color: #dfeee4; font-size: 11px; }
+.card b { font-size: 14px; color: #fff; }
+.card small { position: absolute; top: 8px; left: 9px; color: #ffc04a; font-size: 10px; }
+.card u { position: absolute; top: 22px; right: 9px; text-decoration: none; color: #7dff9a; font-size: 10px; }
 .card .threat { color: #ff7a5c; letter-spacing: 2px; }
 .card.desert { background: linear-gradient(#7f9ab0 0, #dba878 38%, #a45c34 55%, #3a1d10); }
 .card.arctic { background: linear-gradient(#35608f 0, #efc9ac 40%, #a9bfd6 55%, #22384f); }

@@ -12,6 +12,9 @@ import { groupLabel, setLabel, usesRightBumper } from '../input/layout';
 import { GROUPS, SET_NAMES, buttonOf } from '../sim/sets';
 import { TOOLS, supportsOf, toolState, toolsOf, type ToolId } from '../sim/tools';
 import { spoke } from './wheel';
+import { Drone, ring } from './Drone';
+import { paintCommand } from './CommandView';
+import type { CommandView } from './command';
 import { AMMO } from '../sim/ammo';
 import type { Crew } from '../sim/crew';
 import type { Battle, BattleEvent, Objective } from '../sim/battle';
@@ -20,7 +23,7 @@ import { SECTION_NAMES, type ChassisId, type SectionId } from '../sim/chassis';
 import { awake } from '../sim/sparring';
 import { CURIOUS, HUNTER, signature } from '../sim/stealth';
 import type { MissionDef } from '../sim/missions';
-import { cloakReach, cloaked, alive, centre, condition, mountAlive, working, type Mount, type Order, type Unit } from '../sim/unit';
+import { cloakReach, cloaked, alive, centre, condition, mountAlive, working, type Mount, type Unit } from '../sim/unit';
 import { bearing, clamp, distance2d, wrapAngle, type Vec2, type Vec3 } from '../sim/vec';
 
 /** Colour of the instruments, which differs from mech to mech: full, half and faint; then title bar, letters on it, glass */
@@ -86,6 +89,8 @@ export interface HudState {
   /** Place and kind of support that is being aimed from above */
   aim: { x: number; z: number; kind: SupportId; line: number; drawing: boolean; cursor: Vec2; view: number } | null;
   supports: SupportId[];
+  /** The view from which the player commands the lance */
+  command: CommandView | null;
   paused: boolean;
   /** Frames per second and share of the full resolution, if shown */
   speed: { fps: number; scale: number } | null;
@@ -102,7 +107,7 @@ const rank = (o: Objective) => (o.state !== 'active' ? 3 : o.step ? 0 : o.bonus 
 export class Hud {
   readonly canvas = document.createElement('canvas');
   /** What is drawn on right now: the layer over the view, or one of the screens */
-  private c = this.canvas.getContext('2d')!;
+  c = this.canvas.getContext('2d')!;
   /** Pictures for the screens in the cockpit, and those painted since the last frame */
   readonly screens = Object.fromEntries((Object.keys(MONITORS) as MonitorId[]).map((id) => {
     const canvas = document.createElement('canvas');
@@ -118,9 +123,9 @@ export class Hud {
   private turn = 0;
   /** The whole monitor that is being painted, in the units of drawing */
   private place: Rect = { x: 0, y: 0, w: 1, h: 1 };
-  private w = 0;
-  private h = 0;
-  private inset = { left: 0, right: 0, top: 0, bottom: 0 };
+  w = 0;
+  h = 0;
+  inset = { left: 0, right: 0, top: 0, bottom: 0 };
   private messages: { text: string; age: number }[] = [];
   private hits: { angle: number; age: number }[] = [];
   private hitMark = 9;
@@ -269,6 +274,11 @@ export class Hud {
       this.map(s);
       return;
     }
+    if (s.command) {
+      paintCommand(this, s.battle, s.command, s.project, this.notice.age < 1 ? this.notice : null);
+      this.radio(true);
+      return;
+    }
     if (s.aim) {
       this.support(s, s.aim);
       this.radio();
@@ -329,7 +339,7 @@ export class Hud {
 
   // ---- Drawing helpers -----------------------------------------------------------------------
 
-  private text(message: string, x: number, y: number, size: number, color = GREEN, align: CanvasTextAlign = 'left', bold = false): void {
+  text(message: string, x: number, y: number, size: number, color = GREEN, align: CanvasTextAlign = 'left', bold = false): void {
     const { c } = this;
     const shown = t(message);
     c.font = `${bold ? '700 ' : ''}${size}px ${FONT}`;
@@ -341,7 +351,7 @@ export class Hud {
     c.fillText(shown, x, y);
   }
 
-  private line(color: string, width: number, ...p: number[]): void {
+  line(color: string, width: number, ...p: number[]): void {
     const { c } = this;
     c.strokeStyle = color;
     c.lineWidth = width;
@@ -755,16 +765,30 @@ export class Hud {
     if (typeof offer === 'string') this.text(hook.work ? offer : `⚓ ${t(offer)}`, this.w / 2, this.h * 0.61, 10, hook.work ? AMBER : GREEN, 'center', true);
   }
 
-  /** Name, condition and current order of the wingman. */
+  /** Name, condition and present order of the wingman, or of every mech of the lance in a cell of its own. */
   private wingman(r: Rect, b: Battle): void {
-    const u = b.wingmen[0];
-    this.c.fillStyle = this.ordered < 1.4 && Math.sin(this.ordered * 18) > 0 ? 'rgba(180,140,20,.9)' : BAR;
-    this.c.fillRect(r.x, r.y, r.w, r.h);
-    const order: Record<Order, string> = { free: 'FREE', attack: 'ATTACK', follow: 'FOLLOW', hold: 'HOLD' };
+    const { c } = this;
+    c.fillStyle = this.ordered < 1.4 && Math.sin(this.ordered * 18) > 0 ? 'rgba(180,140,20,.9)' : BAR;
+    c.fillRect(r.x, r.y, r.w, r.h);
     const y = r.y + 8;
-    this.text(u ? u.chassis.name : 'WINGMAN', r.x + 5, y, 9.5, PALE, 'left', true);
-    if (u) this.text(`${Math.round(condition(u) * 100)} %`, r.x + Math.min(104, r.w * 0.62), y, r.w < 150 ? 8 : 9.5, this.health(condition(u)), 'right');
-    this.text(u ? order[u.ai!.order] : 'LOST', r.x + r.w - 5, y, 9.5, u ? PALE : RED, 'right', true);
+    const list = b.wingmen;
+    const [u] = list;
+    if (!u) {
+      this.text('WINGMAN', r.x + 5, y, 9.5, PALE, 'left', true);
+      this.text('LOST', r.x + r.w - 5, y, 9.5, RED, 'right', true);
+    } else if (list.length === 1) {
+      this.text(u.name === 'Wingman' ? u.chassis.name : u.name, r.x + 5, y, 9.5, PALE, 'left', true);
+      this.text(`${Math.round(condition(u) * 100)} %`, r.x + Math.min(104, r.w * 0.62), y, r.w < 150 ? 8 : 9.5, this.health(condition(u)), 'right');
+      this.text(b.lance.doing(u).toUpperCase(), r.x + r.w - 5, y, 9.5, PALE, 'right', true);
+    } else {
+      const wide = r.w / list.length;
+      list.forEach((u, i) => {
+        const x = r.x + i * wide;
+        if (i) this.line(GLASS, 2, x, r.y, x, r.y + r.h);
+        this.text(`${u.name[0]} ${b.lance.doing(u).toUpperCase()}`, x + wide / 2, y - 2, Math.min(9, wide / 5.4), PALE, 'center', true);
+        this.bar(x + 4, r.y + r.h - 4, wide - 8, 2.5, condition(u), this.health(condition(u)));
+      });
+    }
   }
 
   /** Half of the width of the compass, which leaves room for the watch state before the weapons. */
@@ -828,8 +852,7 @@ export class Hud {
     const { kit, player } = b;
     const special = SPECIALS[player.chassis.id as ChassisId];
     const wait = (k: number, reload: number) => (k < 1 ? ` ${Math.ceil((1 - k) * reload)}` : '');
-    const orders: Record<Order, string> = { free: 'FREE', attack: 'ATTACK', follow: 'FOLLOW', hold: 'HOLD' };
-    const next = b.nextOrder;
+    const lance = b.lance.roster(b).length > 0;
     const crew = b.crew?.count ? { aboard: 'TEAM: BOARD', come: 'TEAM: RETURN', work: 'TEAM: WORK', wait: 'TEAM: GET OFF' }[b.crew.next(b)] : null;
     const tool = toolState(b, b.tool);
     const tone = (ready: boolean, on = false) => (on ? BLUE : ready ? GREEN : AMBER);
@@ -837,7 +860,7 @@ export class Hud {
       [0, -1, 'MARK', GREEN, `${t('SCAN')}${wait(kit.scan, SCAN.reload)}`, tone(kit.scan === 1, b.contacts.scanning > 0)],
       [1, 0, `${t('FLARES')} ${kit.flares}`, tone(kit.flares > 0, kit.flaring > 0), `${t(special.short)}${kit.working > 0 ? '' : wait(kit.special, special.reload)}`, tone(kit.special === 1, kit.working > 0)],
       [0, 1, tool.state === 'ready' ? TOOLS[b.tool].name : `${t(TOOLS[b.tool].name)} ${t(tool.text)}`, tone(tool.state === 'ready', tool.state === 'on'), supportsOf(player).length ? `${t('SUPPORT')} ${kit.support}` : '—', tone(kit.support > 0)],
-      !b.sparring ? [-1, 0, crew ?? (next ? orders[next] : '—'), crew || next ? GREEN : DIM, 'COOLANT', '#7fe4ff']
+      !b.sparring ? [-1, 0, crew ?? (lance ? 'COMMAND' : '—'), crew || lance ? GREEN : DIM, 'COOLANT', '#7fe4ff']
         : [-1, 0, player.target ? (awake(player.target) ? 'CEASE FIRE' : 'FIGHT ME') : '—', player.target ? GREEN : DIM, 'COOLANT', '#7fe4ff'],
     ];
     const step = r.h / rows.length;
@@ -864,41 +887,10 @@ export class Hud {
     const { c, w, h } = this;
     const { battle: b, project } = s;
     const { player } = b;
-    // Edge of the lens and faint lines of the transmission
-    const g = c.createRadialGradient(w / 2, h / 2, h * 0.42, w / 2, h / 2, w * 0.58);
-    g.addColorStop(0, 'rgba(0,14,10,0)');
-    g.addColorStop(1, 'rgba(0,10,8,.82)');
-    c.fillStyle = g;
-    c.fillRect(0, 0, w, h);
-    c.fillStyle = 'rgba(0,0,0,.1)';
-    for (let i = (this.time * 8) % 4; i < h; i += 4) c.fillRect(0, i, w, 1);
-    const [left, right, high, low] = [this.inset.left + 14, w - this.inset.right - 14, this.inset.top + 12, h - this.inset.bottom - 8];
-    for (const [px, py, i, j] of [[left, high, 1, 1], [right, high, -1, 1], [left, low, 1, -1], [right, low, -1, -1]] as const) this.line('rgba(200,255,220,.7)', 1.6, px + i * 20, py, px, py, px, py + j * 20);
-
-    const ground = (p: Vec2, up = 0.6) => {
-      const q = project({ x: p.x, y: b.arena.ground(p.x, p.z, 999) + up, z: p.z });
-      return q && ([q.x * w, q.y * h] as const);
-    };
-    const path = (points: Vec2[], color: string, width: number, closed = true, fill = '') => {
-      c.beginPath();
-      let first = true;
-      for (const p of points) {
-        const q = ground(p);
-        if (!q) continue;
-        if (first) c.moveTo(...q);
-        else c.lineTo(...q);
-        first = false;
-      }
-      if (closed) c.closePath();
-      if (fill) {
-        c.fillStyle = fill;
-        c.fill();
-      }
-      c.strokeStyle = color;
-      c.lineWidth = width;
-      c.stroke();
-    };
-    const ring = (m: Vec2, r: number, n = 28) => Array.from({ length: n }, (_, i) => ({ x: m.x + Math.cos((i / n) * 6.283) * r, z: m.z + Math.sin((i / n) * 6.283) * r }));
+    const drone = new Drone(this, project, b.arena);
+    const { left, high } = drone;
+    const path: Drone['path'] = (...p) => drone.path(...p);
+    drone.lens(this.time);
 
     // How far support reaches, and the way from the player to the place
     path(ring(player.mech, SUPPORT_CHARGES.range, 90), 'rgba(140,220,255,.35)', 1.2);
@@ -937,26 +929,17 @@ export class Hud {
       if (!alive(u)) continue;
       const contact = u.team === 1 ? b.contacts.get(u) : null;
       if (u.team === 1 && !contact) continue;
-      const p = contact ?? u.mech;
-      const foot = project({ x: p.x, y: p.y, z: p.z });
-      const top = project({ x: p.x, y: p.y + u.chassis.height, z: p.z });
-      if (!foot || !top) continue;
-      const [px, py] = [foot.x * w, ((foot.y + top.y) / 2) * h];
-      const size = Math.max(9, Math.abs(foot.y - top.y) * h * 0.75);
-      const tone = u.team === 0 ? BLUE : hit.includes(u) ? '#fff' : RED;
-      for (const [i, j] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) this.line(tone, 1.6, px + i * size, py + j * (size - 5), px + i * size, py + j * size, px + i * (size - 5), py + j * size);
-      this.text(u.player ? 'YOU' : u.name, px, py - size - 7, 8.5, tone, 'center', u.player);
+      drone.box(u, contact ?? u.mech, u.team === 0 ? BLUE : hit.includes(u) ? '#fff' : RED, u.player ? 'YOU' : u.name, u.player);
     }
 
     const [x, y] = [w / 2, h / 2];
-    for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) this.line('#fff', 1.4, x + i * 6, y + j * 6, x + i * 18, y + j * 18);
+    drone.sight();
     this.text(`${Math.round(distance2d(player.mech, aim.cursor))} m`, x + 26, y + 16, 10, '#fff', 'left', true);
     this.text(t('TARGETS HIT: {0}', hit.length), x + 26, y + 29, 10, color, 'left', true);
 
     this.text('DRONE', left + 10, high + 14, 13, GREEN, 'left', true);
     if (Math.sin(this.time * 5) > 0) this.text('●', left + 64, high + 14, 10, RED);
-    const north = ((-aim.view * 180) / Math.PI + 3600) % 360;
-    this.text(`${t(['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(north / 45) % 8]!)} ${Math.round(north)}°`, left + 10, high + 29, 9.5, GREEN);
+    drone.compass(aim.view, left + 10, high + 29, GREEN);
 
     const wide = 186;
     s.supports.forEach((kind, i) => {
@@ -973,22 +956,7 @@ export class Hud {
     const keys: [string, string][] = aim.drawing
       ? [['RT', 'let go: call the strike'], ['R', 'draw the direction'], ['B', 'cancel']]
       : [['RT', aim.kind === 'strike' ? 'hold and draw the line' : 'call'], ...(aim.kind === 'strike' ? [['A', 'call along the view'] as [string, string]] : []), ['R', 'move'], ['L', 'turn and zoom'], ['X', 'next enemy'], ['← →', 'kind'], ['B', 'back']];
-    c.font = `10px ${FONT}`;
-    const widths = keys.map(([k, v]) => c.measureText(t(v)).width + k.length * 7 + 26);
-    let at = x - widths.reduce((sum, v) => sum + v, 0) / 2;
-    keys.forEach(([key, what], i) => {
-      const box = key.length * 7 + 8;
-      c.fillStyle = 'rgba(230,240,232,.92)';
-      c.beginPath();
-      c.roundRect(at, low - 21, box, 15, 7);
-      c.fill();
-      c.font = `700 9.5px ${FONT}`;
-      c.textAlign = 'center';
-      c.fillStyle = '#0a1410';
-      c.fillText(key, at + box / 2, low - 13);
-      this.text(what, at + box + 5, low - 13, 10, '#fff');
-      at += widths[i]!;
-    });
+    drone.keys(keys);
     if (this.notice.age < 1.5) this.text(this.notice.text, x, y - 60, 11, this.notice.color, 'center', true);
   }
 
@@ -1101,13 +1069,17 @@ export class Hud {
         rows.push({ text: line, color, gap });
       }
       const tall = rows.reduce((sum, v) => sum + size * 1.18 + v.gap, 0);
-      if (tall <= r.h) break;
+      if (tall + size * 0.4 <= r.h) break;
       if (size > 7) size -= 0.5;
       else if (list.some((o) => o.state === 'done')) {
         list = list.filter((o) => o.state !== 'done');
         size = 10.5;
       } else if (list.some((o) => o.state === 'failed')) {
         list = list.filter((o) => o.state !== 'failed');
+        size = 10.5;
+      } else if (list.some((o) => o.bonus)) {
+        // What has to be done counts more.
+        list = list.filter((o) => !o.bonus);
         size = 10.5;
       } else break;
     }
@@ -1425,11 +1397,12 @@ export class Hud {
 
   // ---- Messages ------------------------------------------------------------------------------
 
-  private radio(): void {
+  /** `above` keeps to the upper edge, so that the ground stays free. */
+  private radio(above = false): void {
     const { c, w } = this;
-    let y = this.inset.top + 50;
+    let y = this.inset.top + (above ? 32 : 50);
     const { step, steps, text, age } = this.stage;
-    if (age < 5) {
+    if (age < 5 && !above) {
       // The new goal in large letters, then the radio below it
       c.globalAlpha = Math.min(1, age * 4, (5 - age) * 1.5);
       const words = t(text).toUpperCase();
@@ -1452,7 +1425,7 @@ export class Hud {
       c.globalAlpha = Math.min(1, (6.5 - m.age) * 1.5);
       c.font = `11px ${FONT}`;
       // Two lines when the message would run under the target panel.
-      const space = Math.min(330, (w / 2 - Math.max(this.inset.left, this.inset.right) - 200) * 2);
+      const space = Math.min(above ? 480 : 330, (w / 2 - Math.max(this.inset.left, this.inset.right) - (above ? 175 : 200)) * 2);
       const lines = [''];
       for (const word of m.text.split(' ')) {
         const longer = `${lines.at(-1)} ${word}`.trim();
