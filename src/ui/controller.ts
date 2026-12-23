@@ -34,7 +34,7 @@ function label([y, key, usual, hold, wx, wy]: Label, left: boolean, fired: Recor
 export function controllerPicture(fired: Record<string, string>): string {
   const button = (b: number, x: number, y: number, r = 10) => `<circle data-btn="${b}" cx="${x}" cy="${y}" r="${r}"/>`;
   const letter = (name: string, x: number, y: number) => `<text x="${x}" y="${y + 4}" text-anchor="middle" style="pointer-events:none">${name}</text>`;
-  return `<svg viewBox="-130 0 1060 246">${LEFT.map((l) => label(l, true, fired)).join('')}${RIGHT.map((l) => label(l, false, fired)).join('')}`
+  return `<svg viewBox="-22 6 844 234">${LEFT.map((l) => label(l, true, fired)).join('')}${RIGHT.map((l) => label(l, false, fired)).join('')}`
     + '<path class="shape" d="M300 74 Q400 62 500 74 Q540 80 552 150 Q564 218 534 226 Q512 230 488 198 Q476 188 400 188 Q324 188 312 198 Q288 230 266 226 Q236 218 248 150 Q260 80 300 74Z"/>'
     + `<rect data-btn="${Btn.LT}" x="286" y="30" width="44" height="22" rx="7"/><rect data-btn="${Btn.RT}" x="470" y="30" width="44" height="22" rx="7"/>`
     + `<rect data-btn="${Btn.LB}" x="278" y="58" width="62" height="13" rx="6"/><rect data-btn="${Btn.RB}" x="460" y="58" width="62" height="13" rx="6"/>`

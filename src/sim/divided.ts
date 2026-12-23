@@ -14,10 +14,8 @@ interface Places {
   hq: Vec2;
 }
 
-/** Pilots who go with the player and take orders from above */
-const LANCE: readonly { name: string; chassis: ChassisId; skill: number }[] = [
-  { name: 'EMBER', chassis: 'rys', skill: 0.55 }, { name: 'ANVIL', chassis: 'sakal', skill: 0.55 }, { name: 'TALON', chassis: 'kondor', skill: 0.55 },
-];
+/** The mission needs three pilots who take orders from above, and was balanced with these. */
+const LANCE: readonly { name: string; chassis: ChassisId }[] = [{ name: 'EMBER', chassis: 'rys' }, { name: 'ANVIL', chassis: 'sakal' }, { name: 'TALON', chassis: 'kondor' }];
 
 /** Seconds in which the second battery packs up once the first one has fallen */
 const PACKING = 80;
@@ -169,12 +167,6 @@ function script({ village, fork, west, east, hq }: Places): MissionScript {
   ], {
     mend: 0.5,
     start(b) {
-      LANCE.forEach(({ name, chassis, skill }, i) => {
-        const { x, z } = b.player.mech;
-        const u = b.addMech(0, { ...variant(chassis), paint: 1 }, { x: x + [-26, 26, 0][i]!, z: z + [8, 8, 30][i]! }, { skill, name });
-        u.ai!.leader = b.player;
-        u.mech.heading = 0;
-      });
       b.addObjective({ id: 'both', text: 'Let neither battery escape', bonus: true });
       b.addObjective({ id: 'all', text: 'Lose no position', bonus: true });
       for (const [tag, p] of [['west', west], ['east', east]] as const) {

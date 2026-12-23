@@ -4,7 +4,8 @@ import { createAi, think } from '../src/sim/ai';
 import { Battle, NO_INPUT, type BattleEvent, type MissionScript, type PlayerInput } from '../src/sim/battle';
 import { DIFFICULTIES } from '../src/sim/campaign';
 import { defaultLoadout, type Loadout } from '../src/sim/loadout';
-import { MISSIONS, createArena, wingmanLoadout, type MissionId } from '../src/sim/missions';
+import { MISSIONS, createArena, type MissionId } from '../src/sim/missions';
+import { deploy, usual } from '../src/sim/squad';
 import { condition } from '../src/sim/unit';
 import { standing } from '../src/sim/infantry';
 import { levelFor } from '../src/sim/tactics';
@@ -17,11 +18,7 @@ export const idle: MissionScript = { start() {}, update() {} };
 export function missionBattle(id: MissionId, loadout: Loadout, seed: number, power: number = DIFFICULTIES[1].power): Battle {
   const m = MISSIONS[id];
   const b = new Battle({ arena: createArena(m), loadout, start: m.start, heading: m.heading, script: m.script(), enemyPower: power * (m.ease ?? 1), tactics: levelFor(power), seed });
-  const w = wingmanLoadout(m);
-  if (w) {
-    const u = b.addMech(0, w, { x: m.start.x + 25, z: m.start.z + 15 }, { skill: 0.5, name: 'Vlk' });
-    u.ai!.leader = b.player;
-  }
+  deploy(b, m, usual(m));
   return b;
 }
 

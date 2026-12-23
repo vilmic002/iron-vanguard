@@ -1,0 +1,120 @@
+// Checks that every page of the menus fits on the screen without scrolling and that the D-pad reaches every control.
+// Needs Playwright with Chromium. Run `npx vite --mode e2e --port 5199`, then `node scripts/layout.cjs [width height side bottom]`.
+const { chromium } = require('playwright');
+const [w = 874, h = 402, side = 62, bottom = 21] = process.argv.slice(2).map(Number);
+
+(async () => {
+  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const page = await browser.newPage({ viewport: { width: w, height: h } });
+  let wrong = 0;
+  const complain = (text) => (wrong++, console.log('✗', text));
+  page.on('pageerror', (e) => complain(`error: ${e.message}`));
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, left: side, right: side, bottom } });
+  await page.goto('http://localhost:5199/');
+  await page.waitForFunction(() => window.game?.());
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(1000);
+  const found = await page.evaluate(() => {
+    const { menus, save } = game();
+    const { root } = menus;
+    const problems = [];
+    let pages = 0;
+    const state = () => root.innerHTML.length + root.className + menus.page;
+    /** What sticks out of the page, is cut off, or lies under the bottom line */
+    const look = (name) => {
+      pages++;
+      const say = (text) => problems.push(`${name}: ${text}`);
+      const all = root.getBoundingClientRect();
+      const keys = root.querySelector('.keys')?.getBoundingClientRect();
+      for (const e of root.querySelectorAll('*')) {
+        if (e.closest('svg, .stage') || e.matches('.photo')) continue;
+        const r = e.getBoundingClientRect();
+        const what = `${e.tagName.toLowerCase()}.${e.className} "${(e.textContent ?? '').slice(0, 40)}"`;
+        if (!r.width || !r.height) continue;
+        if (r.left < all.left - 9 * menus.scale || r.right > all.right + 9 * menus.scale || r.top < all.top - 1 || r.bottom > all.bottom + 1) say(`outside ${what}`);
+        if (keys && !e.closest('.keys') && !e.matches('.tip') && r.bottom > keys.top + 1) say(`under the bottom line ${what}`);
+        if (e.scrollHeight > e.clientHeight + 2 && e.clientHeight && getComputedStyle(e).display !== 'inline' && e.matches('.sheet, .panel, article, .seat, .item, .bay, .socket, .detail, .about, .say, .b, .grid, .rows, .board, .columns, .plan, .column')) say(`too high by ${e.scrollHeight - e.clientHeight} ${what}`);
+        if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth && e.matches('.sheet, .panel, article, .seat, .item, .socket, .bay, .b, .v, .l, .key, .tabs, .keys, .detail, .cell, .trigger, .facts, .who, .what, .slots')) say(`too wide by ${e.scrollWidth - e.clientWidth} ${what}`);
+      }
+    };
+    /** Can the D-pad get everywhere from the first control? Left and right change values, so there it uses only up and down. */
+    const walk = (name) => {
+      const n = menus.controls.length;
+      const from = menus.focus;
+      const seen = new Set([from]);
+      const queue = [from];
+      while (queue.length) {
+        const at = queue.shift();
+        for (const d of ['up', 'down', 'left', 'right']) {
+          menus.focus = at;
+          if ((d === 'left' || d === 'right') && menus.controls[at].change) continue;
+          const to = menus.next(d);
+          if (to >= 0 && !seen.has(to)) seen.add(to), queue.push(to);
+        }
+      }
+      menus.focus = from;
+      if (seen.size < n) problems.push(`${name}: the D-pad reaches ${seen.size} of ${n}`);
+    };
+    const each = (name) => {
+      walk(name);
+      for (let i = 0; i < menus.controls.length; i++) {
+        menus.focus = i;
+        menus.controls[i].enter?.();
+        menus.render();
+        look(`${name} ${i}`);
+      }
+    };
+    menus.open('title'); each('title');
+    menus.open('missions'); each('missions');
+    const { tiles } = menus;
+    for (const m of save.squad) m.on = true;
+    for (const id of tiles) (menus.mission = id), menus.open('brief', -1), look(`brief ${id}`), walk(`brief ${id}`);
+    menus.open('squad'); each('squad');
+    const all = Object.keys(save.loadouts);
+    for (let who = 0; who <= 3; who++) {
+      menus.who = who;
+      menus.open('squad', who);
+      menus.confirm();
+      each(`chooser ${who}`);
+      for (const chassis of all) {
+        if (who > 1) continue;
+        if (who) save.squad[who - 1].chassis = chassis; else save.current = chassis;
+        for (const page of ['arms', 'systems']) {
+          menus.open(page); each(`${page} ${who} ${chassis}`);
+          const n = menus.controls.length;
+          for (let i = page === 'arms' ? 0 : 5; i < n; i++) {
+            menus.open(page, i);
+            menus.confirm();
+            each(`picker ${who} ${chassis} ${page} ${i}`);
+          }
+        }
+        if (!who) menus.open('arms', 0), menus.other(2), look(`mapping ${chassis}`), menus.map(2);
+      }
+    }
+    menus.openSettings('title'); each('settings');
+    menus.openSettings('pause'); each('settings in a pause');
+    menus.openControls('title'); look('controls');
+    menus.open('pause'); each('pause');
+    const guns = ['laserS', 'laserM', 'laserL', 'pulse', 'mg', 'ac5', 'srm6', 'lrm10'].map((id) => ({ id, shots: 120, hits: 77, damage: 412 }));
+    const known = guns.filter((g) => { try { menus.showResult({ won: true, pay: 1, bonus: 0, kills: 0, repair: 0, total: 1 }, '', [g]); return true; } catch { return false; } });
+    menus.showResult({ won: true, pay: 3200000, bonus: 400000, kills: 1250000, repair: 731000, total: 4119000 }, 'Time 12:31 · hits 61 % · 14 destroyed', [...known, ...known, ...known].slice(0, 8));
+    each('result');
+    // B leads back to the title from everywhere, the shoulders go round all menus.
+    for (const page of ['missions', 'brief', 'squad', 'arms', 'systems', 'settings', 'controls']) {
+      menus.home = 'title'; menus.parent.settings = menus.parent.controls = 'title';
+      menus.open(page);
+      for (let i = 0; i < 4 && menus.page !== 'title'; i++) menus.back();
+      if (menus.page !== 'title') problems.push(`${page}: B ends at ${menus.page}`);
+    }
+    menus.open('missions');
+    const round = [];
+    for (let i = 0; i < 5; i++) menus.shoulder(1), round.push(menus.page);
+    if (round.join() !== 'squad,arms,systems,settings,missions') problems.push(`shoulders: ${round}`);
+    return { problems: [...new Set(problems)], pages };
+  });
+  for (const p of found.problems.slice(0, 60)) complain(p);
+  console.log(`${found.pages} views at ${w}×${h}, ${found.problems.length + (wrong - Math.min(60, found.problems.length))} problems`);
+  await browser.close();
+  process.exit(wrong ? 1 : 0);
+})();
