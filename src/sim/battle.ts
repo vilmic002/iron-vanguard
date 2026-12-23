@@ -690,7 +690,7 @@ export class Battle {
   /** Raise or lower the doors with a tag. Nothing is crushed: a door stays open while somebody stands below it. */
   moveDoors(tag: string, open: boolean): boolean {
     const doors = this.arena.buildings.filter((d) => d.tag === tag && !d.dead && d.open !== open);
-    if (!doors.length || (!open && doors.some((d) => this.units.some((u) => alive(u) && covers(d, u.mech.x, u.mech.z, u.chassis.radius + 1))))) return false;
+    if (!doors.length || (!open && doors.some((d) => this.units.some((u) => solid(u) && covers(d, u.mech.x, u.mech.z, u.chassis.radius + 1))))) return false;
     for (const d of doors) {
       d.open = open;
       this.events.push({ type: 'door', building: d });
@@ -839,9 +839,16 @@ export class Battle {
   /** Throw a decoy to the place that is aimed at, or as far as it flies. */
   private lure(u: Unit): void {
     const from = centre(u);
-    const far = Math.max(1, distance2d(from, u.aim) / DECOY.range);
-    const at = { x: from.x + (u.aim.x - from.x) / far, z: from.z + (u.aim.z - from.z) / far };
-    this.decoys.push({ ...from, age: 0, from, to: { ...at, y: this.arena.ground(at.x, at.z, 999) } });
+    const { arena } = this;
+    const away = Math.max(1, distance2d(from, u.aim));
+    const place = (d: number) => ({ x: from.x + ((u.aim.x - from.x) * d) / away, z: from.z + ((u.aim.z - from.z) * d) / away });
+    let far = Math.min(away, DECOY.range);
+    // In a room it drops before the wall, not on the mountain above.
+    const inside = arena.terrain.indoors(from.x, from.z, from.y);
+    const buried = ({ x, z }: Vec2) => !arena.terrain.indoors(x, z, from.y) && arena.terrain.surface(x, z) > Math.max(from.y, u.aim.y) + 3;
+    while (inside && far > 3 && buried(place(far))) far -= 3;
+    const at = place(far);
+    this.decoys.push({ ...from, age: 0, from, to: { ...at, y: arena.ground(at.x, at.z, inside || arena.terrain.indoors(at.x, at.z, u.aim.y) ? Math.min(from.y, u.aim.y + 2) : 999) } });
   }
 
   private stepDecoys(dt: number): void {
