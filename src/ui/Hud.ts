@@ -1016,6 +1016,13 @@ export class Hud {
       c.strokeRect(x - pulse, y - pulse, pulse * 2, pulse * 2);
       this.text(`${Math.round(distance2d(player.mech, o.marker))} m`, x, y + 17, 9.5, color, 'center', true);
     }
+    // Places where somebody could do something, with their names
+    for (const s of b.sites) {
+      if (s.done) continue;
+      const [x, y] = spot(s);
+      this.poly(s.open ? '#7dffa8' : 'rgba(125,255,168,.55)', x, y - 5, x + 5, y, x, y + 5, x - 5, y);
+      this.text(s.name, x, y - 9, 9, '#7dffa8', 'center', true);
+    }
     for (const r of b.radars) {
       if (r.building.dead) continue;
       const [x, y] = spot(r.building);

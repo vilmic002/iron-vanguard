@@ -229,6 +229,8 @@ export class Battle {
   /** Seconds left of the alarm, and how often it has been raised. */
   alarm = 0;
   alarms = 0;
+  /** From how far away the alarm calls guards; on very large maps the others stay where they are. */
+  alarmReach = Infinity;
   /** What the player's side knows about the enemy */
   readonly contacts = new Contacts();
   readonly infantry = new Infantry();
@@ -482,7 +484,7 @@ export class Battle {
       this.events.push({ type: 'alarm' });
     }
     this.alarm = 35;
-    for (const u of this.hostiles()) if (u.ai && !u.target) suspect(u.ai, this.player.mech, 0.6, 0.7);
+    for (const u of this.hostiles()) if (u.ai && !u.target && distance2d(u.mech, this.player.mech) < this.alarmReach) suspect(u.ai, this.player.mech, 0.6, 0.7);
   }
 
   private stepStealth(dt: number): void {

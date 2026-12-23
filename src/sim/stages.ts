@@ -117,7 +117,7 @@ export const intact = (b: Battle, tag: string) => b.arena.buildings.filter((x) =
 export const below = (b: Battle) => b.arena.terrain.indoors(b.player.mech.x, b.player.mech.z, b.player.mech.y);
 /** All panels of the map, by their tags `panel:…` */
 export const wire = (b: Battle) => {
-  b.panels = b.arena.buildings.filter((x) => x.kind === 'console').map((x) => ({ console: x, door: x.tag.slice(6), held: 0 }));
+  b.panels = b.arena.buildings.filter((x) => x.kind === 'console' && x.tag.startsWith('panel:')).map((x) => ({ console: x, door: x.tag.slice(6), held: 0 }));
 };
 export const plates = (b: Battle) => {
   b.plates = b.arena.buildings.filter((x) => x.kind === 'plate').map((building) => ({ building, door: building.tag.slice(6), down: false }));

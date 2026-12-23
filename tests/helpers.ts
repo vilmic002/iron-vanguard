@@ -43,6 +43,7 @@ export function autoplay(b: Battle, limit: number, look?: () => void, solve: Sol
   let rest = 90;
   let from = { x: b.player.mech.x, z: b.player.mech.z };
   const solved = new Set<string>();
+  let stood = { x: 0, z: 0, at: 0 };
   let ai = createAi(() => 0.5, 0.75, 380);
   let clock = 0;
   let fresh = 0;
@@ -70,12 +71,23 @@ export function autoplay(b: Battle, limit: number, look?: () => void, solve: Sol
       ai.zone = { west: Math.min(from.x, marker.x) - r, east: Math.max(from.x, marker.x) + r, north: Math.min(from.z, marker.z) - r, south: Math.max(from.z, marker.z) + r };
     }
     const key = Object.keys(solve).find((k) => aim.includes(k) && !solved.has(k));
-    if (key && ((marker && distance2d(marker, b.player.mech) < 45) || /destroy/i.test(aim) || b.time - since > 45 || (marker && b.time - since > 3 && b.arena.pathLength('solve', b.player.mech, marker, b.time) === null))) {
+    if (key && ((marker && distance2d(marker, b.player.mech) < 45) || /destroy|bring down/i.test(aim) || b.time - since > 45 || (marker && b.time - since > 3 && b.arena.pathLength('solve', b.player.mech, marker, b.time) === null))) {
       solved.add(key);
       solve[key]!(b);
       b.arena.invalidatePaths();
     }
     const { crew } = b;
+    // It uses no jets, so a step in the rock can stop it for good; a player would jump on along the way.
+    if (Object.keys(solve).length && marker) {
+      const { mech } = b.player;
+      if (distance2d(stood, mech) > 6 || b.player.target || distance2d(marker, mech) < 50) stood = { x: mech.x, z: mech.z, at: b.time };
+      else if (b.time - stood.at > 14 && !crew?.squad.route.length) {
+        const heading = b.arena.pathHeading('stuck', mech, marker, b.time);
+        const [x, z] = heading === null ? [mech.x, mech.z] : [mech.x - Math.sin(heading) * 16, mech.z - Math.cos(heading) * 16];
+        Object.assign(mech, { x, z, y: b.arena.footing(x, z) });
+        stood = { x, z, at: b.time - 11 };
+      }
+    }
     // Whoever fell under a bridge would jump or use the cable.
     const top = b.arena.footing(b.player.mech.x, b.player.mech.z);
     if (Object.keys(solve).length && top - b.player.mech.y > 9) b.player.mech.y = top;
@@ -86,8 +98,8 @@ export function autoplay(b: Battle, limit: number, look?: () => void, solve: Sol
     if (bay && condition(b.player) < 0.7) b.service(bay);
     else if (service && bay === service) b.panels = b.panels.filter((p) => p !== service);
     ai.post = service?.console ?? marker ?? null;
-    const tag = aim.includes('fuel tanks') ? 'raid' : aim.includes('headquarters') ? 'hq' : aim.includes('blast door') ? 'gate' : aim.includes('three pumps') ? 'pump' : aim.includes('core') ? (b.arena.buildings.some((x) => x.tag === 'lock' && !x.dead && !x.open) ? 'lock' : 'core') : '-';
-    const goals = service ? [] : b.arena.buildings.filter((x) => x.team === 1 && !x.dead && x.tag === tag);
+    const tag = aim.includes('fuel tanks') ? 'raid' : aim.includes('headquarters') ? 'hq' : aim.includes('blast door') ? 'gate' : aim.includes('three pumps') ? 'pump' : aim.includes('keep') ? 'keep' : aim.includes('core') ? (b.arena.buildings.some((x) => x.tag === 'lock' && !x.dead && !x.open) ? 'lock' : 'core') : '-';
+    const goals = service || (tag === 'keep' && marker && distance2d(marker, b.player.mech) > 40) ? [] : b.arena.buildings.filter((x) => x.team === 1 && !x.dead && x.tag === tag);
     // People on foot are only shot at now and then; the pilot does not aim at them himself.
     if ((clock -= DT) <= 0) {
       clock = 1.2;
@@ -101,7 +113,7 @@ export function autoplay(b: Battle, limit: number, look?: () => void, solve: Sol
     ai.siege = goals.sort((p, q) => distance2d(p, b.player.mech) - distance2d(q, b.player.mech))[0] ?? null;
     const all = b.units;
     const { zone } = ai;
-    if (zone) b.units = all.filter((u) => u.team === 0 || ((u.tag !== 'fort' || /fort/i.test(aim)) && u.mech.x > zone.west && u.mech.x < zone.east && u.mech.z > zone.north && u.mech.z < zone.south));
+    if (zone) b.units = all.filter((u) => u.team === 0 || ((!/^fort|^citadel/.test(u.tag ?? '') || /fort|plans|keep/i.test(aim)) && u.mech.x > zone.west && u.mech.x < zone.east && u.mech.z > zone.north && u.mech.z < zone.south));
     if (b.player.target && !b.units.includes(b.player.target)) b.player.target = null;
     const orders = think(b.player, b, DT);
     b.units = all;
