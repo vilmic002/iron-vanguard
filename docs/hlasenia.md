@@ -143,3 +143,21 @@ Návrh, v tomto poradí:
 4. Neskôr ženisti: kto pri nich stojí blízko, tomu položia nálož k nohe. Opravujú veže a kladú míny. Mali by sa dať rozoznať na pohľad.
 
 Pechota ostane krehká: výbušné zbrane, plameň a prejdenie ju zabijú ako dnes. Riziká: misie s mnohými čatami budú citeľne ťažšie, treba znova prejsť testy `win-*`; hľadanie krytu treba rozložiť v čase, aby neklesli fps.
+
+## 8. Maskovanie nepriateľa: je dosť vidieť a zameranie na ňom ostane
+
+Stav: čaká na pokyn. Hlásené 23. 12. 2026.
+
+Príčina, zistená čítaním kódu:
+- Zameranie je chyba, maskovanie nepriateľa je dorobené len napoly. `Contacts.notice` (`src/sim/contacts.ts`) naň vôbec nepozerá: hráč zamaskovaný stroj „vidí“ do 750 m ako každý iný. Preto ostane cieľom, na mape aj označený, mieridlo sa k nemu priťahuje (`aimPlayer`) a samo ho vyberie. Zruší sa iba zameranie riadených striel (`updateLock`). Naopak nepriatelia maskovaného hráča strácajú: vidia ho až od 14 do 45 m (`cloakReach`).
+- Viditeľnosť je nastavenie. Zamaskovaný model je jednofarebne modrastý s krytím 13 % (`ghost` v `src/gfx/UnitModel.ts`). Diely sa cez seba sčítavajú, takže stred stroja je výraznejší, a na piesku modrá farba vystupuje.
+- Stopovač (`Hunter`, Nightjar) je v Dust Line a High Water. Maskuje sa, keď je od cieľa ďalej než 130 m, a odkryje sa pod 75 m (`foes.ts`) alebo výstrelom.
+
+Návrh, rovnaké pravidlá pre obe strany:
+- Zapnutím maskovania hráč cieľ stratí, ak je ďalej než `cloakReach`. Na mape ostane posledné známe miesto a do 8 s zmizne.
+- Mieridlo sa k zamaskovanému nepriťahuje a samo ho nevyberie. Strela, ktorá ho trafí, zraní ho ako dnes a na asi 2 s ho odkryje.
+- Vzhľad: priehľadný obrys, ktorý láme obraz za sebou, bez modrej farby. Keď stojí, takmer ho nevidno; pri behu sa chveje a dvíha prach.
+- Protiopatrenia, aby to nebolo nespravodlivé: skenovanie ho odhalí, kým trvá, termovízia ukáže slabú siluetu, kroky ho prezradia zvukom a prachom, voda, dym a oheň ho zviditeľnia.
+- Pred útokom sa odkryje a je ho počuť, aby hráč stihol zareagovať.
+
+Riziko: lámanie obrazu môže na iPhone stáť výkon. Náhradou je oveľa slabší obrys vo farbe okolia. Vzhľad patrí do oblasti grafiky (`src/gfx`).
