@@ -310,3 +310,33 @@ Návrh:
 10. Neskôr: nepriateľ, ktorý hráčove míny uvidí, ich odstrelí alebo obíde.
 
 Súvislosti: míny na streche (hlásenie 14) opraviť zároveň. Body 4 a 6 majú zmysel až s hlásením 6, dnes strážcovia zabudnú po 16 s. Body 7 a 10 zasahujú do `src/sim/ai.ts`, ktorú má na starosti iný agent. `Effects.mines` kreslí najviac 48 mín a návnad spolu, limit treba zvýšiť.
+
+## 16. Zostrelené drony sa točia na zemi
+
+Stav: čaká na pokyn. Hlásené 23. 12. 2026 po dohratí misie.
+
+Príčina (`updateVehicle` v `src/gfx/UnitModel.ts`): vrak lietadla sa otáča podľa času od zničenia a nič ho nezastaví pri dopade. Točí sa až do zmiznutia po 45 s a s ním aj rotor. Rovnako vrtuľníky.
+
+Návrh: otáčanie a rotor sa zastavia pri dopade, vrak ostane ležať naklonený, pri dopade iskry a prach. Malá oprava v oblasti grafiky.
+
+## Zhodnotenie misie, 23. 12. 2026
+
+Verzia 4.0, iPhone, Normal. Dust Line s Nightjarom: výhra za 37:00, 44 strojov, 65 vojakov, stav mecha 85 %. Crucible s Condorom: výhra za 10:21, 23 strojov, 47 vojakov, stav 99 % (medzi etapami sa pancier opravuje).
+
+Čo ostáva: rozsah misie a rôznorodé ciele sa páčia. Páčilo sa aj zneškodnenie nepriateľa cez nohy a dorazenie na zemi.
+
+Presnosť v Dust Line: Sniper rifle 89 %, stredný laser 80 %, malý laser 73 %. Podporuje to hlásenie 10.
+
+Výkon: priemer 40,5 fps, najhoršie 1 % snímok 24,3 fps za 38 minút. Zníženie rozlíšenia na 60 % nepomohlo. Pred touto misiou sa bežná misia na telefóne nemerala.
+
+Nález: škoda mín a leteckého útoku sa počíta, ale vo výsledku misie chýba, lebo ten vypíše len zbrane, z ktorých sa vystrelilo (`weaponReport`, `accuracy` v `src/sim/battle.ts`).
+
+Míny a nohy (overené simuláciou, stojaci stroj, míny tesne pri nohách): Lynx a Jackal spadnú po štyroch, Condor po šiestich, Colossus po ôsmich. Čísla nechať.
+
+### Navrhnuté poradie, čaká na pokyn
+
+1. Samostatne, bez ďalšieho rozhodovania: 1 (tím na palube), 3 (texty o tíme), 12 (sledovanie), 14 (míny na streche), 15 bod 4 (mína prezrádza hráča a nerobí hluk), 16 (drony), chýbajúca škoda mín vo výsledku.
+2. Samostatne, pred zverejnením vyskúša používateľ na ovládači: 2, 4 a 5 (lano, šplhanie, skok), 9 (denník misie), 10 (mierenie, najprv strelnica), 13 (dopady), 14 (sila bômb), 15 body 1 až 3 (odpálenie mín).
+3. Najprv rozhodnutie používateľa: 6, 7, 8, 11 a polia nepriateľa z 15. Menia obtiažnosť všetkých misií a patria do inteligencie jednotiek.
+
+Pred hlásením 9 zlúčiť `claude/affectionate-franklin-rh24bz` (mení `src/ui/Hud.ts`). `claude/festive-pascal-4iok1x` mení menu a pridáva do Dust Line čatu troch pilotov, čo sa týka aj D-pad ← z hlásenia 3.
