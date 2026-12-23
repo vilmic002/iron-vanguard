@@ -199,3 +199,63 @@ Návrh:
 7. Až neskôr zvážiť: laser rozloží škodu na krátky čas, takže ho treba na cieli udržať.
 
 Riziko: na ovládači bez pomoci môže byť pohyblivý nepriateľ príliš ťažký. Preto body 1 a 2 patria spolu a najprv ich treba vyskúšať na strelnici. Potom treba nanovo vyvážiť obtiažnosť.
+
+## 11. Zasiahnuté veže a stroje hráča nezačnú vidieť
+
+Stav: čaká na pokyn. Hlásené 23. 12. 2026: ani opakované zásahy medzi oči z relatívne malej vzdialenosti, hoci sa stroj pozerá priamo na hráča. Rieši sa spolu s hlásením 6.
+
+Overené simuláciou v Dust Line bez búrky: Condor stojí s výhľadom na cieľ, ktorý je otočený k nemu, a každé 4 s ho zasiahne veľkým laserom, spolu 30 s.
+
+| Cieľ | Condor bez plíženia | Condor pri plížení |
+| --- | --- | --- |
+| Veža na múre základne | do 250 m hneď, od 300 m nikdy | od 250 m nikdy |
+| Veža na bašte pevnosti | do 300 m hneď, 400 m nikdy | od 300 m nikdy |
+| Veža na zemi (radar) | do 300 m hneď, 400 m po 8,5 s | od 250 m nikdy |
+| Tank | do 300 m hneď, 400 m po 24,5 s | do 200 m hneď, 400 m nikdy |
+
+Do 200 m s voľným výhľadom sa hlásená chyba nezopakovala, výnimkou boli miesta, kde strážcovi výhľad na Condora čiastočne kryl terén alebo budova: vtedy ho nevidel ani pri zásahoch.
+
+Príčina (`provoke` v `src/sim/battle.ts`, `watch` v `src/sim/ai.ts`):
+- Zásah zvýši podozrenie najviac na 0,9, na odhalenie treba 1. Zvyšok musí strážca sám uvidieť. Mimo jeho dohľadu preto nepomôže ani desiaty zásah.
+- Veža sa nemôže priblížiť, takže od istej vzdialenosti je bezbranný terč.
+- Hráč dostrelí aj trafí ďalej, než strážca vidí. V priblížení 4× a 8× pritom 300 m pôsobí blízko.
+- V búrke (v Dust Line od druhej etapy) nikto nevidí ďalej než 130 m, hráč však cez ňu strieľa bez obmedzenia. Vyčítané z kódu, v simulácii neskúšané.
+
+Návrh:
+- Zásah hlučnou zbraňou prezradí smer hneď. Zasiahnutý sa otočí a začne tam strieľať nepresne, aj keď hráča ešte nevidí.
+- Druhý zásah z približne rovnakého miesta hráča odhalí, ak je v dostrele a nič mu nestojí v ceste.
+- Tichá zbraň prezradí po prvom zásahu len približný smer. Kto sa po výstrele presunie, ostane skrytý.
+- Veža, ktorá na hráča nedostrelí, privolá pomoc. Pohyblivý stroj sa stiahne za kryt.
+- V búrke platí obmedzený výhľad aj pre mieridlo hráča.
+
+## 12. Režim odstreľovača: sledovanie sa po vypnutí a zapnutí nechytí
+
+Stav: čaká na pokyn. Hlásené 23. 12. 2026.
+
+Overené simuláciou na cieľ vo vzdialenosti 300 m: po opätovnom zapnutí (R3) sa sledovanie chytí, len keď mieridlo leží priamo na tele stroja, teda s odchýlkou asi do 0,5°. Pri 1° a viac sa nechytí ani po 2 s, hoci je stroj zameraný ako cieľ. Displej pritom ukazuje `AUTO FOLLOW`.
+
+Príčina: `hold` v `src/sim/battle.ts` berie iba stroj pod mieridlom, zameraný cieľ si nevšíma. Rovnako sa sledovanie stratí, keď cieľ na okamih zakryje strom alebo dym, a samo sa neobnoví.
+
+Návrh:
+- Po zapnutí sa chytí stroj pod mieridlom, inak zameraný cieľ, ak je do asi 6° od stredu a je naň výhľad. Mieridlo k nemu plynulo prejde.
+- Po krátkom zakrytí, do 2 s, sa sledovanie obnoví samo.
+- Displej rozlíši `FOLLOWING` a `NO TARGET TO FOLLOW`.
+- Zamaskovaný cieľ sa sledovať nedá (hlásenie 8).
+
+## 13. Dopady laserov a projektilov sú slabé na pohľad
+
+Stav: čaká na pokyn. Otázka používateľa z 23. 12. 2026: či by lasery nemali mať pri dopade aspoň malú explóziu a či ju má niečo okrem rakiet.
+
+Dnes (`hit` v `src/gfx/Effects.ts`):
+- Výbuch pri dopade majú rakety, kanóny, gaussove a odstreľovacie zbrane, mínomet, Bunker buster, torpédo, kladivo a Rail lance.
+- Lasery majú len iskry, malý záblesk, dva plamienky na 0,28 s a dym. Veľkosť závisí od triedy zbrane, nie od poškodenia. Particle cannon má modrý záblesk bez výbuchu.
+- Guľomety a Scatter cannon majú iskry alebo prach.
+- Stroje v okolí zraňuje iba mínomet (13 m), Bunker buster (9 m), torpédo (8 m) a strelivo Cluster (12 m). Ostatné výbuchy sú len na pohľad, na vojakov však pôsobia aj ony.
+- Po strelách neostávajú na zemi, budovách ani strojoch žiadne stopy.
+
+Návrh, iba vzhľad a zvuk, bez zmeny poškodenia:
+- Laser: biely roztavený bod, sprška žeravých kvapiek a malý výbuch pary. Sila rastie s poškodením, malý laser ostane nenápadný.
+- Žeravá stopa po laseri, ktorá asi 3 s chladne, a krátery alebo sadze po kanónoch a raketách. Spolu najviac asi 60 stôp, najstaršie miznú.
+- Guľomety: odrazené strely od pancierov a rad obláčikov prachu na zemi. Ťažký kanón: väčší výbuch a zem, ktorá odletí.
+- Gauss a odstreľovacia zbraň: namiesto ohnivej gule prieraz s dlhou sprškou úlomkov.
+- Výkon treba zmerať na iPhone. Patrí do oblasti grafiky (`src/gfx`).
