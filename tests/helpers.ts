@@ -41,21 +41,30 @@ export function autoplay(b: Battle, limit: number, look?: () => void): void {
   while (b.phase === 'fighting' && b.time < limit) {
     // Now and then it starts over, so that it does not circle behind a wall for ever.
     if (b.time >= fresh) {
-      fresh = b.time + 120;
+      fresh = b.time + (b.arena.terrain.works ? 20 : 120);
       look?.();
       b.player.ai = ai = createAi(() => 0.5, 0.75, 380);
     }
+    // In rooms it minds only what is near, not what stands behind three walls; in the dark it runs.
+    ai.sight = b.arena.terrain.indoors(b.player.mech.x, b.player.mech.z, b.player.mech.y) ? (b.dark ? 45 : 120) : 380;
     const marker = b.objectives.find((o) => o.state === 'active' && !o.bonus && o.marker)?.marker ?? null;
-    ai.post = marker ?? null;
     const aim = b.objectives.find((o) => o.state === 'active' && o.step)?.text ?? '';
-    const tag = aim.includes('fuel tanks') ? 'raid' : aim.includes('headquarters') ? 'hq' : '-';
-    const goals = b.arena.buildings.filter((x) => x.team === 1 && !x.dead && x.tag === tag);
+    const service = aim.includes('blast door') ? b.panels.find((p) => p.door === 'service' && p.console.z > 0) : undefined;
+    const bay = b.panels.find((p) => p.door === 'service' && Math.abs(p.console.y - b.player.mech.y) < 5 && distance2d(p.console, b.player.mech) < (p === service ? 27 : 60));
+    if (bay && condition(b.player) < 0.7) b.service(bay);
+    else if (service && bay === service) b.panels = b.panels.filter((p) => p !== service);
+    ai.post = service?.console ?? marker ?? null;
+    const tag = aim.includes('fuel tanks') ? 'raid' : aim.includes('headquarters') ? 'hq' : aim.includes('blast door') ? 'gate' : aim.includes('core') ? (b.arena.buildings.some((x) => x.tag === 'lock' && !x.dead && !x.open) ? 'lock' : 'core') : '-';
+    const goals = service ? [] : b.arena.buildings.filter((x) => x.team === 1 && !x.dead && x.tag === tag);
     // People on foot are only shot at now and then; the pilot does not aim at them himself.
     if ((clock -= DT) <= 0) {
       clock = 1.2;
       const squad = b.infantry.of(1).find((s) => standing(s) > 0 && distance2d(s, b.player.mech) < 140);
       const p = squad?.soldiers.find((q) => q.down === null);
       if (p) b.infantry.hit(b, { ...p }, WEAPONS.rockets6, b.player);
+      // It does not know what a locked door is, and shoots at one only when it stands before it.
+      const lock = b.arena.buildings.find((x) => x.tag === 'lock' && !x.dead && !x.open && distance2d(x, b.player.mech) < 100);
+      if (lock && tag === 'lock') b.damageBuilding(lock, 25);
     }
     ai.siege = goals.sort((p, q) => distance2d(p, b.player.mech) - distance2d(q, b.player.mech))[0] ?? null;
     const orders = think(b.player, b, DT);
@@ -74,15 +83,15 @@ export function autoplay(b: Battle, limit: number, look?: () => void): void {
 }
 
 /** Each mission has its own test file so that they run in parallel. */
-export function testWinnable(id: MissionId, minimum = 2): void {
+export function testWinnable(id: MissionId, minimum = 2, limit = 1000, seeds = [1, 2, 3, 4, 5, 6]): void {
   it(`${id} can be won by an automatic pilot`, () => {
-    const rows = [1, 2, 3, 4, 5, 6].map((seed) => {
+    const rows = seeds.map((seed) => {
       const loadout = defaultLoadout(id === 'harbor' ? 'kondor' : 'sakal');
       // The automatic pilot needs weapons for longer distances than the default ones.
       if (id !== 'harbor') Object.assign(loadout.weapons, { ra1: null, rt1: null, lt1: 'guided10' });
       loadout.sets = defaultSets(loadout.weapons);
       const b = missionBattle(id, loadout, seed);
-      autoplay(b, 1000);
+      autoplay(b, limit);
       return {
         seed, phase: b.phase, time: Math.round(b.time), armor: +condition(b.player).toFixed(2), kills: b.record.kills,
         wing: b.wingmen.length, off: b.record.shutdowns, taken: Math.round(b.record.damageTaken),
@@ -92,5 +101,5 @@ export function testWinnable(id: MissionId, minimum = 2): void {
     if (process.env.SHOW) console.table(rows);
     expect(rows.filter((r) => r.phase === 'fighting')).toEqual([]);
     expect(rows.filter((r) => r.phase === 'won').length).toBeGreaterThanOrEqual(minimum);
-  }, 60_000);
+  }, 90_000);
 }

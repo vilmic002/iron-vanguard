@@ -19,7 +19,7 @@ Push do `main` spustí testy a zverejní hru na GitHub Pages.
 
 Vetvy, ktoré majú niečo nové oproti `main`, sa dajú zahrať na https://vilmic002.github.io/iron-vanguard/preview/. Push do vetvy jej skúšobnú verziu obnoví (vetva musí obsahovať aktuálny `deploy.yml`, inak sa obnoví až pri ďalšom zverejnení). Každá má vlastný postup a nastavenia, oddelené od zverejnenej hry (`scripts/previews.mjs`).
 
-Zvuky, hlasy a hudba sú nahrávky v `src/audio`, vytvárajú ich `scripts/sounds.py`, `scripts/voice.py` a `scripts/music.py` (čo potrebujú, je napísané na začiatku každého). Po zmene hlášky treba znova spustiť `voice.py`. Texty sú v kóde po anglicky, slovenský preklad je v `src/i18n.ts`.
+Zvuky, hlasy a hudba sú nahrávky v `src/audio`, vytvárajú ich `scripts/sounds.py`, `scripts/voice.py` a `scripts/music.py` (čo potrebujú, je napísané na začiatku každého). Po zmene hlášky treba znova spustiť `voice.py`. Texty sú v kóde po anglicky, slovenský preklad je v `src/i18n.ts` a zatiaľ sa nedopĺňa ani nepoužíva.
 
 ## Ovládanie
 

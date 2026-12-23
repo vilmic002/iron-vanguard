@@ -428,6 +428,12 @@ export class Sound {
           if (e.unit.team === 1 && e.unit.chassis.kind === 'mech') this.say('Target destroyed');
           break;
         }
+        case 'door': {
+          const p = this.place(e.building, listener);
+          this.effect('land', Math.max(0.35, p.gain), p, 0.6, 2.2);
+          this.hiss(700, 1.3, 0.12 * Math.max(0.3, p.gain), HERE, 'lowpass');
+          break;
+        }
         case 'collapse': {
           const p = this.place(e.building, listener);
           this.effect('collapse', Math.max(0.3, p.gain), p);

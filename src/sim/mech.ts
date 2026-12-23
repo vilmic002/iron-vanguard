@@ -137,7 +137,7 @@ function walk(m: MechState, c: MechControls, u: Mobility, arena: Arena, dt: numb
     const nx = m.x + x;
     const nz = m.z + z;
     if (Math.abs(nx) > arena.edge || Math.abs(nz) > arena.edge) continue;
-    if (blocked(arena, m, nx, nz, u.chassis.radius)) continue;
+    if (blocked(arena, m, nx, nz, u.chassis)) continue;
     const y = arena.ground(nx, nz, m.y);
     const rise = y - m.y;
     if (rise > MAX_SLOPE * length + 1e-3) {
@@ -157,8 +157,10 @@ function walk(m: MechState, c: MechControls, u: Mobility, arena: Arena, dt: numb
   m.speed = 0;
 }
 
-/** Whether a building is in the way. Moving out of one that already overlaps is allowed. */
-function blocked(arena: Arena, m: MechState, x: number, z: number, radius: number): boolean {
+/** Whether a building or a wall is in the way. Moving out of one that already overlaps is allowed. */
+function blocked(arena: Arena, m: MechState, x: number, z: number, { radius, height }: Chassis): boolean {
+  if (arena.cramped(x, z, m.y, 0, 0)) return true;
+  if (arena.cramped(x, z, m.y, radius + 0.8, height) && !arena.cramped(m.x, m.z, m.y, radius + 0.8, height)) return true;
   const b = arena.obstacle(x, z, m.y, radius);
   if (!b) return false;
   if (arena.obstacle(m.x, m.z, m.y, radius) !== b) return true;
@@ -179,13 +181,16 @@ function fly(m: MechState, c: MechControls, u: Mobility, arena: Arena, dt: numbe
   }
   m.speed = -m.vx * Math.sin(m.heading) - m.vz * Math.cos(m.heading);
 
+  // Heads do not go through ceilings.
+  const top = arena.terrain.ceiling(m.x, m.z, m.y) - u.chassis.height - 0.2;
+  if (m.vy > 0 && m.y + m.vy * dt > top) m.vy = Math.max(0, (top - m.y) / dt);
   const y = m.y + m.vy * dt;
   let moved = false;
   for (const [vx, vz] of [[m.vx, m.vz], [m.vx, 0], [0, m.vz]] as const) {
     const nx = m.x + vx * dt;
     const nz = m.z + vz * dt;
-    if (Math.abs(nx) > arena.edge || Math.abs(nz) > arena.edge || blocked(arena, m, nx, nz, u.chassis.radius)) continue;
-    if (arena.terrain.height(nx, nz) > Math.max(y, m.y) + 1.2) continue;
+    if (Math.abs(nx) > arena.edge || Math.abs(nz) > arena.edge || blocked(arena, m, nx, nz, u.chassis)) continue;
+    if (arena.ground(nx, nz, m.y) > Math.max(y, m.y) + 1.2) continue;
     m.x = nx;
     m.z = nz;
     m.vx = vx;

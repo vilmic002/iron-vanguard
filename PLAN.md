@@ -8,6 +8,7 @@
 - Vlastné názvy a svet. Žiadne názvy ani assety z existujúcich mech sérií.
 - Vzhľad a tempo sa riadia mechovými hrami z prelomu tisícročí, funkcie aj novšími.
 - Zatiaľ ostávame v prehliadači; natívna appka je odložená.
+- Slovenčina sa zatiaľ nerobí (22. 12. 2026): nové texty hry sú len po anglicky a voľba jazyka nie je v nastaveniach. Hotové preklady ostávajú v `src/i18n.ts`; na návrat stačí vrátiť riadok `Language` do `Menus.ts` a voľbu `sk` do `settings.ts`.
 - Výkon sa zatiaľ ďalej nezlepšuje. Čo iPhone unesie a čo ostalo nevyriešené, je v `docs/vykon.md`.
 
 ## Kde sa ladí
@@ -15,6 +16,7 @@
 - Mechy a vozidlá: `src/sim/chassis.ts`; pohyb: `src/sim/mech.ts`
 - Zbrane a teplo: `src/sim/weapons.ts`; výbava a moduly: `src/sim/loadout.ts`
 - Misie a výcvik: `src/sim/missions.ts`; obtiažnosť a odmeny: `src/sim/campaign.ts`
+- Cold Vault: krajina, miestnosti a budovy `src/sim/vault.ts`; miestnosti pod zemou `src/sim/works.ts`, ich vzhľad `src/gfx/Interior.ts`; ovládacie panely `src/sim/battle.ts` (`PANEL`)
 - Správanie nepriateľov: `src/sim/ai.ts`; pomoc pri mierení: `src/sim/battle.ts` (`ASSIST_CONE`)
 - Farby a svetlo prostredí: `src/gfx/biomes.ts`; zvuk zbraní: `src/audio/Sound.ts` (`shot`)
 
@@ -33,7 +35,11 @@ Hotové a hrané na iPhone s ovládačom:
 - veže (Turret, AA tower) majú hlavu so zbraňami a podstavec (`TOWER_HEAD` v `src/sim/unit.ts`): bez hlavy ostanú stáť odzbrojené, bez podstavca padnú celé
 - pechota, vozidlá, spojenecké jednotky a wingman s rozkazmi, režim odstreľovača, označovanie cieľov
 - vzdialené stromy, budovy a vojaci majú jednoduchšie modely (`src/gfx/Detail.ts`), ostrosť obrazu sa sama znižuje aj zvyšuje (`src/ui/Resolution.ts`)
-- slovenčina a angličtina, hlasy z rádia a palubného počítača (`scripts/voice.py`)
+- texty po anglicky, hlasy z rádia a palubného počítača (`scripts/voice.py`)
+
+Postavené, na iPhone ešte nehrané:
+
+- misia Cold Vault: priepasť, hala a laboratórium vnútri hory; panely na brány a opravu, prasknuté steny, vypnutie prúdu
 
 ## Čo hra ešte nemá
 
