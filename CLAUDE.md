@@ -27,4 +27,6 @@ Každý má vlastnú session a vetvu `claude/…`. Pred začiatkom si pozri `git
 
 ## Nové mapy
 
+Vzorom dlhej misie je `src/sim/dustline.ts`. Etapy skladá `staged` zo `src/sim/stages.ts`. Každá nová misia potrebuje miesta v `PLACES` (`tests/missions.test.ts`), riešenie hádaniek v `tests/solve.ts`, vlastný `tests/win-*.test.ts` a jej súbor treba pridať do `tests/text.test.ts` a `scripts/voice.py`. Lietadlá a ponorky nedávaj do miestností.
+
 Stromy, ktoré kryjú, padajú a horia, zapne pole `woods` v `MissionDef`. Pred návrhom mapy s lesom si prečítaj `docs/zivy-les.md`: má parametre aj pravidlá, kam dať lesíky, cesty a vietor. Timberline ostáva bez neho.

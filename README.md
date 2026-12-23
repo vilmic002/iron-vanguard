@@ -32,6 +32,9 @@ Zvuky, hlasy a hudba sú nahrávky v `src/audio`, vytvárajú ich `scripts/sound
 | Druhá sada zbraní / kruh nástrojov | RB / podržať RB | E / podržať I |
 | Skokové motory | A (držať) | medzerník |
 | Vypustiť chladivo | D-pad ← (držať) | F |
+| Tím ženistov: vystúpiť, pracovať, nastúpiť | D-pad ← | 3 |
+| Lano, strelivo, plíženie, reflektor | kruh nástrojov, potom D-pad ↓ | 2 |
+| Liezť po stene | plížiť sa a ísť proti nej | |
 | Vybrať cieľ / cieľ, na ktorý mierim | X / podržať X | T / G |
 | Kokpit alebo pohľad zvonka | Y | C |
 | Použiť vybraný nástroj / podpora zhora | D-pad ↓ / podržať D-pad ↓ | 2 / – |

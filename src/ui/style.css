@@ -57,7 +57,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .version { position: absolute; top: 4px; right: 0; text-align: right; font-size: 11px; line-height: 1.4; color: #cfe8d6; text-shadow: 0 0 3px #000, 0 1px 4px #000; pointer-events: none; }
 
 .missions, .brief, .settings, .controls, .result { display: flex; flex-direction: column; gap: 10px; }
-.cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; flex: 1; min-height: 0; }
+.cards { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; flex: 1; min-height: 0; }
 .card { position: relative; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; padding: 12px; border: 1px solid #2f4a3b; color: #dfeee4; }
 .card b { font-size: 17px; color: #fff; }
 .card small { position: absolute; top: 10px; left: 12px; color: #ffc04a; font-size: 12px; }
@@ -68,6 +68,9 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .card.city { background: linear-gradient(#070b1a 0, #45314a 42%, #b8743c 52%, #11131d 60%); }
 .card.mesa { background: linear-gradient(#0a1430 0, #4a4a62 38%, #6a4a38 52%, #17100e); }
 .card.moon { background: linear-gradient(#000 0, #05060a 45%, #8c8c90 47%, #26272b); }
+.card.highland { background: linear-gradient(#5d6d78 0, #a9b8bc 34%, #56707a 48%, #3e5a3c 58%, #142018); }
+.card.volcanic { background: linear-gradient(#2a1210 0, #8a3c22 36%, #e8742a 50%, #3a1a14 58%, #140a0a); }
+.card.abyss { background: linear-gradient(#3e5260 0, #cfdce2 24%, #2f7a90 30%, #123c50 62%, #04101a); }
 .card.on { outline: 3px solid #ffc04a; outline-offset: 1px; }
 
 .sheet { background: rgba(8,18,13,.82); border: 1px solid #2f4a3b; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; min-height: 0; }

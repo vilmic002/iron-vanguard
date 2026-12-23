@@ -928,6 +928,8 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   },
 };
 /** Missions with pay; the training stands apart. */
+/** The scale of `threat` */
+export const THREATS = 5;
 export const MISSION_IDS: MissionId[] = ['canyon', 'timber', 'wildfire', 'icefield', 'harbor', 'valley', 'vault', 'highwater', 'crucible', 'dustline', 'undertow', 'arena'];
 
 export const createArena = (m: MissionDef) => new Arena(new Terrain(m.biome, m.seed, m.flats, m.roads, m.size, m.works), m.buildings, m.woods, [m.start, ...m.flats], m.pools);

@@ -15,7 +15,7 @@ const built = process.env.SOURCE_DATE_EPOCH ? new Date(Number(process.env.SOURCE
 // Relative base: the same build works on GitHub Pages and inside a native web view.
 export default defineConfig({
   base: './',
-  define: { __VERSION__: '"3.0"', __BRANCH__: JSON.stringify(process.env.PREVIEW_BRANCH ?? ''), __BUILT__: JSON.stringify(built.toISOString()) },
+  define: { __VERSION__: '"4.0"', __BRANCH__: JSON.stringify(process.env.PREVIEW_BRANCH ?? ''), __BUILT__: JSON.stringify(built.toISOString()) },
   assetsInclude: ['**/*.pack'],
   plugins: [recordings],
   build: { target: 'es2022', chunkSizeWarningLimit: 900 },

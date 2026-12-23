@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultLoadout } from '../src/sim/loadout';
-import { MISSION_IDS, MISSIONS, createArena, type MissionId } from '../src/sim/missions';
+import { MISSION_IDS, MISSIONS, THREATS, createArena, type MissionId } from '../src/sim/missions';
 import { NO_INPUT, type PlayerInput } from '../src/sim/battle';
 import { missionBattle, run } from './helpers';
 
@@ -22,6 +22,10 @@ const PLACES: Record<MissionId, { x: number; z: number }[]> = {
 };
 
 describe('missions', () => {
+  it('the menu can show the threat of each mission', () => {
+    for (const id of MISSION_IDS) expect(MISSIONS[id].threat).toBeLessThanOrEqual(THREATS);
+  });
+
   it('training can be finished step by step', () => {
     const b = missionBattle('training', defaultLoadout('sakal'), 1);
     const say = (c: Partial<PlayerInput>, seconds: number, controls: Partial<PlayerInput['controls']> = {}) => run(b, { ...NO_INPUT, ...c, controls: { ...NO_INPUT.controls, ...controls } }, seconds);

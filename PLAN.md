@@ -19,6 +19,9 @@
 - Misie a výcvik: `src/sim/missions.ts`; obtiažnosť a odmeny: `src/sim/campaign.ts`
 - Cold Vault: krajina, miestnosti a budovy `src/sim/vault.ts`; miestnosti pod zemou `src/sim/works.ts`, ich vzhľad `src/gfx/Interior.ts`; ovládacie panely `src/sim/battle.ts` (`PANEL`)
 - Správanie nepriateľov: `src/sim/ai.ts`; pomoc pri mierení: `src/sim/battle.ts` (`ASSIST_CONE`)
+- Dlhé misie: `src/sim/highwater.ts`, `crucible.ts`, `dustline.ts`, `undertow.ts`; etapy a pomôcky na ich skladanie `src/sim/stages.ts`, opevnenia a hliadky `src/sim/fort.ts`. Poškodenie od nepriateľov v misii zmierňuje pole `ease` v `MissionDef`
+- Lano: `HOOK` v `src/sim/hook.ts`; lezenie po stenách: `CLIMB` v `climb.ts`; tím ženistov: `CREW` v `crew.ts`; strelivo: `AMMO` v `ammo.ts`
+- Voda, láva, ľad, víry a počasie: `src/sim/hazards.ts`; tvor v piesku a v mori: `BEAST` v `beast.ts`; zvieratá: `fauna.ts`; noví nepriatelia: `foes.ts`
 - Živý les (krytie, padanie stromov, požiar): `WOODS` v `src/sim/woods.ts`; na novej mape sa zapína poľom `woods`, návod je v `docs/zivy-les.md`
 - Farby a svetlo prostredí: `src/gfx/biomes.ts`; zvuk zbraní: `src/audio/Sound.ts` (`shot`)
 
@@ -45,10 +48,18 @@ Hrané na iPhone, ešte v ladení:
 
 Hotové, na iPhone ešte neskúšané:
 
+- verzia 4.0 (23. 12. 2026), všetko overené len automatickým pilotom proti nepriateľom slabším než na Easy, takže obtiažnosť ani zábavnosť nie je vyskúšaná:
+  - High Water (rieka, pevnosť a priehrada v daždi), Crucible (zlievareň v sopke), Dust Line (päť základní, konvoj a pevnosť s citadelou v púšti), Undertow (prístav v snehu, pochod po morskom dne a suchá stanica); 9 až 10 etáp, viac ciest k cieľu
+  - lano (šplhanie, ťahanie blokov, strhávanie veží), lezenie po stenách pri plížení, tím ženistov s rozkazmi, päť druhov streliva, šesť nových zbraní
+  - bunkre, opravár, štítový stroj, neviditeľný lovec, torpédové člny, tvor v piesku a v mori, zvieratá, ktoré prezradia pohyb
+  - voda a láva, ktoré stúpajú a klesajú, ľadové kryhy, búrky, pohyb pod vodou, relé, nášľapné dosky a panely
 - živý les a skúšobná misia Wildfire (kópia Timberline, tá ostáva nezmenená); zmerať treba hlavne dym a oheň
 
 ## Čo hra ešte nemá
 
+- [ ] Cold Vault: podzemie prestavať na tesnejšie, členité priestory s okruhmi, bez dlhých rovných chodieb
+- [ ] nahrať hlasy: hlášky v `tests/unrecorded.json` (dve z výcviku a všetky z nových misií) sa zatiaľ iba zobrazujú; stačí spustiť `scripts/voice.py`
+- [ ] neskôr: riadená strela, korisť z vyradených mechov, pasívny štít, pilot mimo stroja
 - [ ] ďalší smer nie je uzavretý: skôr menšie priestory; predtým sa zvažovali väčšie bitky proti ľuďom, frakcie, misie v tyle a obsadzovanie základní
 - [ ] kampaň, v ktorej misie na seba nadväzujú a majú následky
 - [ ] vyváženie starších misií; vzorom je Timberline na Hard: ťažká, ale dobrá
@@ -58,6 +69,7 @@ Hotové, na iPhone ešte neskúšané:
 ## Známe chyby
 
 - vonkajší pohľad sa pri pilieroch viaduktu zakrýva
+- v nových misiách sa vozidlá a spojenci môžu zdržať pri úzkych miestach; automatický pilot tam potreboval pomoc testu (`tests/helpers.ts`)
 - bonusový riadok v zadaní misie môže byť treba posunúť
 
 ## Test výkonu

@@ -9,7 +9,7 @@ import {
 } from '../sim/loadout';
 import { t } from '../i18n';
 import { controllerPicture } from './controller';
-import { MISSIONS, MISSION_IDS, type MissionId } from '../sim/missions';
+import { MISSIONS, MISSION_IDS, THREATS, type MissionId } from '../sim/missions';
 import { Btn } from '../input/gamepad';
 import { GROUP_ORDER, TRIGGERS, groupLabel, setLabel } from '../input/layout';
 import { GROUPS, SET_NAMES, assign, buttonOf, defaultSets, place, tidy, unused, type Group } from '../sim/sets';
@@ -364,7 +364,7 @@ export class Menus {
         this.open('brief');
       };
       return `<button class="card ${m.biome}" data-c="${this.add({ press })}"><small>${t(m.type)}</small><b>${t(m.name)}</b><span>${t(m.place)}</span>`
-        + `<span class="threat">${'▮'.repeat(m.threat)}${'▯'.repeat(4 - m.threat)}</span><span>${id === 'arena' ? `${money(m.pay)} / mech` : money(m.pay)}</span>${done ? `<u>${t('done {0}×', done)}</u>` : ''}</button>`;
+        + `<span class="threat">${'▮'.repeat(m.threat)}${'▯'.repeat(THREATS - m.threat)}</span><span>${id === 'arena' ? `${money(m.pay)} / mech` : money(m.pay)}</span>${done ? `<u>${t('done {0}×', done)}</u>` : ''}</button>`;
     }).join('');
     return `${this.bar(0)}<div class="cards">${cards}</div>`
       + `<div class="bottom">${this.action(Btn.B, 'Back', () => this.back())}${this.action(Btn.Y, 'Training', () => {
