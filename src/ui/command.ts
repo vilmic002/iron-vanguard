@@ -14,11 +14,15 @@ export interface Flight extends Vec2 {
   open: number;
 }
 
-/** Steer it: the right stick moves it, the left one turns it and brings it closer. */
+/** Steer it as in other games seen from above: the left stick moves it over the ground, always towards where the stick points on the screen. The right one turns it, or brings it closer. */
 export function glide(f: Flight, { controls }: PlayerInput, dt: number, pace: number, invert: boolean): void {
-  f.view -= controls.turn * dt * 1.9;
-  f.near = clamp(f.near + controls.throttle * dt * 0.9, 0, 1);
-  const [right, up] = [controls.torsoYaw * pace * dt, controls.torsoPitch * pace * dt * (invert ? -1 : 1)];
+  const [turn, zoom] = [controls.torsoYaw, controls.torsoPitch * (invert ? -1 : 1)];
+  // Only one of the two at a time, so that nobody turns the map while bringing it closer.
+  if (Math.abs(turn) > Math.abs(zoom)) f.view -= turn * dt * 1.9;
+  else f.near = clamp(f.near + zoom * dt * 0.9, 0, 1);
+  // Finer near the centre of the stick
+  const fast = pace * dt * Math.sqrt(Math.min(1, Math.hypot(controls.turn, controls.throttle)));
+  const [right, up] = [controls.turn * fast, controls.throttle * fast];
   const [sin, cos] = [Math.sin(f.view), Math.cos(f.view)];
   [f.x, f.z] = [f.x + right * cos - up * sin, f.z - right * sin - up * cos];
   f.open += dt * 2.6;

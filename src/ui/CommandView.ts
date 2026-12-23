@@ -158,12 +158,23 @@ export function paintCommand(pen: Pen, b: Battle, v: CommandView, project: (p: V
     c.globalAlpha = 1;
   });
 
-  // The whole battlefield in the corner
+  // The whole battlefield in the corner, turned like the picture: up is the same way on both
   const size = Math.min(128, h * 0.34);
   const [mx, my] = [right - size - 8, high + 8];
+  const [sin, cos] = [Math.sin(v.view), Math.cos(v.view)];
+  const fit = 1 / (Math.abs(sin) + Math.abs(cos));
+  c.save();
   c.globalAlpha = 0.9;
-  const spot = chart(c, b.arena, mx, my, size);
-  c.globalAlpha = 1;
+  c.translate(mx + size / 2, my + size / 2);
+  c.rotate(v.view);
+  c.scale(fit, fit);
+  const flat = chart(c, b.arena, -size / 2, -size / 2, size);
+  c.restore();
+  const spot = (p: Vec2): [number, number] => {
+    const [px, py] = flat(p);
+    return [mx + size / 2 + (px * cos - py * sin) * fit, my + size / 2 + (px * sin + py * cos) * fit];
+  };
+  pen.text('N', ...spot({ x: 0, z: -b.arena.edge * 0.88 }), 9, '#fff', 'center', true);
   const dot = (p: Vec2, color: string, r: number) => {
     const [px, py] = spot(p);
     c.fillStyle = color;
@@ -188,11 +199,11 @@ export function paintCommand(pen: Pen, b: Battle, v: CommandView, project: (p: V
   const [cx, cy] = spot(v);
   pen.line('#fff', 1.2, cx - 6, cy, cx + 6, cy);
   pen.line('#fff', 1.2, cx, cy - 6, cx, cy + 6);
-  pen.text('R move   L turn, zoom', mx + size / 2, my + size + 10, 8.5, '#dfe8e2', 'center');
+  pen.text('L move   R turn, zoom', mx + size / 2, my + size + 10, 8.5, '#dfe8e2', 'center');
 
   const all = group?.units.every((u) => b.lance.doing(u) === 'follow') ?? false;
   const silent = group?.units.every((u) => b.lance.quiet(u)) ?? false;
   drone.keys(v.drag
-    ? [['R', order.target || order.building ? 'draw the side they come from' : 'draw where they look'], ['RT', 'let go: give the order'], ['LT', 'hold: after the others'], ['B', 'cancel']]
+    ? [['L', order.target || order.building ? 'draw the side they come from' : 'draw where they look'], ['RT', 'let go: give the order'], ['LT', 'hold: after the others'], ['B', 'cancel']]
     : [['RT', 'order, hold: direction'], ['LT', 'hold: queue'], ['LB RB', 'who'], ['← →', 'move / push'], ['↓', 'halt'], ['↑', silent ? 'open fire' : 'cease fire'], ['Y', all ? 'as you like' : 'follow me'], ['X', 'next'], ['B', 'back']]);
 }

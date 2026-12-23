@@ -954,8 +954,8 @@ export class Hud {
       this.text(SUPPORT[kind].text, at + 8, high + 25, 8.5, on ? '#ffeec0' : DIM);
     });
     const keys: [string, string][] = aim.drawing
-      ? [['RT', 'let go: call the strike'], ['R', 'draw the direction'], ['B', 'cancel']]
-      : [['RT', aim.kind === 'strike' ? 'hold and draw the line' : 'call'], ...(aim.kind === 'strike' ? [['A', 'call along the view'] as [string, string]] : []), ['R', 'move'], ['L', 'turn and zoom'], ['X', 'next enemy'], ['← →', 'kind'], ['B', 'back']];
+      ? [['RT', 'let go: call the strike'], ['L', 'draw the direction'], ['B', 'cancel']]
+      : [['RT', aim.kind === 'strike' ? 'hold and draw the line' : 'call'], ...(aim.kind === 'strike' ? [['A', 'call along the view'] as [string, string]] : []), ['L', 'move'], ['R', 'turn, zoom'], ['X', 'next enemy'], ['← →', 'kind'], ['B', 'back']];
     drone.keys(keys);
     if (this.notice.age < 1.5) this.text(this.notice.text, x, y - 60, 11, this.notice.color, 'center', true);
   }

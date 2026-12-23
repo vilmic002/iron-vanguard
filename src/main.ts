@@ -685,7 +685,8 @@ function play(s: Session, pad: PlayerInput, look: readonly [number, number], dt:
     const slowed = world.zoom ? 1.28 / world.zoom : 1;
     // A clear pull against the direction of travel, or a full push, ends the cruise control.
     const { throttle } = pad.controls;
-    if (cruise !== null && (throttle * cruise < -0.09 || Math.abs(throttle) > 0.97)) cruise = null;
+    // From above the same stick moves the picture.
+    if (cruise !== null && !s.aim && !s.command && (throttle * cruise < -0.09 || Math.abs(throttle) > 0.97)) cruise = null;
     control = { ...pad, controls: { ...pad.controls, throttle: cruise ?? throttle, centerTorso: pad.controls.centerTorso && !world.zoom, torsoYaw: pad.controls.torsoYaw * slowed, torsoPitch: pad.controls.torsoPitch * slowed } };
   }
 
