@@ -2,7 +2,7 @@ import { cityHeight } from './streets';
 import { clamp, type Vec2 } from './vec';
 import { floorOf, roofOf, roomAt, type Room, type Works } from './works';
 
-export type BiomeId = 'desert' | 'arctic' | 'city' | 'moon' | 'mesa' | 'forest';
+export type BiomeId = 'desert' | 'arctic' | 'city' | 'moon' | 'mesa' | 'forest' | 'highland' | 'volcanic' | 'abyss';
 
 export interface Flat extends Vec2 {
   radius: number;
@@ -83,6 +83,24 @@ const SHAPES: Record<BiomeId, Shape> = {
     const hills = Math.max(6, fbm(x / 240, z / 240, s, 4) * 78 - 20);
     const field = fbm(x / 190 + 2, z / 190, s + 6, 3) + (noise(x / 24, z / 24, s + 9) - 0.5) * 0.05;
     return terrace(hills, 14, 0.62) * 0.7 + hills * 0.3 - ditch(x, z, s, 5) + wall(field, 0.62, 18) + wall(field, 0.67, 20) + noise(x / 18, z / 18, s + 1) * 1.3;
+  },
+  // Broad green shoulders with sheer cliffs between them
+  highland: (x, z, s) => {
+    const hills = fbm(x / 260, z / 260, s, 4) * 46;
+    const field = fbm(x / 210 + 4, z / 210, s + 7, 3) + (noise(x / 28, z / 28, s + 9) - 0.5) * 0.05;
+    return hills * 0.6 + terrace(hills, 11, 0.55) * 0.4 - ditch(x, z, s, 5) + wall(field, 0.52, 18) + wall(field, 0.57, 22) + wall(field, 0.62, 26) + noise(x / 20, z / 20, s + 1) * 1.1;
+  },
+  // Old lava flows in layers, cut by cracks
+  volcanic: (x, z, s) => {
+    const flows = terrace(fbm(x / 190, z / 190, s, 4) * 44, 8, 0.72);
+    const field = fbm(x / 160 + 8, z / 160, s + 4, 3) + (noise(x / 22, z / 22, s + 9) - 0.5) * 0.08;
+    return flows - ditch(x, z, s, 7) + wall(field, 0.56, 20) + wall(field, 0.6, 30) + noise(x / 16, z / 16, s + 1) * 1.4;
+  },
+  // The bottom of the sea: soft hills, and chimneys of rock
+  abyss: (x, z, s) => {
+    const sand = fbm(x / 180, z / 180, s, 3) * 20 + noise(x / 26, z / 26, s + 1) * 1.2;
+    const field = fbm(x / 140 + 6, z / 140, s + 5, 3) + (noise(x / 20, z / 20, s + 9) - 0.5) * 0.07;
+    return sand - ditch(x, z, s, 8) + wall(field, 0.57, 14) + wall(field, 0.61, 18) + wall(field, 0.66, 16);
   },
   city: (x, z, s) => cityHeight(x, z, fbm(x / 150, z / 150, s, 4)),
   moon: (x, z, s) => {
@@ -251,7 +269,7 @@ export class Terrain {
 
   /** How thick the wood is, 0..1. */
   wood(x: number, z: number): number {
-    if (this.biome !== 'forest' && this.biome !== 'arctic') return 0;
+    if (this.biome !== 'forest' && this.biome !== 'arctic' && this.biome !== 'highland' && this.biome !== 'abyss') return 0;
     const thick = smoothstep(this.biome === 'forest' ? 0.42 : 0.5, this.biome === 'forest' ? 0.52 : 0.58, fbm(x / 120 + 7, z / 120, this.seed + 50, 3));
     return thick * (1 - this.track(x, z));
   }

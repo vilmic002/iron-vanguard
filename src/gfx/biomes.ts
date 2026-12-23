@@ -20,7 +20,7 @@ export interface BiomeLook {
   fogFar: number;
   exposure: number;
   dust: number;
-  weather: 'none' | 'snow' | 'dust';
+  weather: 'none' | 'snow' | 'dust' | 'rain';
   night: boolean;
 }
 
@@ -49,6 +49,21 @@ export const BIOMES: Record<BiomeId, BiomeLook> = {
     zenith: 0x0a1430, horizon: 0x4a4a62, haze: 0x5a4650, sun: 0xa8c0ff, sunPower: 2.3, sunDir: new Vector3(-0.55, 0.5, -0.5),
     skyLight: 0x6a86c0, groundLight: 0x5a4438, ambient: 1.7, environment: 0.9, clouds: 0.35, cloudColor: 0x4a4c60, stars: 0.8,
     fogNear: 150, fogFar: 1150, exposure: 1.2, dust: 0x8a7462, weather: 'none', night: true,
+  },
+  highland: {
+    zenith: 0x4c5a66, horizon: 0x9aa6a8, haze: 0x808c8e, sun: 0xe8e6da, sunPower: 1.7, sunDir: new Vector3(0.5, 0.6, 0.45),
+    skyLight: 0xa8b8c4, groundLight: 0x4c5a44, ambient: 1.25, environment: 0.5, clouds: 1, cloudColor: 0x7c868c, stars: 0,
+    fogNear: 60, fogFar: 700, exposure: 0.95, dust: 0x7a7a68, weather: 'rain', night: false,
+  },
+  volcanic: {
+    zenith: 0x1c1416, horizon: 0x7a3a24, haze: 0x4a2a22, sun: 0xffa070, sunPower: 1.9, sunDir: new Vector3(-0.6, 0.4, -0.5),
+    skyLight: 0x8a6a64, groundLight: 0x6a2a14, ambient: 1.35, environment: 0.5, clouds: 1, cloudColor: 0x3a2826, stars: 0,
+    fogNear: 60, fogFar: 640, exposure: 1.1, dust: 0x6a5a54, weather: 'dust', night: false,
+  },
+  abyss: {
+    zenith: 0x2a3a50, horizon: 0x8a9cac, haze: 0x6c8094, sun: 0xd8e8f8, sunPower: 1.8, sunDir: new Vector3(0.3, 0.8, -0.3),
+    skyLight: 0x9ab4cc, groundLight: 0x3a5058, ambient: 1.4, environment: 0.5, clouds: 1, cloudColor: 0x5c6c7c, stars: 0,
+    fogNear: 60, fogFar: 620, exposure: 1, dust: 0x8a9a94, weather: 'snow', night: false,
   },
   moon: {
     zenith: 0x010103, horizon: 0x07080c, haze: 0x07080c, sun: 0xffffff, sunPower: 4.2, sunDir: new Vector3(0.6, 0.45, -0.6),

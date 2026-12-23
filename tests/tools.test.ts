@@ -13,9 +13,9 @@ import { missionBattle, run } from './helpers';
 const battle = (id: 'lelek' | 'sakal' | 'kondor') => missionBattle('range', defaultLoadout(id), 1);
 
 it('the wheel holds what the mech carries, and sneaking is chosen at first', () => {
-  expect(toolsOf(battle('sakal').player)).toEqual(['sneak', 'lamp', 'strike', 'mines']);
-  expect(toolsOf(battle('kondor').player)).toEqual(['sneak', 'lamp', 'strike', 'mines', 'shells']);
-  expect(toolsOf(battle('lelek').player)).toEqual(['sneak', 'lamp', 'strike', 'mines', 'cloak']);
+  expect(toolsOf(battle('sakal').player)).toEqual(['sneak', 'lamp', 'hook', 'ammo', 'strike', 'mines']);
+  expect(toolsOf(battle('kondor').player)).toEqual(['sneak', 'lamp', 'hook', 'ammo', 'strike', 'mines', 'shells']);
+  expect(toolsOf(battle('lelek').player)).toEqual(['sneak', 'lamp', 'hook', 'strike', 'mines', 'cloak']);
   expect(battle('lelek').tool).toBe('sneak');
 });
 
@@ -65,11 +65,11 @@ it('taking the air strike out frees its weight and takes it off the wheel', () =
   expect(supportsOf(b.player)).toEqual(['mines']);
 });
 
-it('never more than six on the wheel', () => {
+it('never more than eight on the wheel', () => {
   for (const id of CHASSIS_IDS) {
     const l = defaultLoadout(id);
     l.tools = GEAR_IDS.slice(0, CHASSIS[id].toolSlots);
-    expect(toolsOf(missionBattle('range', l, 1).player).length).toBeLessThanOrEqual(6);
+    expect(toolsOf(missionBattle('range', l, 1).player).length).toBeLessThanOrEqual(8);
   }
 });
 

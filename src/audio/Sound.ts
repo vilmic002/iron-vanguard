@@ -42,6 +42,7 @@ const SHOTS: Record<WeaponId, readonly [effect: Effect, gain: number, pitch?: nu
   // Those with no loudness here are synthesised in `working`.
   beam: ['pulse', 0], flame: ['rockets', 0], saw: ['tear', 0], prism: ['laserL', 0.34, 1.35], lance: ['gauss', 1.2, 0.85],
   saber: ['pulse', 0], hammer: ['land', 0], swarm: ['missiles', 0.17, 1.5],
+  buster: ['cannonH', 0.95, 0.7], torpedo: ['missiles', 0.5, 0.6], cryo: ['rockets', 0], vortex: ['plasma', 0.9, 0.6], pulsar: ['gauss', 0.7, 0.5], disc: ['tear', 0.4, 1.6], thermite: ['rockets', 0.6, 0.8],
   rockets6: ['rockets', 0.5], guided10: ['missiles', 0.36], guided20: ['missiles', 0.4],
 };
 const HERE: Place = { gain: 1, pan: 0 };
@@ -434,6 +435,47 @@ export class Sound {
           this.hiss(700, 1.3, 0.12 * Math.max(0.3, p.gain), HERE, 'lowpass');
           break;
         }
+        case 'thud': {
+          const p = this.place(e.at, listener);
+          this.effect('land', Math.max(0.15, p.gain) * (0.5 + e.weight * 0.6), p, 0.75);
+          break;
+        }
+        case 'topple': {
+          const p = this.place(e.building, listener);
+          this.effect('tear', Math.max(0.3, p.gain), p, 0.5);
+          this.hiss(300, 1.6, 0.25 * Math.max(0.3, p.gain), p, 'lowpass');
+          break;
+        }
+        case 'hook': {
+          const p = this.place(e.at, listener);
+          if (e.what === 'fire') this.hiss(2600, 0.35, 0.3, HERE, 'bandpass');
+          else if (e.what === 'hit') this.effect('land', 0.45 * Math.max(0.3, p.gain), p, 1.7);
+          else if (e.what === 'back') this.hiss(1900, 0.5, 0.14, HERE, 'bandpass');
+          else this.tone('sine', 2100, 1500, 0.16, 0.05 * p.gain, p.pan);
+          break;
+        }
+        case 'plate':
+          this.tones(e.down ? [330, 494] : [494, 330], 'triangle', 0.12, 0.08);
+          break;
+        case 'wild': {
+          const p = this.place(e.at, listener);
+          if (e.kind === 'grazers') this.tone('sawtooth', 150, 105, 0.7, 0.09 * p.gain, p.pan);
+          else if (e.kind !== 'fish') for (let i = 0; i < 7; i++) this.tone('triangle', 2100 + Math.random() * 1500, 1600, 0.09, 0.05 * p.gain, p.pan, i * 0.09 + Math.random() * 0.05);
+          break;
+        }
+        case 'beast': {
+          const p = this.place(e.at, listener);
+          const gain = Math.max(0.25, p.gain);
+          this.tone('sawtooth', e.what === 'warn' ? 48 : 120, 30, e.what === 'warn' ? 1.6 : 1.9, 0.4 * gain, p.pan);
+          if (e.what === 'strike') this.effect('collapse', gain * 1.1, p, 0.7);
+          break;
+        }
+        case 'vortex':
+          this.tone('sine', 60, 420, 3, 0.2);
+          break;
+        case 'ammo':
+          this.effect('land', 0.25, HERE, 2.1);
+          break;
         case 'collapse': {
           const p = this.place(e.building, listener);
           this.effect('collapse', Math.max(0.3, p.gain), p);
@@ -576,6 +618,7 @@ export class Sound {
   private working(w: WeaponSpec, p: Place): void {
     if (p.gain < 0.05) return;
     const level = w.level ?? 1;
+    if (w.shot === 'cryo') this.hiss(3200, 0.24, 0.22 * p.gain, p);
     if (w.shot === 'flame') this.hiss(1100 + level * 500, 0.24, 0.3 * p.gain, p);
     else if (w.shot === 'beam') {
       const f = 150 + (w.ray ?? 0) * 260;

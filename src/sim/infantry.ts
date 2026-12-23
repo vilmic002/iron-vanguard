@@ -39,12 +39,18 @@ export interface Squad extends Vec2 {
   seen: number;
   /** Stands for the squad wherever the battle needs somebody who fires a rocket */
   gunner: Unit;
+  /** They ride on the player's mech: nobody sees or hits them. */
+  aboard?: boolean;
+  /** Speed on foot, for those who are faster than others */
+  pace?: number;
+  /** Chance that somebody who would fall stays on his feet, 0..1 */
+  grit?: number;
 }
 
 /** Radius around a hit in which people fall. */
 const SPLASH: Record<ShotKind, number> = {
   laser: 2.2, pulse: 1.8, bullet: 1.7, shell: 5, slug: 3, plasma: 6, rocket: 6.4, guided: 5, scatter: 2, arc: 7, mortar: 10,
-  beam: 2.2, prism: 2.4, flame: 4.2, swarm: 4.5, lance: 3, blade: 6, saw: 4, hammer: 9,
+  beam: 2.2, prism: 2.4, flame: 4.2, swarm: 4.5, lance: 3, blade: 6, saw: 4, hammer: 9, buster: 10, torpedo: 6, cryo: 4, vortex: 8, disc: 2.5, thermite: 5, pulsar: 5,
 };
 const SIGHT = 150;
 const WALK = 3.6;
@@ -88,7 +94,7 @@ export class Infantry {
     let struck = false;
     const radius = Math.max(SPLASH[spec.shot], (spec.blast ?? 0) * 1.1);
     for (const s of this.squads) {
-      if (s.team === owner.team || Math.hypot(s.x - at.x, s.z - at.z) > radius + 45) continue;
+      if (s.team === owner.team || s.aboard || Math.hypot(s.x - at.x, s.z - at.z) > radius + 45) continue;
       const fallen = s.soldiers.filter((p) => p.down === null && Math.hypot(p.x - at.x, p.z - at.z) < radius && Math.abs(p.y + 1 - at.y) < radius + 2);
       this.fell(b, s, fallen, at, owner, spec.shot === 'bullet' || spec.shot === 'laser' ? 1.5 : 7);
       this.scare(s, at);
@@ -98,6 +104,7 @@ export class Infantry {
   }
 
   private fell(b: Battle, s: Squad, fallen: readonly Soldier[], from: Vec3, by: Unit, force: number): void {
+    if (s.grit) fallen = fallen.filter(() => b.random() > s.grit!);
     if (!fallen.length) return;
     for (const p of fallen) {
       const d = Math.hypot(p.x - from.x, p.z - from.z) || 1;
@@ -116,7 +123,7 @@ export class Infantry {
   ray(o: Vec3, d: Vec3, max: number, team: Team): number | null {
     let best: number | null = null;
     for (const s of this.squads) {
-      if (s.team === team) continue;
+      if (s.team === team || s.aboard) continue;
       const along = (s.x - o.x) * d.x + (s.z - o.z) * d.z;
       if (along < -40 || along > max + 40 || Math.hypot(o.x + d.x * along - s.x, o.z + d.z * along - s.z) > 40) continue;
       for (const p of s.soldiers) {
@@ -172,27 +179,27 @@ export class Infantry {
       p.x += p.vx * dt;
       p.z += p.vz * dt;
       p.y += p.vy * dt;
-      const floor = arena.terrain.height(p.x, p.z);
+      const floor = arena.footing(p.x, p.z);
       if (p.y > floor) continue;
       p.y = floor;
       p.vx = p.vy = p.vz = 0;
     }
     const left = s.soldiers.filter((p) => p.down === null);
-    if (!left.length) return;
+    if (!left.length || s.aboard) return;
 
     s.panic = Math.max(0, s.panic - dt);
     let course: number | null = null;
-    if (s.panic > 0) course = s.away;
-    else if (s.route.length && (s.target === null || distance2d(s, s.target.mech) > 120)) {
+    if (s.panic > 0 && !s.pace) course = s.away;
+    else if (s.route.length && (s.pace || s.target === null || distance2d(s, s.target.mech) > 120)) {
       if (distance2d(s, s.route[0]!) < 5) s.route.shift();
       else course = Math.atan2(s.route[0]!.x - s.x, s.route[0]!.z - s.z);
     }
-    const pace = s.panic > 0 ? RUN : WALK;
+    const pace = s.pace ?? (s.panic > 0 ? RUN : WALK);
     if (course !== null) {
       // Around houses: try more and more to the side
       for (const turn of [0, 0.6, -0.6, 1.3, -1.3]) {
         const [x, z] = [s.x + Math.sin(course + turn) * pace * dt, s.z + Math.cos(course + turn) * pace * dt];
-        if (!arena.inside(x, z) || arena.obstacle(x, z, arena.terrain.height(x, z), 2)) continue;
+        if (!arena.inside(x, z) || arena.obstacle(x, z, arena.footing(x, z), 2)) continue;
         s.x = x;
         s.z = z;
         break;
@@ -210,7 +217,7 @@ export class Infantry {
       const to = Math.atan2(tx, tz);
       for (const turn of [0, 0.9, -0.9]) {
         const [x, z] = [p.x + Math.sin(to + turn) * go, p.z + Math.cos(to + turn) * go];
-        const y = arena.terrain.height(x, z);
+        const y = arena.footing(x, z);
         if (arena.obstacle(x, z, y, 0.4)) continue;
         Object.assign(p, { x, y, z, heading: to + turn + Math.PI, walked: p.walked + go / 1.7 });
         break;
@@ -271,7 +278,7 @@ export class Infantry {
     }
     if (quiet || s.panic > 0) return;
     for (const other of this.squads) {
-      if (other.team === s.team || standing(other) === 0 || distance2d(other, s) > 110) continue;
+      if (other.team === s.team || other.aboard || standing(other) === 0 || distance2d(other, s) > 110) continue;
       if (!b.arena.clear(eye, { x: other.x, y: b.arena.terrain.height(other.x, other.z) + 1.6, z: other.z })) continue;
       const victim = other.soldiers.find((p) => p.down === null)!;
       b.report({ type: 'rifle', from: eye, to: { x: victim.x, y: victim.y + 1, z: victim.z } });
@@ -287,7 +294,7 @@ export class Infantry {
       if (!alive(u) || u.mech.airborne || Math.abs(u.mech.speed) < 1.5 || u.chassis.kind === 'air' || u.chassis.kind === 'turret') continue;
       const reach = u.chassis.radius + 0.6;
       for (const s of this.squads) {
-        if (s.team === u.team || Math.abs(s.x - u.mech.x) > 24 || Math.abs(s.z - u.mech.z) > 24) continue;
+        if (s.team === u.team || s.aboard || Math.abs(s.x - u.mech.x) > 24 || Math.abs(s.z - u.mech.z) > 24) continue;
         const under = s.soldiers.filter((p) => p.down === null && Math.hypot(p.x - u.mech.x, p.z - u.mech.z) < reach && Math.abs(p.y - u.mech.y) < 3);
         this.fell(b, s, under, u.mech, u, 3);
       }
@@ -298,7 +305,7 @@ export class Infantry {
   private machines(b: Battle): void {
     for (const u of b.units) {
       if (u.player || !alive(u) || u.hologram !== null || u.shutdown || !u.ai || u.ai.sight <= 0 || !u.mounts.length || b.random() > 0.3) continue;
-      const s = this.squads.find((q) => q.team !== u.team && standing(q) > 0 && distance2d(q, u.mech) < 130);
+      const s = this.squads.find((q) => q.team !== u.team && !q.aboard && standing(q) > 0 && distance2d(q, u.mech) < 130);
       if (!s) continue;
       const p = s.soldiers.find((q) => q.down === null)!;
       const mount = u.mounts.find((m) => mountAlive(u, m));

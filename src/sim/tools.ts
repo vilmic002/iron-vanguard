@@ -1,16 +1,20 @@
 import { SPECIALS, SUPPORT, SUPPORT_CHARGES, type SupportId } from './abilities';
 import type { Battle } from './battle';
 import { CLOAK_START, DEVICES, type DeviceId } from './loadout';
+import { AMMO, loads } from './ammo';
+import { HOOK } from './hook';
 import type { Unit } from './unit';
 
 /** What the player chooses on the tool wheel and uses with one button. */
-export type ToolId = 'sneak' | 'lamp' | SupportId | DeviceId;
+export type ToolId = 'sneak' | 'lamp' | 'hook' | 'ammo' | SupportId | DeviceId;
 
 const short = (name: string, text: string) => ({ name, text });
 /** Name and a few words for the wheel */
 export const TOOLS: Record<ToolId, { name: string; text: string }> = {
   sneak: short('SNEAK', 'Crouch and walk quietly, again to stand up'),
   lamp: short('HEADLIGHT', 'On and off. Guards see you from farther away'),
+  hook: short('CABLE', 'Climb, drag blocks, pull enemies and towers down'),
+  ammo: short('AMMUNITION', 'Next kind for cannons, rockets and mortars'),
   strike: SUPPORT.strike, mines: SUPPORT.mines, shells: SUPPORT.shells,
   shield: short('ENERGY SHIELD', 'Absorbs 45 damage for up to 7 s'),
   cloak: short('CLOAK', 'Almost invisible, again to switch it off'),
@@ -23,7 +27,7 @@ export const TOOLS: Record<ToolId, { name: string; text: string }> = {
 export const isSupport = (id: ToolId): id is SupportId => id in SUPPORT;
 
 /** Everything on the wheel of a mech, in the order in which it lies there. */
-export const toolsOf = ({ chassis, loadout }: Unit): ToolId[] => ['sneak', 'lamp', ...(loadout?.tools ?? []), ...(chassis.id === 'kondor' ? ['shells' as const] : [])];
+export const toolsOf = ({ chassis, loadout, mounts }: Unit): ToolId[] => ['sneak', 'lamp', 'hook', ...(mounts.some((m) => loads(m.spec)) ? ['ammo' as const] : []), ...(loadout?.tools ?? []), ...(chassis.id === 'kondor' ? ['shells' as const] : [])];
 export const supportsOf = (u: Unit): SupportId[] => toolsOf(u).filter(isSupport);
 
 export interface ToolState {
@@ -37,6 +41,11 @@ export interface ToolState {
 export function toolState(b: Battle, id: ToolId): ToolState {
   const { player: u, kit } = b;
   if (id === 'sneak' || id === 'lamp') return (id === 'sneak' ? u.silent : u.lamp) ? { state: 'on', level: 1, text: 'ON' } : { state: 'ready', level: 1, text: 'READY' };
+  if (id === 'hook') {
+    const { work, charge } = b.hook;
+    return work ? { state: 'on', level: 1, text: 'LET GO' } : { state: charge < 1 ? 'waiting' : 'ready', level: charge, text: charge < 1 ? `${Math.ceil((1 - charge) * HOOK.reload)} s` : 'READY' };
+  }
+  if (id === 'ammo') return { state: 'ready', level: 1, text: AMMO[b.ammo].name };
   if (id === 'shells') {
     const { reload } = SPECIALS.kondor;
     return kit.special === 1 ? { state: 'ready', level: 1, text: '1×' } : { state: 'waiting', level: kit.special, text: `${Math.ceil((1 - kit.special) * reload)} s` };

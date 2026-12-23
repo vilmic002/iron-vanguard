@@ -2,6 +2,7 @@ import type { AiState } from './ai';
 import type { Arena, Building } from './arena';
 import { cloakReach, centre, cloaked, type Unit } from './unit';
 import { bearing, clamp, distance2d, wrapAngle, type Vec2 } from './vec';
+import { CLIMB } from './climb';
 import type { WeaponSpec } from './weapons';
 
 /** Whoever has a longer sight than this was sent after the player and always knows where to go. */
@@ -17,7 +18,7 @@ const LAMP = 1.6;
 /** How far others see a unit, as a share of their sight. Small, slow, cool and quiet is hard to see. */
 export function signature(u: Unit): number {
   const pace = Math.min(1, Math.abs(u.mech.speed) / 22);
-  return u.chassis.signature * (0.6 + 0.4 * pace) * (0.85 + 0.4 * (u.heat / u.heatCap)) * (u.silent ? 0.6 : 1) * (u.lamp ? LAMP : 1) * (u.mech.thrusting ? 1.5 : 1) * (1 + u.flare * 0.8);
+  return u.chassis.signature * (0.6 + 0.4 * pace) * (0.85 + 0.4 * (u.heat / u.heatCap)) * (u.silent ? 0.6 : 1) * (u.lamp ? LAMP : 1) * (u.mech.thrusting ? 1.5 : 1) * (1 + u.flare * 0.8) * (u.mech.cling || u.mech.claws ? CLIMB.quiet : 1);
 }
 
 /** How far the steps can be heard, in metres. */
@@ -32,7 +33,8 @@ export function visibility(u: Unit, other: Unit, sight: number, arena: Arena): n
   if (cloaked(other) && d > cloakReach(other)) return 0;
   const off = Math.abs(wrapAngle(bearing(u.mech, other.mech) - u.mech.heading - u.mech.torsoYaw));
   const range = sight * signature(other) * (off < FIELD ? 1 : BEHIND);
-  if (d > range) return 0;
+  // Hardly anybody looks up.
+  if (d > range * (other.player && !other.mech.airborne && other.mech.y - u.mech.y > 14 && !u.target ? 0.65 : 1)) return 0;
   const eye = { x: u.mech.x, y: u.mech.y + u.chassis.height * 0.9, z: u.mech.z };
   return arena.clear(eye, centre(other)) ? 1 - 0.75 * (d / range) : 0;
 }

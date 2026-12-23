@@ -18,7 +18,7 @@ export interface Hardpoint {
 }
 
 export type ChassisId = 'lelek' | 'rys' | 'sakal' | 'kondor' | 'kolos';
-export type VehicleId = 'tank' | 'truck' | 'scout' | 'turret' | 'flak' | 'heli' | 'apc';
+export type VehicleId = 'tank' | 'truck' | 'scout' | 'turret' | 'flak' | 'heli' | 'apc' | 'drone' | 'sub' | 'warden' | 'mender' | 'pillbox';
 
 export interface Chassis {
   id: ChassisId | VehicleId;
@@ -33,6 +33,8 @@ export interface Chassis {
   hip: number;
   eye: { y: number; z: number };
   radius: number;
+  /** Height that an aircraft keeps over the ground */
+  cruise?: number;
   height: number;
   /** Distance covered by two steps. */
   stride: number;
@@ -166,5 +168,30 @@ export const VEHICLES: Record<VehicleId, Chassis> = {
     hip: 6, eye: { y: 1, z: 0 }, radius: 2.6, height: 8.6, speed: 0, turnRate: 0, torsoRate: deg(70),
     pitchUp: deg(50), pitchDown: deg(30),
     hardpoints: [hp('t1', 'head', 'energy', 3, 0.8, 1.2, -1.2), hp('t2', 'head', 'missile', 2, -0.9, 1.3, -0.8)],
+  },
+  drone: {
+    ...vehicle, id: 'drone', name: 'Attack drone', role: 'Aircraft', kind: 'air', tons: 2, cruise: 13,
+    hip: 0.5, eye: { y: 0, z: 0 }, radius: 1.5, height: 1.4, speed: kmh(95), spoolUp: 0.8, turnRate: deg(150), torsoRate: deg(150), yawLimit: deg(40),
+    pitchUp: deg(40), pitchDown: deg(60), hardpoints: [],
+  },
+  sub: {
+    ...vehicle, id: 'sub', name: 'Torpedo boat', role: 'Submarine', kind: 'air', tons: 30, cruise: 12,
+    hip: 1.6, eye: { y: 0, z: 0 }, radius: 3.2, height: 4.2, speed: kmh(48), spoolUp: 2.4, turnRate: deg(45), torsoRate: deg(60), yawLimit: deg(30),
+    pitchUp: deg(35), pitchDown: deg(45), hardpoints: [hp('t1', 'ct', 'missile', 2, 0, -0.5, -3.4)],
+  },
+  warden: {
+    ...vehicle, id: 'warden', name: 'Shield carrier', role: 'Vehicle', kind: 'tank', tons: 45,
+    hip: 2.4, eye: { y: 1, z: 0 }, radius: 3.2, height: 5.6, speed: kmh(42), turnRate: deg(45), torsoRate: deg(60),
+    pitchUp: deg(30), pitchDown: deg(12), hardpoints: [hp('t1', 'ct', 'ballistic', 1, 0, 0.45, -1.4)],
+  },
+  mender: {
+    ...vehicle, id: 'mender', name: 'Repair carrier', role: 'Vehicle', kind: 'tank', tons: 25,
+    hip: 2.2, eye: { y: 1, z: 0 }, radius: 2.8, height: 4.4, speed: kmh(52), turnRate: deg(55), torsoRate: deg(60),
+    pitchUp: deg(30), pitchDown: deg(12), hardpoints: [hp('t1', 'ct', 'ballistic', 1, 0, 0.45, -1.2)],
+  },
+  pillbox: {
+    ...vehicle, id: 'pillbox', name: 'Bunker', role: 'Defence', kind: 'turret', tons: 90,
+    hip: 3.4, eye: { y: 0.8, z: 0 }, radius: 5.2, height: 6.4, speed: 0, turnRate: 0, torsoRate: deg(45),
+    pitchUp: deg(35), pitchDown: deg(25), hardpoints: [hp('t1', 'ct', 'ballistic', 2, 1.4, 0.4, -3.6), hp('t2', 'ct', 'ballistic', 2, -1.4, 0.4, -3.6)],
   },
 };

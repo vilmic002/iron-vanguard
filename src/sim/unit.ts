@@ -74,6 +74,10 @@ export interface Unit {
   lamp: boolean;
   /** Light and heat of the last shots, 0..1. */
   flare: number;
+  /** How far it is frozen, 0..1: slow, and its weapons load slowly */
+  chill: number;
+  /** Seconds under water that is too deep for it */
+  drowning: number;
   /** Time until the interceptor can shoot again. */
   intercept: number;
   ai: AiState | null;
@@ -98,7 +102,7 @@ const mount = (slot: Hardpoint, id: WeaponId): Mount =>
 function base(id: number, team: Team, chassis: Chassis, mech: MechState) {
   return {
     id, team, player: false, chassis, mech, heat: 0, shutdown: false, target: null, lock: 0, power: 1, tag: '',
-    deadFor: null, disabled: false, fallen: null, idle: 0, felledBy: null, intercept: 0, devices: {}, shield: 0, silent: false, lamp: false, flare: 0, ai: null, hologram: null, stagger: 0, lunge: 0, cargo: false, aim: { x: mech.x, y: mech.y + 6, z: mech.z - 100 },
+    deadFor: null, disabled: false, fallen: null, idle: 0, felledBy: null, intercept: 0, devices: {}, shield: 0, silent: false, lamp: false, flare: 0, chill: 0, drowning: 0, ai: null, hologram: null, stagger: 0, lunge: 0, cargo: false, aim: { x: mech.x, y: mech.y + 6, z: mech.z - 100 },
   };
 }
 
@@ -125,10 +129,11 @@ export function createMechUnit(
 
 export const VEHICLE_WEAPONS: Record<VehicleId, WeaponId[]> = {
   tank: ['cannonL', 'rockets6'], truck: ['guided10'], scout: ['gun'], turret: ['laserL', 'rockets6'], flak: ['cannonL', 'cannonL', 'guided10'], heli: ['gun', 'rockets6'], apc: ['gun'],
+  drone: [], sub: ['torpedo'], warden: ['gunH'], mender: ['gun'], pillbox: ['cannonL', 'gunH'],
 };
 /** Head with the guns on top of a tower; `ct` is its base. Without the head it stands there harmless, without the base all of it falls. */
 const TOWER_HEAD: Partial<Record<VehicleId, [armor: number, core: number]>> = { turret: [22, 10], flak: [23, 11] };
-const VEHICLE_ARMOR: Record<VehicleId, [armor: number, core: number]> = { tank: [15, 8], truck: [10, 7], scout: [4, 4], apc: [9, 7], turret: [34, 14], flak: [28, 12], heli: [7, 6] };
+const VEHICLE_ARMOR: Record<VehicleId, [armor: number, core: number]> = { tank: [15, 8], truck: [10, 7], scout: [4, 4], apc: [9, 7], turret: [34, 14], flak: [28, 12], heli: [7, 6], drone: [0.5, 1.5], sub: [14, 9], warden: [24, 10], mender: [12, 8], pillbox: [70, 30] };
 
 export function createVehicle(id: number, team: Team, kind: VehicleId, arena: Arena, at: Vec2, heading: number): Unit {
   const chassis = VEHICLES[kind];

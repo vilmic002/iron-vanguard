@@ -12,6 +12,8 @@ import { groupLabel, setLabel, usesRightBumper } from '../input/layout';
 import { GROUPS, SET_NAMES, buttonOf } from '../sim/sets';
 import { TOOLS, supportsOf, toolState, toolsOf, type ToolId } from '../sim/tools';
 import { spoke } from './wheel';
+import { AMMO } from '../sim/ammo';
+import type { Crew } from '../sim/crew';
 import type { Battle, BattleEvent, Objective } from '../sim/battle';
 import { standing } from '../sim/infantry';
 import { SECTION_NAMES, type ChassisId, type SectionId } from '../sim/chassis';
@@ -195,6 +197,7 @@ export class Hud {
       else if (e.type === 'order') this.ordered = 0;
       else if (e.type === 'denied') this.say(e.text, AMBER);
       else if (e.type === 'notice') this.say(e.text, '#fff');
+      else if (e.type === 'ammo') this.say(e.name, '#fff');
       else if (e.type === 'toppled' && e.unit.team === 1) this.say('LEGS DESTROYED', '#fff');
       else if (e.type === 'marked') this.say(e.on ? t('{0} marked', t(e.unit.name)) : 'MARK REMOVED', '#fff');
       else if (e.type === 'staggered' && e.unit !== player) this.say('KNOCKED OFF BALANCE', '#fff');
@@ -297,6 +300,7 @@ export class Hud {
       this.reticle(battle, s.zoom);
       this.compass(battle);
       if (battle.watched) this.stealth(battle);
+      this.cable(battle);
     }
     this.turn++;
     this.paint('centre', s.inside, 2, 0, (r) => this.radar(r, battle));
@@ -307,7 +311,7 @@ export class Hud {
     this.paint('right', s.inside, 4, 3, (r) => this.status(r, battle, s.hints));
     this.paint('weapons', s.inside, 4, 1, (r) => this.weapons(r, battle));
     this.paint('tasks', s.inside, 4, 3, (r) => this.tasks(r, battle));
-    const modes = [s.cruise && 'CRUISE', s.vision === 1 && 'NIGHT VISION', s.vision === 2 && 'THERMAL', player.silent && 'SNEAKING', player.lamp && 'HEADLIGHT', ...(['shield', 'cloak', 'repair', 'smoke'] as const).map((d) => working(player, d) && ({ shield: 'SHIELD', cloak: 'CLOAKED', repair: 'REPAIRING', smoke: 'SMOKE' } as const)[d]),
+    const modes = [s.cruise && 'CRUISE', s.vision === 1 && 'NIGHT VISION', s.vision === 2 && 'THERMAL', player.silent && 'SNEAKING', player.lamp && 'HEADLIGHT', !!player.mech.cling && 'CLIMBING', player.drowning > 0.5 && 'WATER IN THE CABIN', battle.ammo !== 'standard' && AMMO[battle.ammo].name, (battle.weather?.force ?? 0) > 0.5 && 'STORM', ...(['shield', 'cloak', 'repair', 'smoke'] as const).map((d) => working(player, d) && ({ shield: 'SHIELD', cloak: 'CLOAKED', repair: 'REPAIRING', smoke: 'SMOKE' } as const)[d]),
       battle.kit.working > 0 && SPECIALS[player.chassis.id as ChassisId].short, battle.contacts.scanning > 0 && 'SCANNING'].filter((m): m is Exclude<typeof m, false> => !!m);
     // From how near the cloak is of no use
     const near = cloaked(player) ? ` < ${Math.round(cloakReach(player))} m` : '';
@@ -717,9 +721,31 @@ export class Hud {
   /** Goals of the mission, and below them the wingman. */
   private tasks(r: Rect, b: Battle): void {
     this.panel(r, 'OBJECTIVES');
-    const wing = b.wingmen[0] || b.record.wingmenLost > 0;
-    if (wing) this.wingman({ x: r.x + 1, y: r.y + r.h - 15, w: r.w - 2, h: 14 }, b);
+    const wing = b.crew || b.wingmen[0] || b.record.wingmenLost > 0;
+    const row = { x: r.x + 1, y: r.y + r.h - 15, w: r.w - 2, h: 14 };
+    if (b.crew) this.team(row, b.crew);
+    else if (wing) this.wingman(row, b);
     this.objectives({ x: r.x, y: r.y + 13, w: r.w, h: r.h - (wing ? 29 : 14) }, b);
+  }
+
+  /** How many of the engineers can work, and what they are doing. */
+  private team(r: Rect, crew: Crew): void {
+    this.c.fillStyle = BAR;
+    this.c.fillRect(r.x, r.y, r.w, r.h);
+    const { count, size, site } = crew;
+    const share = count / size;
+    const doing = { aboard: 'ABOARD', come: 'COMING', work: 'WORKING', wait: 'WAITING' }[crew.order];
+    this.text('TEAM', r.x + 5, r.y + 8, 9.5, PALE, 'left', true);
+    this.text(`${count}/${size}`, r.x + Math.min(74, r.w * 0.5), r.y + 8, 9.5, share > 0.6 ? GREEN : share > 0.3 ? AMBER : RED, 'right', true);
+    this.text(crew.order === 'work' && site ? `${t(site.name)} ${Math.round((site.worked / site.time) * 100)} %` : doing, r.x + r.w - 5, r.y + 8, r.w < 170 ? 8 : 9.5, PALE, 'right');
+  }
+
+  /** What the cable would do to whatever is under the reticle */
+  private cable(b: Battle): void {
+    const { hook } = b;
+    if (b.tool !== 'hook' && !hook.work) return;
+    const offer = hook.work ? { out: null, drag: 'DRAGGING: D-PAD ↓ LETS GO', reel: null, yank: 'PULLING', tear: 'PULLING', topple: 'PULLING' }[hook.work] : hook.charge < 1 ? null : hook.offer(b);
+    if (typeof offer === 'string') this.text(hook.work ? offer : `⚓ ${t(offer)}`, this.w / 2, this.h * 0.61, 10, hook.work ? AMBER : GREEN, 'center', true);
   }
 
   /** Name, condition and current order of the wingman. */
@@ -789,13 +815,14 @@ export class Hud {
     const wait = (k: number, reload: number) => (k < 1 ? ` ${Math.ceil((1 - k) * reload)}` : '');
     const orders: Record<Order, string> = { free: 'FREE', attack: 'ATTACK', follow: 'FOLLOW', hold: 'HOLD' };
     const next = b.nextOrder;
+    const crew = b.crew?.count ? { aboard: 'TEAM: BOARD', come: 'TEAM: RETURN', work: 'TEAM: WORK', wait: 'TEAM: GET OFF' }[b.crew.next(b)] : null;
     const tool = toolState(b, b.tool);
     const tone = (ready: boolean, on = false) => (on ? BLUE : ready ? GREEN : AMBER);
     const rows: [number, number, string, string, string, string][] = [
       [0, -1, 'MARK', GREEN, `${t('SCAN')}${wait(kit.scan, SCAN.reload)}`, tone(kit.scan === 1, b.contacts.scanning > 0)],
       [1, 0, `${t('FLARES')} ${kit.flares}`, tone(kit.flares > 0, kit.flaring > 0), `${t(special.short)}${kit.working > 0 ? '' : wait(kit.special, special.reload)}`, tone(kit.special === 1, kit.working > 0)],
       [0, 1, tool.state === 'ready' ? TOOLS[b.tool].name : `${t(TOOLS[b.tool].name)} ${t(tool.text)}`, tone(tool.state === 'ready', tool.state === 'on'), supportsOf(player).length ? `${t('SUPPORT')} ${kit.support}` : '—', tone(kit.support > 0)],
-      !b.sparring ? [-1, 0, next ? orders[next] : '—', next ? GREEN : DIM, 'COOLANT', '#7fe4ff']
+      !b.sparring ? [-1, 0, crew ?? (next ? orders[next] : '—'), crew || next ? GREEN : DIM, 'COOLANT', '#7fe4ff']
         : [-1, 0, player.target ? (awake(player.target) ? 'CEASE FIRE' : 'FIGHT ME') : '—', player.target ? GREEN : DIM, 'COOLANT', '#7fe4ff'],
     ];
     const step = r.h / rows.length;

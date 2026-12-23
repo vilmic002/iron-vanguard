@@ -8,7 +8,7 @@ import type { ToolId } from './tools';
 import { Contacts, SCAN } from './contacts';
 import { Infantry, type Squad } from './infantry';
 import { CLOAK_START, DEVICES, SHIELD, type DeviceId, type Loadout } from './loadout';
-import { NO_CONTROLS, stepAircraft, stepMech, type MechControls } from './mech';
+import { NO_CONTROLS, stepAircraft, stepMech, turnTorso, type MechControls } from './mech';
 import {
   alive, centre, cloakReach, cloaked, createMechUnit, createVehicle, hitSection, mountAlive, muzzle, rayUnit, sectionAlive, solid, working,
   type Mount, type Order, type Team, type Unit,
@@ -16,6 +16,18 @@ import {
 import { LEVELS, levelFor, type Tactics } from './tactics';
 import { footfall, loudness, radarContact, signature, stateOf, suspect, type Radar, type WatchState } from './stealth';
 import { along, bearing, clamp, createRandom, direction, distance2d, towards, type Random, type Vec2, type Vec3, wrapAngle } from './vec';
+import { AMMO, AMMO_IDS, loaded, type AmmoId } from './ammo';
+import type { Beast } from './beast';
+import { climb } from './climb';
+import { Crew, type Site } from './crew';
+import { Fauna, type AnimalKind } from './fauna';
+import { dive, shelter, stepFoes } from './foes';
+import {
+  EMBER, VORTEX, charge, freeze, sendPlatform, stepEmbers, stepFloes, stepPlates, stepPlatforms, stepPools, stepRelays, stepVortices, stepWeather, wading,
+  type Ember, type Plate, type Platform, type Relay, type Vortex, type Weather,
+} from './hazards';
+import { Hook } from './hook';
+import type { Pool } from './arena';
 import { WEAPONS, WEAPON_IDS, strength, type WeaponId, type WeaponSpec } from './weapons';
 
 export interface Projectile extends Vec3 {
@@ -62,6 +74,15 @@ export type BattleEvent =
   | { type: 'fallen'; at: Vec3; count: number; squad: Squad; wiped: boolean; by: Unit }
   | { type: 'silent' | 'lamp'; on: boolean }
   | { type: 'spotted' | 'alarm' }
+  | { type: 'hook'; at: Vec3; what: 'fire' | 'hit' | 'back' | 'ice' }
+  | { type: 'moved'; building: Building }
+  | { type: 'topple'; building: Building; yaw: number }
+  | { type: 'thud'; at: Vec3; weight: number }
+  | { type: 'plate'; building: Building; down: boolean }
+  | { type: 'wild'; kind: AnimalKind; at: Vec3 }
+  | { type: 'beast'; at: Vec3; what: 'warn' | 'strike'; kind: 'sand' | 'deep' }
+  | { type: 'vortex'; at: Vec3 }
+  | { type: 'ammo'; name: string }
   | { type: 'won' | 'lost' };
 
 type Pull = number | boolean;
@@ -139,7 +160,7 @@ const CYCLE = 2.5;
 const GIVE_UP = { alone: 20, unarmed: 3 } as const;
 /** Abandoned mechs that stay on the map; beyond that the oldest are cleared away. */
 const ABANDONED = 6;
-const COOLING: Record<string, number> = { desert: 0.85, arctic: 1.3, city: 1, moon: 0.8, mesa: 1, forest: 1.05 };
+const COOLING: Record<string, number> = { desert: 0.85, arctic: 1.3, city: 1, moon: 0.8, mesa: 1, forest: 1.05, highland: 1.1, volcanic: 0.8, abyss: 1.1 };
 
 export class Battle {
   readonly arena: Arena;
@@ -150,6 +171,22 @@ export class Battle {
   dark = false;
   /** Panels that raise and lower doors when the player's mech stands before them */
   panels: Panel[] = [];
+  /** The cable of the player's mech */
+  readonly hook = new Hook();
+  /** People who go with the player, and where they have something to do */
+  crew: Crew | null = null;
+  sites: Site[] = [];
+  plates: Plate[] = [];
+  relays: Relay[] = [];
+  platforms: Platform[] = [];
+  weather: Weather | null = null;
+  readonly fauna: Fauna;
+  beast: Beast | null = null;
+  /** What the player's cannons, rockets and mortars are loaded with */
+  ammo: AmmoId = 'standard';
+  floes: { building: Building; left: number; pool: Pool }[] = [];
+  vortices: Vortex[] = [];
+  embers: Ember[] = [];
   objectives: Objective[] = [];
   phase: 'fighting' | 'won' | 'lost' = 'fighting';
   time = 0;
@@ -229,6 +266,7 @@ export class Battle {
     this.player.player = true;
     if (this.player.modules.includes('flares')) this.kit.flares = FLARES.pack;
     this.units.push(this.player);
+    this.fauna = new Fauna(this);
     this.script.start(this);
   }
 
@@ -261,6 +299,49 @@ export class Battle {
     }
     this.units.push(u);
     return u;
+  }
+
+  /** Engineers who go with the player. They start on board. */
+  addCrew(size = 6): Crew {
+    const { mech } = this.player;
+    this.crew = new Crew(this.addSquad(0, mech, { tag: 'crew', size }));
+    this.crew.squad.aboard = true;
+    return this.crew;
+  }
+
+  addSite(id: string, name: string, at: Vec2, time: number, open = true): Site {
+    const s: Site = { id, name, x: at.x, z: at.z, time, worked: 0, done: false, open };
+    this.sites.push(s);
+    return s;
+  }
+
+  site(id: string): Site {
+    return this.sites.find((s) => s.id === id)!;
+  }
+
+  /** Next kind of ammunition */
+  reload(): void {
+    this.ammo = AMMO_IDS[(AMMO_IDS.indexOf(this.ammo) + 1) % AMMO_IDS.length]!;
+    this.events.push({ type: 'ammo', name: AMMO[this.ammo].name });
+  }
+
+  /** Damage that no weapon mount has done. */
+  hurt(u: Unit, section: SectionId, damage: number, by: Unit): void {
+    if (this.phase !== 'fighting' || !alive(u)) return;
+    const whole = u.sections[section] && sectionAlive(u, section) ? section : 'ct';
+    if (u.player) this.record.damageTaken += damage;
+    this.damageUnit(u, whole, damage, by);
+  }
+
+  /** Damage that goes on all the time, mostly to the legs. */
+  scorch(u: Unit, damage: number, section?: SectionId, by: Unit = this.player): void {
+    const at = section ?? (u.chassis.kind === 'mech' && sectionAlive(u, 'll') && (this.time % 1 < 0.5 || !sectionAlive(u, 'rl')) ? 'll' : sectionAlive(u, 'rl') ? 'rl' : 'ct');
+    this.hurt(u, at, damage, by);
+  }
+
+  /** An explosion that comes from nobody's gun. */
+  explode(weapon: WeaponId, spec: WeaponSpec, at: Vec3, owner: Unit): void {
+    this.impact(weapon, spec, at, owner, null, null);
   }
 
   addSquad(team: Team, at: Vec2, options: { route?: Vec2[]; tag?: string; size?: number } = {}): Squad {
@@ -448,6 +529,7 @@ export class Battle {
   }
 
   orderNext(): void {
+    if (this.crew?.count && this.phase === 'fighting') return this.crew.command(this);
     const order = this.nextOrder;
     if (order) this.command(order);
   }
@@ -713,6 +795,11 @@ export class Battle {
       if (!near) p.held = 0;
       else if (p.held >= 0 && (p.held += dt) >= PANEL.time) {
         p.held = -1;
+        if (p.door.startsWith('platform')) {
+          const platform = this.platforms.find((x) => x.building.tag === p.door);
+          if (platform) sendPlatform(this, platform);
+          continue;
+        }
         if (p.door === 'service') {
           this.service(p);
           continue;
@@ -881,9 +968,10 @@ export class Battle {
   }
 
   /** Drones weld armor back on, always where it is thinnest. */
-  private repair(u: Unit, amount: number): void {
+  repair(u: Unit, amount: number): boolean {
     const worst = Object.values(u.sections).filter((s) => s.core > 0 && s.armor < s.maxArmor * REPAIR.most).sort((a, b) => a.armor / a.maxArmor - b.armor / b.maxArmor)[0];
     if (worst) worst.armor = Math.min(worst.maxArmor * REPAIR.most, worst.armor + amount);
+    return worst !== undefined;
   }
 
   private stopDevice(u: Unit, id: DeviceId): void {
@@ -972,6 +1060,19 @@ export class Battle {
     this.stepStealth(dt);
     this.stepKit(dt);
     this.stepPanels(dt);
+    this.hook.step(this, dt);
+    this.crew?.step(this, dt);
+    stepPlates(this);
+    stepRelays(this, dt);
+    stepPlatforms(this, dt);
+    stepPools(this, dt);
+    stepFloes(this, dt);
+    stepWeather(this, dt);
+    stepVortices(this, dt);
+    stepEmbers(this, dt);
+    stepFoes(this, dt);
+    this.fauna.step(this, dt);
+    this.beast?.step(this, dt);
     this.contacts.step(this, dt);
     const newest = this.units.filter((u) => u.disabled && u.chassis.kind === 'mech').sort((a, b) => a.deadFor! - b.deadFor!).slice(0, ABANDONED);
     this.units = this.units.filter((u) => u.player || (u.deadFor ?? 0) < 45 || (u.deadFor! < 900 && u.disabled && (u.chassis.kind === 'turret' || newest.includes(u))));
@@ -1105,6 +1206,7 @@ export class Battle {
   }
 
   private stepAi(u: Unit, dt: number): void {
+    if (this.phase === 'fighting' && !u.shutdown && u.stagger <= 0 && dive(this, u, dt)) return;
     if (u.shutdown || u.stagger > 0 || this.phase === 'lost') {
       this.move(u, NO_CONTROLS, dt);
       return;
@@ -1118,10 +1220,18 @@ export class Battle {
   private move(u: Unit, controls: MechControls, dt: number): void {
     const m = u.mech;
     if (u.fallen !== null) u.lunge = 0;
+    u.chill = Math.max(0, u.chill - dt * 0.2);
+    if (u.player && (this.hook.carry(this, dt) || climb(this, u, controls, dt))) {
+      if (this.hook.work === 'reel') turnTorso(m, controls, u.chassis, dt);
+      return;
+    }
+    const wade = this.arena.pools.length ? wading(this, u) : null;
+    m.wet = wade !== null && wade.pool.kind === 'water' && wade.deep > u.chassis.height * 0.6;
+    const drag = (wade ? 1 - 0.38 * Math.min(1, wade.deep / 6) : 1) * (1 - 0.75 * u.chill) * (u.player ? this.hook.load : 1);
     const before = Math.floor(m.cycle * 2);
     const limping = u.chassis.kind === 'mech' && (!sectionAlive(u, 'll') || !sectionAlive(u, 'rl'));
     const helped = u.player && this.kit.working > 0 ? (u.chassis.id === 'rys' ? SPRINT : u.chassis.id === 'kolos' ? BULWARK.speed : 1) : 1;
-    const factor = (limping || u.silent ? 0.45 : 1) * helped;
+    const factor = (limping || u.silent ? 0.45 : 1) * helped * (u.chassis.kind === 'air' ? 1 - 0.75 * u.chill : drag);
     const mobility = factor === 1 ? u.mobility : { ...u.mobility, maxSpeed: u.mobility.maxSpeed * factor };
     if (u.lunge > 0 && !m.airborne) {
       // Straight at the enemy, and not past it
@@ -1142,11 +1252,23 @@ export class Battle {
     }
     const landing = stepMech(m, controls, mobility, this.arena, dt);
     if (landing > 0) this.events.push({ type: 'land', unit: u, speed: landing });
+    if (landing > 9 && u.player) this.stomp(u, landing);
     if (u.chassis.kind === 'mech' && Math.floor(m.cycle * 2) !== before) {
       this.events.push({ type: 'step', unit: u });
       if (u.team === 0) this.disturb(m, footfall(u), 0.12);
     }
     if (m.thrusting) u.heat += dt * 1.5;
+  }
+
+  /** Whoever stands where the player lands has a bad day. */
+  private stomp(u: Unit, speed: number): void {
+    for (const o of this.units) {
+      if (o.team === u.team || !alive(o) || o.hologram !== null || distance2d(o.mech, u.mech) > o.chassis.radius + u.chassis.radius + 2.5 || Math.abs(o.mech.y - u.mech.y) > o.chassis.height + 3) continue;
+      const unaware = this.guarded && o.target === null;
+      this.hurt(o, o.chassis.kind === 'mech' ? (this.random() < 0.5 ? 'lt' : 'rt') : 'ct', speed * (unaware ? 3.2 : 1.6), u);
+      o.stagger = Math.max(o.stagger, 1.8);
+      this.events.push({ type: 'staggered', unit: o }, { type: 'notice', text: unaware ? 'DEATH FROM ABOVE' : 'STOMP' });
+    }
   }
 
   private cool(u: Unit, dt: number): void {
@@ -1237,6 +1359,7 @@ export class Battle {
     if (u.team === 0) {
       u.flare = Math.min(1, u.flare + (m.spec.quiet ? 0.25 : 0.7));
       this.disturb(u.mech, loudness(m.spec), 0.5);
+      if (!m.spec.quiet && !m.spec.flow && !m.spec.melee) this.fauna.startle(this, u.mech, u.player);
     }
     m.timer = 0;
     if (spec.melee && !spec.flow) {
@@ -1266,7 +1389,7 @@ export class Battle {
 
   private stepMounts(u: Unit, dt: number): void {
     for (const m of u.mounts) {
-      m.cooldown = Math.max(0, m.cooldown - dt * (u.player && u.chassis.id === 'sakal' && this.kit.working > 0 && !m.spec.flow ? 2 : 1));
+      m.cooldown = Math.max(0, m.cooldown - dt * (u.player && u.chassis.id === 'sakal' && this.kit.working > 0 && !m.spec.flow ? 2 : 1) * (1 - 0.7 * u.chill));
       if (m.cooldown === 0) m.warm = Math.max(0, m.warm - dt * 0.8);
       if (m.pending <= 0) continue;
       if (!mountAlive(u, m)) {
@@ -1365,6 +1488,12 @@ export class Battle {
     if (spec.shot === 'beam') spec.ray = m.warm;
     if (spec.shot === 'prism') spec = { ...spec, ray: m.pending };
     const from = muzzle(u, m);
+    if (u.player) spec = loaded(spec, this.ammo);
+    // Water stops nearly everything that was not made for it, and torpedoes sink on land.
+    const below = this.arena.pools.length > 0 && this.arena.pool(from.x, from.z)?.kind === 'water' && from.y < this.arena.pool(from.x, from.z)!.level;
+    if (below && !spec.wet) spec = { ...spec, damage: spec.damage * 0.7, range: spec.range * 0.45, speed: spec.speed * 0.6 };
+    else if (!below && spec.shot === 'torpedo') spec = { ...spec, range: 110 };
+    if (spec.shot === 'pulsar') return this.resonate(u, m, spec, from, towards(from, u.player && this.assisted ? centre(this.assisted) : u.player ? u.aim : u.aim).dir);
     const lobbed = spec.shot === 'mortar';
     // A mortar round takes the long way, up and down again.
     // It reaches a selected target behind a hill as long as the torso faces it.
@@ -1382,6 +1511,7 @@ export class Battle {
       dir = { x: dir.x * c + dir.z * s, y: dir.y, z: dir.z * c - dir.x * s };
     }
     if (spec.pierce) return this.pierce(u, m, spec, from, dir);
+    if (spec.shot === 'cryo') freeze(this, from, dir, spec.range);
 
     if (lobbed) {
       const length = clamp(distance2d(from, goal), 30, spec.range);
@@ -1394,11 +1524,11 @@ export class Battle {
       return;
     }
     if (spec.speed > 0) {
-      const locked = spec.shot === 'guided' && u.lock >= 1;
+      const locked = (spec.shot === 'guided' && u.lock >= 1) || (spec.shot === 'torpedo' && u.target !== null && alive(u.target));
       const swarm = spec.shot === 'swarm' ? this.swarmed(u, spec.range) : [];
       this.projectiles.push({
         ...from, id: this.nextId++, spec, weapon: m.id, owner: u, dir, travelled: 0,
-        target: locked ? u.target : swarm.length ? swarm[m.pending % swarm.length]! : null, aim: spec.shot === 'guided' || spec.shot === 'swarm' ? { ...u.aim } : null, lob: null,
+        target: locked ? u.target : swarm.length ? swarm[m.pending % swarm.length]! : null, aim: spec.shot === 'guided' || spec.shot === 'swarm' || spec.shot === 'torpedo' ? { ...u.aim } : null, lob: null,
       });
       this.events.push({ type: 'fire', weapon: m.id, spec, unit: u, from, to: along(from, dir, 10) });
       return;
@@ -1441,6 +1571,7 @@ export class Battle {
       if (p.lob) this.lob(p);
       const length = p.spec.speed * dt;
       const hit = this.trace(p, p.dir, length, p.owner);
+      if (hit && p.spec.bounce && !hit.unit && this.bounce(p, hit.distance)) return true;
       if (hit) {
         this.impact(p.weapon, p.spec, along(p, p.dir, hit.distance), p.owner, hit.unit, hit.building);
         return false;
@@ -1451,6 +1582,32 @@ export class Battle {
       return p.travelled < p.spec.range * (p.lob ? 2.5 : p.aim ? 1.25 : 1);
     });
     for (const u of this.units) u.intercept = Math.max(0, u.intercept - dt);
+  }
+
+  /** A disc flies back from walls and rocks: it takes the first direction in which there is room. */
+  private bounce(p: Projectile, distance: number): boolean {
+    const at = along(p, p.dir, Math.max(0, distance - 0.6));
+    const { x, y, z } = p.dir;
+    for (const dir of [{ x: -x, y, z }, { x, y, z: -z }, { x, y: -y, z }, { x: -x, y, z: -z }, { x: -x, y: -y, z: -z }]) {
+      if (this.arena.ray(at, dir, 5)) continue;
+      Object.assign(p, at, { dir, spec: { ...p.spec, bounce: p.spec.bounce! - 1, damage: p.spec.damage * 0.92 } });
+      this.events.push({ type: 'impact', weapon: p.weapon, spec: { ...p.spec, blast: 0 }, at, owner: p.owner, target: null, building: null, section: null, breach: false });
+      return true;
+    }
+    return false;
+  }
+
+  /** Sound that shakes whoever stands behind a wall as well: a narrow cone, whatever is in between. */
+  private resonate(u: Unit, m: Mount, spec: WeaponSpec, from: Vec3, dir: Vec3): void {
+    this.events.push({ type: 'fire', weapon: m.id, spec, unit: u, from, to: along(from, dir, 60) });
+    for (const o of this.units) {
+      if (o.team === u.team || !alive(o) || o.hologram !== null) continue;
+      const to = towards(from, centre(o));
+      const off = Math.acos(clamp(to.dir.x * dir.x + to.dir.y * dir.y + to.dir.z * dir.z, -1, 1));
+      if (to.distance > spec.range || off > 0.09 + Math.atan2(o.chassis.radius, to.distance)) continue;
+      this.impact(m.id, { ...spec, siege: 1 }, along(from, to.dir, to.distance - o.chassis.radius), u, o, null);
+      if (o.chassis.kind !== 'turret') o.stagger = Math.max(o.stagger, 0.5);
+    }
   }
 
   /** Turn a mortar round along its parabola. */
@@ -1509,7 +1666,14 @@ export class Battle {
     if (owner.player && counts) this.record.damage[weapon] = (this.record.damage[weapon] ?? 0) + damage;
     const struck = this.infantry.hit(this, at, spec, owner) || counts;
     if (owner.player && struck) this.record.hits[weapon] = (this.record.hits[weapon] ?? 0) + 1;
-    if (building) this.damageBuilding(building, damage);
+    if (building?.kind === 'relay' && spec.type === 'energy') charge(this, building);
+    if (building) this.damageBuilding(building, damage * (building.kind === 'door' || building.kind === 'gate' ? Math.min(3, spec.siege ?? 1) : spec.siege ?? 1));
+    if (spec.shot === 'vortex') {
+      this.vortices.push({ x: at.x, y: at.y + 3, z: at.z, left: VORTEX.time, owner });
+      this.events.push({ type: 'vortex', at });
+    }
+    if (target && spec.shot === 'cryo') target.chill = Math.min(1, target.chill + 0.07 * (30 / Math.max(20, target.chassis.tons)) * (spec.level ?? 1));
+    if (target && alive(target) && spec.shot === 'thermite') this.embers.push({ unit: target, section: section!, left: EMBER.time, owner });
     if (spec.blast) this.blast(weapon, spec.blast, at, owner, target, damage, struck);
     if (!target) return;
     if (target.player) this.record.damageTaken += damage;
@@ -1518,7 +1682,7 @@ export class Battle {
       target.heat += spec.burn;
       this.overheat(target);
     }
-    this.damageUnit(target, section!, damage, owner, weapon);
+    this.damageUnit(target, section!, damage * shelter(this, target, owner, spec), owner, weapon, spec.keen);
   }
 
   /** Whoever is hit looks for the one who fired; a silenced shot only tells the direction. */
@@ -1544,7 +1708,7 @@ export class Battle {
       }
       if (u.player) this.record.damageTaken += share;
       this.provoke(u, owner, WEAPONS[weapon]);
-      this.damageUnit(u, hitSection(u, at, this.random), share, owner, weapon);
+      this.damageUnit(u, hitSection(u, at, this.random), share * shelter(this, u, owner, null), owner, weapon);
     }
   }
 
@@ -1561,7 +1725,7 @@ export class Battle {
     if (b.kind === 'pier') for (const o of this.arena.buildings) if (o.kind === 'deck' && !o.dead && distance2d(o, b) < 20) this.damageBuilding(o, o.hp);
   }
 
-  private damageUnit(u: Unit, id: SectionId, damage: number, by: Unit, weapon: WeaponId | null = null): void {
+  private damageUnit(u: Unit, id: SectionId, damage: number, by: Unit, weapon: WeaponId | null = null, keen = 0): void {
     const s = u.sections[id]!;
     if (s.core <= 0) return;
     if (u.player && u.chassis.id === 'kolos' && this.kit.working > 0) damage *= BULWARK.damage;
@@ -1573,7 +1737,7 @@ export class Battle {
       if (u.shield <= 0) this.stopDevice(u, 'shield');
       if (damage <= 0) return;
     }
-    const absorbed = Math.min(s.armor, damage);
+    const absorbed = Math.min(s.armor, damage * (1 - keen));
     s.armor -= absorbed;
     s.core -= damage - absorbed;
     if (s.core > 0) return;
@@ -1675,7 +1839,7 @@ export class Battle {
     }
   }
 
-  private shift(u: Unit, dx: number, dz: number): void {
+  shift(u: Unit, dx: number, dz: number): void {
     const m = u.mech;
     const x = m.x + dx;
     const z = m.z + dz;

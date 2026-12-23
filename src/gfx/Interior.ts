@@ -74,7 +74,7 @@ export class Interior {
         // Corners lie in the shade, the middle below the lamps.
         const near = (a: number, b: number) => 0.62 + 0.38 * smoothstep(0, 16, Math.min(a - room.west, room.east - a, ...(room.north < b - 90 || room.south > b + 90 ? [] : [b - room.north + 8, room.south - b + 8])));
         const shine = (a: number, b: number) => near(a, b) * (0.62 + 0.42 * lamp(b));
-        const lane = Math.abs(x) < 13 && z > -396 ? 0.86 : 1;
+        const lane = terrain.biome === 'arctic' && Math.abs(x) < 13 && z > -396 ? 0.86 : 1;
         const y = 0.06;
         inside.quad([[x0, floor(x0, z1) + y, z1], [x1, floor(x1, z1) + y, z1], [x1, floor(x1, z0) + y, z0], [x0, floor(x0, z0) + y, z0]], [0, 1, 0], [shine(x0, z1), shine(x1, z1), shine(x1, z0), shine(x0, z0)], [0.46 * lane, 0.49 * lane, 0.5 * lane], 18);
         inside.quad([[x0, roof(z0), z0], [x1, roof(z0), z0], [x1, roof(z1), z1], [x0, roof(z1), z1]], [0, -1, 0], [0.5, 0.5, 0.5, 0.5], [0.55, 0.58, 0.62]);

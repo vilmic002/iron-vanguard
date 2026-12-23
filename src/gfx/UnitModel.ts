@@ -181,7 +181,7 @@ export class UnitModel {
     if (this.outline) return this.outline;
     const still = this.legs.length ? new UnitModel(this.chassis, this.loadout, this.paint) : this;
     if (still !== this) {
-      const rest: MechState = { x: 0, y: 0, z: 0, heading: 0, torsoYaw: 0, torsoPitch: 0, speed: 0, cycle: 0, vx: 0, vy: 0, vz: 0, airborne: false, thrusting: false, fuel: 1, crouch: 0 };
+      const rest: MechState = { x: 0, y: 0, z: 0, heading: 0, torsoYaw: 0, torsoPitch: 0, speed: 0, cycle: 0, vx: 0, vy: 0, vz: 0, airborne: false, thrusting: false, fuel: 1, crouch: 0, cling: null, claws: false, wet: false };
       for (let i = 0; i < 40; i++) still.update(rest, null, null, 0.05);
     }
     still.root.updateMatrixWorld(true);

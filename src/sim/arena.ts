@@ -29,6 +29,16 @@ export const BUILDINGS = {
   vat: { name: 'Culture tank', w: 8, d: 8, h: 15, hp: 45 },
   deck: { name: 'Viaduct', w: 18, d: 30, h: 2.4, hp: 260 },
   pier: { name: 'Bridge pier', w: 6, d: 3.6, h: 18, hp: 150 },
+  block: { name: 'Steel block', w: 11, d: 11, h: 9, hp: 9000 },
+  plate: { name: 'Pressure plate', w: 17, d: 17, h: 0.6, hp: 9000 },
+  derrick: { name: 'Derrick', w: 13, d: 13, h: 90, hp: 160 },
+  valve: { name: 'Sluice valve', w: 7, d: 5, h: 8, hp: 9000 },
+  rampart: { name: 'Rampart', w: 48, d: 10, h: 17, hp: 1400 },
+  bastion: { name: 'Bastion', w: 22, d: 22, h: 27, hp: 1600 },
+  keep: { name: 'Keep', w: 52, d: 40, h: 34, hp: 620 },
+  relay: { name: 'Power relay', w: 4, d: 4, h: 13, hp: 9000 },
+  lift: { name: 'Platform', w: 22, d: 22, h: 2, hp: 9000 },
+  floe: { name: 'Ice', w: 13, d: 13, h: 1.6, hp: 60 },
 } as const;
 export type BuildingKind = keyof typeof BUILDINGS;
 
@@ -52,6 +62,8 @@ export interface BuildingSpec extends Vec2 {
   tall?: number;
   /** Factor of the depth alone; the same as `wide` when left out. */
   deep?: number;
+  /** Direction in which it always falls and stays lying as a bridge */
+  falls?: number;
 }
 
 export interface Building extends Vec3 {
@@ -77,7 +89,32 @@ export interface Building extends Vec3 {
   wide: number;
   tall: number;
   deep: number;
+  /** Direction in which it falls to become a bridge; null for everything else */
+  falls: number | null;
+  /** It lies on its side: where its foot is and in which direction it fell */
+  lying: (Vec3 & { yaw: number }) | null;
+  /** Mechs walk over it as if it were land. */
+  bridge: boolean;
 }
+
+/** Water or molten rock in a part of the map. Its level can change during a battle. */
+export interface Pool {
+  id: string;
+  west: number;
+  east: number;
+  north: number;
+  south: number;
+  kind: 'water' | 'lava';
+  level: number;
+  /** Where the level is going, and how fast in metres per second */
+  goal: number;
+  rate: number;
+  /** Mechs walk on the bottom however deep it is. */
+  dive?: boolean;
+}
+
+/** Deepest water through which a mech finds its way by itself */
+export const WADE = 6;
 
 export interface RayHit {
   distance: number;
@@ -92,6 +129,8 @@ const DETOUR = 30_000;
 const SQUARE = 48;
 const MARGIN = 10;
 const NONE: readonly Building[] = [];
+/** Room for what is put up during a battle */
+const SPARE = 2000;
 const SIDES = Array.from({ length: 8 }, (_, i) => [Math.cos(i * 0.785), Math.sin(i * 0.785)] as const);
 const UNREACHED = 65535;
 
@@ -104,7 +143,11 @@ export class Arena {
   readonly gravity: number;
   /** Smoke that nobody sees through, with seconds left. */
   clouds: { x: number; z: number; radius: number; left: number }[] = [];
+  /** Farther than this nobody sees anything, because of a storm. */
+  haze = Infinity;
+  readonly pools: Pool[];
   private readonly squares = new Map<number, Building[]>();
+  private readonly homes = new Map<number, number[]>();
   /** For each building the last ray that looked at it */
   private readonly seen: Uint32Array;
   private rays = 0;
@@ -114,7 +157,8 @@ export class Arena {
   private open: Uint8Array | null = null;
   private fields = new Map<string, { at: number; cell: number; dist: Uint16Array; queue: Int32Array | null }>();
 
-  constructor(readonly terrain: Terrain, specs: readonly BuildingSpec[] = []) {
+  constructor(readonly terrain: Terrain, specs: readonly BuildingSpec[] = [], pools: readonly Pool[] = []) {
+    this.pools = pools.map((p) => ({ ...p }));
     this.gravity = terrain.biome === 'moon' ? 5.5 : 14;
     this.edge = terrain.size / 2 - 84;
     this.nav = terrain.biome === 'city' || terrain.works ? 8 : 12;
@@ -131,16 +175,59 @@ export class Arena {
       const h = b.h * tall;
       return {
         id, kind: s.kind, name: b.name, turned, yaw, cos, sin, hangs: s.kind === 'deck', x: s.x, y: s.top === undefined ? Math.min(...corners) : s.top - h, z: s.z, w, d, h, wide, tall, deep,
-        hp, maxHp: hp, team: s.team ?? null, tag: s.tag ?? '', dead: false, open: s.open ?? false,
+        hp, maxHp: hp, team: s.team ?? null, tag: s.tag ?? '', dead: false, open: s.open ?? false, falls: s.falls ?? null, lying: null, bridge: false,
       };
     });
-    this.seen = new Uint32Array(this.buildings.length);
-    for (const b of this.buildings) {
-      const [w, d] = [b.w * Math.abs(b.cos) + b.d * Math.abs(b.sin), b.w * Math.abs(b.sin) + b.d * Math.abs(b.cos)];
-      const [x0, x1] = [b.x - w / 2 - MARGIN, b.x + w / 2 + MARGIN].map((v) => Math.floor(v / SQUARE)) as [number, number];
-      const [z0, z1] = [b.z - d / 2 - MARGIN, b.z + d / 2 + MARGIN].map((v) => Math.floor(v / SQUARE)) as [number, number];
-      for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) this.squares.set(i * 4096 + j, [...(this.squares.get(i * 4096 + j) ?? []), b]);
-    }
+    this.seen = new Uint32Array(this.buildings.length + SPARE);
+    for (const b of this.buildings) this.sort(b);
+  }
+
+  /** Note in which squares a building stands; again after it has moved. */
+  sort(b: Building): void {
+    for (const key of this.homes.get(b.id) ?? []) this.squares.set(key, this.squares.get(key)!.filter((o) => o !== b));
+    const [w, d] = [b.w * Math.abs(b.cos) + b.d * Math.abs(b.sin), b.w * Math.abs(b.sin) + b.d * Math.abs(b.cos)];
+    const [x0, x1] = [b.x - w / 2 - MARGIN, b.x + w / 2 + MARGIN].map((v) => Math.floor(v / SQUARE)) as [number, number];
+    const [z0, z1] = [b.z - d / 2 - MARGIN, b.z + d / 2 + MARGIN].map((v) => Math.floor(v / SQUARE)) as [number, number];
+    const keys: number[] = [];
+    for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) keys.push(i * 4096 + j);
+    for (const key of keys) this.squares.set(key, [...(this.squares.get(key) ?? []), b]);
+    this.homes.set(b.id, keys);
+  }
+
+  /** Put up something during a battle. */
+  add(kind: BuildingKind, x: number, z: number, y: number, tag = ''): Building {
+    const { w, d, h, hp } = BUILDINGS[kind];
+    const b: Building = {
+      kind, name: BUILDINGS[kind].name, x, z, team: null, id: this.buildings.length, w, d, h, y, hp, maxHp: hp, dead: false, open: false, falls: null, lying: null, bridge: kind === 'floe' || kind === 'lift',
+      yaw: 0, cos: 1, sin: 0, turned: false, hangs: false, wide: 1, tall: 1, deep: 1, tag,
+    };
+    (this.buildings as Building[]).push(b);
+    this.sort(b);
+    return b;
+  }
+
+  /** Height one walks on without looking at who walks: the land, or a bridge above it. */
+  footing(x: number, z: number): number {
+    let h = this.terrain.height(x, z);
+    for (const b of this.around(x, z)) if (b.bridge && !b.dead && b.y + b.h > h && covers(b, x, z, 0)) h = b.y + b.h;
+    return h;
+  }
+
+  /** How deep the water or the molten rock is at a place, and what it is. */
+  depth(x: number, z: number): number {
+    const p = this.pool(x, z);
+    return p ? Math.max(0, p.level - this.terrain.height(x, z)) : 0;
+  }
+
+  pool(x: number, z: number): Pool | null {
+    for (const p of this.pools) if (x >= p.west && x <= p.east && z >= p.north && z <= p.south) return p;
+    return null;
+  }
+
+  /** Whether something else than land keeps a block from standing at a place. */
+  jammed(b: Building, x: number, z: number): boolean {
+    const r = Math.min(b.w, b.d) / 2;
+    return this.around(x, z).some((o) => o !== b && !o.dead && !o.open && !o.bridge && o.h > 1 && o.y + o.h > b.y + 1 && o.y < b.y + b.h && covers(o, x, z, r));
   }
 
   /** Buildings that stand not farther than ten metres from a place. */
@@ -217,6 +304,7 @@ export class Arena {
     const y = to.y - from.y;
     const z = to.z - from.z;
     const l = Math.hypot(x, y, z);
+    if (l > this.haze) return false;
     return l < 1 || this.ray(from, { x: x / l, y: y / l, z: z / l }, l) === null;
   }
 
@@ -255,6 +343,7 @@ export class Arena {
   invalidatePaths(): void {
     this.open = null;
     this.fields.clear();
+    this.pits = null;
   }
 
   private cellOf(v: number): number {
@@ -272,16 +361,15 @@ export class Arena {
 
   private findPits(): void {
     const n = this.navSize;
-    const { terrain } = this;
     const links = (this.links = new Uint8Array(n * n));
     const STEPS = 4;
     const climb = (MAX_SLOPE * 0.97 * this.nav) / STEPS;
     const walk = (x: number, z: number, dx: number, dz: number) => {
       // Both ways at once
-      let h = terrain.height(x, z);
+      let h = this.footing(x, z);
       let ways = 3;
       for (let s = 1; s <= STEPS && ways; s++) {
-        const y = terrain.height(x + (dx * s) / STEPS, z + (dz * s) / STEPS);
+        const y = this.footing(x + (dx * s) / STEPS, z + (dz * s) / STEPS);
         if (y - h > climb) ways &= ~1;
         if (h - y > climb) ways &= ~2;
         h = y;
@@ -356,6 +444,7 @@ export class Arena {
         const x = this.centre(i);
         const z = this.centre(j);
         if (!this.inside(x, z) || terrain.works?.closed?.(x, z)) continue;
+        if (this.pools.length && this.drowned(x, z)) continue;
         let steep = 0;
         for (let k = -6; k <= 6; k += 6) {
           steep = Math.max(
@@ -368,7 +457,7 @@ export class Arena {
       }
     }
     for (const b of this.buildings) {
-      if (b.dead || b.open) continue;
+      if (b.dead || b.open || b.bridge || b.h < 1) continue;
       if (b.hangs && b.y > terrain.height(b.x, b.z) + HEADROOM) continue;
       const pad = 5;
       const reach = Math.hypot(b.w, b.d) / 2 + pad;
@@ -378,7 +467,20 @@ export class Arena {
         }
       }
     }
+    for (const b of this.buildings) {
+      if (!b.bridge || b.dead) continue;
+      const reach = Math.hypot(b.w, b.d) / 2 + 2;
+      for (let j = this.cellOf(b.z - reach); j <= this.cellOf(b.z + reach); j++) {
+        for (let i = this.cellOf(b.x - reach); i <= this.cellOf(b.x + reach); i++) if (covers(b, this.centre(i), this.centre(j), 2)) open[j * n + i] = 1;
+      }
+    }
     return open;
+  }
+
+  /** Too deep to walk through, or molten rock */
+  private drowned(x: number, z: number): boolean {
+    const p = this.pool(x, z);
+    return p !== null && !p.dive && p.level - this.terrain.height(x, z) > (p.kind === 'lava' ? 0.3 : WADE);
   }
 
   /** Path distance in cells from everywhere to the goal. Recomputed at most every 0.7 s per key. */
@@ -509,12 +611,13 @@ export class Arena {
 
   /** Whether a mech can walk straight for the given distance. */
   walkable(from: Vec2, heading: number, length: number, radius: number): boolean {
-    let h = this.terrain.height(from.x, from.z);
+    let h = this.footing(from.x, from.z);
     for (let d = 4; d <= length; d += 4) {
       const x = from.x - Math.sin(heading) * d;
       const z = from.z - Math.cos(heading) * d;
       if (!this.inside(x, z)) return false;
-      const next = this.terrain.height(x, z);
+      const next = this.footing(x, z);
+      if (this.pools.length && next <= this.terrain.height(x, z) && this.drowned(x, z)) return false;
       if (Math.abs(next - h) / 4 > MAX_SLOPE * 0.8 || this.obstacle(x, z, h, radius + 0.5)) return false;
       h = next;
     }

@@ -178,6 +178,9 @@ interface GroundLook {
 const GROUND: Record<BiomeId, GroundLook> = {
   desert: { soil: [[150, 96, 58], [206, 152, 100]], rock: [[92, 47, 31], [178, 104, 68]], ripple: 0.5, layers: 1 },
   mesa: { soil: [[150, 96, 58], [206, 152, 100]], rock: [[92, 47, 31], [178, 104, 68]], ripple: 0.5, layers: 1 },
+  highland: { soil: [[66, 80, 44], [120, 128, 76]], rock: [[58, 62, 66], [128, 130, 130]], ripple: 0, layers: 0.8 },
+  volcanic: { soil: [[34, 30, 30], [74, 64, 60]], rock: [[30, 25, 26], [86, 62, 54]], ripple: 0.15, layers: 0.7 },
+  abyss: { soil: [[92, 100, 88], [150, 152, 126]], rock: [[44, 58, 62], [104, 112, 104]], ripple: 0.8, layers: 0.3 },
   forest: { soil: [[58, 66, 34], [112, 116, 62]], rock: [[62, 60, 56], [138, 134, 124]], ripple: 0, layers: 0.6 },
   arctic: { soil: [[186, 202, 220], [246, 250, 255]], rock: [[52, 58, 68], [128, 136, 148]], ripple: 0.4, layers: 0.4 },
   city: { soil: [[70, 70, 68], [118, 116, 110]], rock: [[58, 54, 48], [112, 104, 92]], ripple: 0, layers: 0.3 },

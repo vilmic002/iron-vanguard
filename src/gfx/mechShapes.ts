@@ -325,6 +325,25 @@ function weaponShape(b: ShapeBuilder, g: ShapeBuilder, w: WeaponSpec, at: { x: n
     g.box(0.14, 0.16, length * 1.35, [x, y, z - length * 0.75], { color: 0x90e0ff });
     return;
   }
+  if (w.shot === 'cryo' || w.shot === 'vortex' || w.shot === 'pulsar') {
+    const color = w.shot === 'cryo' ? 0x90e4ff : w.shot === 'vortex' ? 0xa060ff : 0xffc060;
+    b.box(0.8, 0.8, 1.3, [x, y, z + 0.1], { color: p.main }).barrel(0.3, length, [x, y, z], { color: METAL }).barrel(w.shot === 'cryo' ? 0.34 : 0.62, 0.7, [x, y, z - length + 0.6], { color: DARK, cone: 1.3 });
+    for (let i = 0; i < 3; i++) g.barrel(0.36, 0.12, [x, y, z - length * (0.25 + i * 0.22)], { color });
+    g.barrel(w.shot === 'cryo' ? 0.2 : 0.4, 0.05, [x, y, z - length - 0.1], { color });
+    return;
+  }
+  if (w.shot === 'buster' || w.shot === 'torpedo') {
+    for (let i = 0; i < w.salvo; i++) {
+      const cx = x + (i - (w.salvo - 1) / 2) * 0.9;
+      b.barrel(0.42, length + 1.2, [cx, y, z + 0.6], { color: p.main }).barrel(0.34, 0.5, [cx, y, z - length - 0.4], { color: w.shot === 'buster' ? 0xc8a030 : 0x3a6a80, cone: 0.3 });
+    }
+    b.box(w.salvo * 0.9 + 0.2, 0.3, 1.4, [x, y + 0.42, z], { color: p.second });
+    return;
+  }
+  if (w.shot === 'disc') {
+    b.box(1.5, 0.5, 2.2, [x, y, z - 0.4], { color: p.main, bevel: 0.1 }).cylinder(0.7, 0.8, [x, y + 0.4, z + 0.2], { color: DARK, sides: 14 }).box(1.1, 0.16, 0.2, [x, y, z - 1.5], { color: BLACK });
+    return;
+  }
   if (w.shot === 'mortar') {
     // Three stubby tubes that point upwards
     b.box(1.5, 0.5, 1.4, [x, y - 0.1, z], { color: p.main, bevel: 0.08 });
@@ -463,6 +482,36 @@ export function vehicleParts(c: Chassis, p: Paint): VehicleParts {
     for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) hull.box(1, 1.7, 1, [x * 2.5, 1.2, z * 2.5], { color: p.main, top: [0.6, 0.6] });
     head.box(1.7, 1.9, 2.3, [0, 1.1, 0.3], { color: p.main, top: [0.8, 0.8], front: [0.8, 0.9] }).box(0.5, 1.1, 1.9, [-1.15, 1.2, 0], { color: p.second }).box(0.5, 1.1, 1.9, [1.15, 1.2, 0], { color: p.second })
       .cylinder(0.85, 0.3, [0, 1.7, 1.75], { color: 0xb8bab4, rot: [1.2, 0, 0], sides: 16, cone: 0.5 }).box(0.4, 0.6, 0.6, [0, 2.2, 0.2], { color: DARK });
+  } else if (c.id === 'drone') {
+    hull.box(0.9, 0.5, 1.5, [0, 0.5, 0], { color: p.main, front: [0.5, 0.6] });
+    for (const x of [-1, 1]) for (const z of [-1, 1]) hull.box(0.9, 0.12, 0.16, [x * 0.7, 0.62, z * 0.6], { color: DARK, rot: [0, -x * z * 0.7, 0] }).cylinder(0.62, 0.05, [x * 1.1, 0.8, z * 0.95], { color: BLACK, sides: 14 });
+    glow.box(0.4, 0.2, 0.1, [0, 0.45, -0.78], { color: RED });
+    head.box(0.1, 0.1, 0.1, [0, 0, 0], { color: DARK });
+  } else if (c.id === 'sub') {
+    hull.cylinder(1.5, 9, [0, 2, 0.4], { color: p.main, sides: 14, rot: [Math.PI / 2, 0, 0] }).cylinder(1.5, 1.8, [0, 2, -5], { color: p.second, sides: 14, cone: 0.35, rot: [-Math.PI / 2, 0, 0] })
+      .box(0.9, 1.6, 2.4, [0, 3.9, 0], { color: p.main, top: [0.8, 0.7] }).box(5.4, 0.2, 1.3, [0, 2, 3.6], { color: p.second }).box(0.2, 3.6, 1.2, [0, 2, 4.4], { color: p.second }).axle(1.1, 0.2, [0, 2, 5.4], { color: METAL, rot: [0, Math.PI / 2, 0] });
+    glow.box(0.7, 0.4, 0.2, [0, 2.7, -4.6], { color: 0xc0f4ff }).box(0.3, 0.3, 0.3, [0, 4.9, 0.4], { color: RED });
+    head.box(0.8, 0.4, 0.8, [0, -0.9, -0.6], { color: METAL });
+  } else if (c.id === 'warden' || c.id === 'mender') {
+    hull.box(3.7, 1.3, 6.8, [0, 1.3, 0], { color: p.main, front: [0.9, 0.6], top: [0.86, 0.9] });
+    for (const s of [-1, 1]) {
+      hull.box(0.9, 1.2, 6.6, [s * 1.85, 0.75, 0], { color: BLACK, bevel: 0.25 }).box(1, 0.2, 6.2, [s * 1.85, 1.5, 0], { color: p.second });
+      glow.box(0.24, 0.14, 0.05, [s, 1.4, -3.4], { color: 0xf4f8ff });
+    }
+    if (c.id === 'warden') {
+      for (let i = 0; i < 3; i++) hull.cylinder(1.5 - i * 0.3, 0.4, [0, 3 + i * 0.8, 1.4], { color: METAL, sides: 16 });
+      hull.cylinder(0.4, 3, [0, 3.4, 1.4], { color: DARK, sides: 8 });
+      glow.cylinder(0.75, 0.8, [0, 5.3, 1.4], { color: 0x50b0ff, sides: 14 });
+    } else {
+      hull.box(2.8, 1.8, 3.2, [0, 2.7, 1.4], { color: p.second, bevel: 0.2 }).box(0.3, 0.3, 3.4, [0.9, 4, -0.4], { color: 0xd8a030, rot: [0.35, 0, 0] });
+      glow.box(0.35, 1.3, 0.05, [0, 2.9, 3.04], { color: 0x60ff90 }).box(1.3, 0.35, 0.05, [0, 2.9, 3.04], { color: 0x60ff90 }).box(0.3, 0.3, 0.3, [0.9, 4.7, -1.9], { color: 0x90e0ff });
+    }
+    head.box(1.1, 0.6, 1.2, [0, 0.35, -0.6], { color: p.main });
+  } else if (c.id === 'pillbox') {
+    hull.cylinder(6.2, 3.4, [0, 1.2, 0], { color: 0x8a867c, sides: 10, cone: 0.9 }).cylinder(5.4, 1.4, [0, 5.6, 0], { color: 0x7a766c, sides: 10, cone: 0.8 });
+    for (let i = 0; i < 10; i++) if (i % 5 !== 2) hull.box(0.9, 2.2, 0.9, [Math.sin(i * 0.628) * 4.9, 3.8, Math.cos(i * 0.628) * 4.9], { color: 0x6c685f, rot: [0, i * 0.628, 0] });
+    head.box(5.4, 1.5, 3, [0, 0.5, -1.4], { color: 0x4a4c48, bevel: 0.2 }).box(6, 0.4, 1.2, [0, 1.4, -2.9], { color: p.main });
+    glow.box(3.4, 0.16, 0.05, [0, 1, -2.94], { color: RED });
   } else if (c.kind === 'tank') {
     hull.box(3.3, 0.95, 6.2, [0, 1.15, 0], { color: p.main, front: [0.86, 0.6], top: [0.86, 0.9] }).box(2.4, 0.5, 5.4, [0, 0.6, 0], { color: DARK });
     for (const s of [-1, 1]) {

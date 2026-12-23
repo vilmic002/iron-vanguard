@@ -3,6 +3,7 @@ import {
   type BufferGeometry, type Material,
 } from 'three';
 import { BUILDINGS, type Arena, type Building, type BuildingKind } from '../sim/arena';
+import { FALL } from '../sim/hook';
 import { createRandom } from '../sim/vec';
 import { Detail, type Item, type Watcher } from './Detail';
 import { ShapeBuilder, coarsely } from './shapes';
@@ -179,6 +180,87 @@ const SHAPES: Record<BuildingKind, () => Parts> = {
     for (let i = 0; i < 6; i++) b.box(1.4, h * 0.7, 3, [Math.sin(i * 1.047) * 9.6, h * 0.36, Math.cos(i * 1.047) * 9.6], { color: 0x60686e, rot: [0, i * 1.047, 0], top: [1, 0.3] });
     return { metal: b.build(), glow: new ShapeBuilder().cylinder(9.42, 0.9, [0, h * 0.48, 0], { color: 0x40d0ff, sides: 24 }).cylinder(3, 0.4, [0, h * 0.95, 0], { color: 0x90e8ff, sides: 20 }).build() };
   },
+  rampart() {
+    const { w, d, h } = BUILDINGS.rampart;
+    const b = new ShapeBuilder(9).box(w, h + 7, d, [0, h / 2 - 3.5, 0], { color: 0x847c6e, bevel: 0.3 }).box(w, 1, d + 1.4, [0, h - 0.6, 0], { color: 0x6a6458 });
+    for (let i = 0; i < 4; i++) for (const s of [-1, 1]) b.box(3, h + 5, 1.6, [(i - 1.5) * 12, h / 2 - 3, s * (d / 2 + 0.4)], { color: 0x746c60, top: [0.8, 0.3] });
+    const g = new ShapeBuilder();
+    for (const x of [-12, 12]) for (const s of [-1, 1]) g.box(1.2, 0.5, 0.2, [x, h * 0.72, s * (d / 2 + 0.7)], { color: 0xffd090 });
+    return { metal: b.build(), glow: g.build() };
+  },
+  bastion() {
+    const { w, d, h } = BUILDINGS.bastion;
+    const b = new ShapeBuilder(9).box(w, h + 7, d, [0, h / 2 - 3.5, 0], { color: 0x7a7266, top: [0.92, 0.92], bevel: 0.8 }).box(w * 0.98, 1.6, d * 0.98, [0, h - 0.8, 0], { color: 0x5e584e });
+    for (const s of [-1, 1]) b.box(w * 0.5, 2.4, 0.6, [0, h * 0.7, s * d * 0.48], { color: DARK }).box(0.6, 2.4, d * 0.5, [s * w * 0.48, h * 0.7, 0], { color: DARK });
+    const g = new ShapeBuilder();
+    for (const s of [-1, 1]) g.box(w * 0.4, 0.4, 0.2, [0, h * 0.7, s * d * 0.495], { color: 0xffb060 }).box(0.2, 0.4, d * 0.4, [s * w * 0.495, h * 0.7, 0], { color: 0xffb060 });
+    return { metal: b.build(), glow: g.build() };
+  },
+  keep() {
+    const { w, d, h } = BUILDINGS.keep;
+    const b = new ShapeBuilder(9).box(w, h * 0.55 + 6, d, [0, h * 0.27 - 3, 0], { color: 0x7c7468, bevel: 0.8 }).box(w * 0.74, h * 0.45, d * 0.8, [0, h * 0.76, 0], { color: 0x6c665c, bevel: 0.6 })
+      .cylinder(0.3, 16, [w * 0.2, h + 6, 0], { color: DARK, sides: 6 }).axle(3.4, 0.5, [-w * 0.14, h + 3.4, 0], { color: 0xb0b4b0, sides: 18 });
+    const g = new ShapeBuilder().box(0.8, 0.8, 0.8, [w * 0.2, h + 14, 0], { color: 0xff2010 });
+    for (let i = -3; i <= 3; i++) {
+      b.box(1.8, h * 0.6, d + 1.4, [i * w * 0.15, h * 0.28, 0], { color: 0x6a6258, top: [1, 0.94] });
+      for (const s of [-1, 1]) g.box(3.4, 0.7, 0.3, [i * w * 0.095, h * 0.8, s * d * 0.405], { color: 0xffc070 });
+    }
+    return { metal: b.build(), glow: g.build() };
+  },
+  block() {
+    const { w, d, h } = BUILDINGS.block;
+    const b = new ShapeBuilder(6).box(w, h, d, [0, h / 2, 0], { color: 0x7a8288, bevel: 0.5 });
+    for (const s of [-1, 1]) {
+      b.box(w + 0.3, 1.2, 1.2, [0, h * 0.84, s * d * 0.42], { color: 0xd89a30, bevel: 0.1 }).box(1.2, h * 0.8, d + 0.3, [s * w * 0.4, h * 0.42, 0], { color: 0x555c62, bevel: 0.1 });
+      b.axle(1.3, 0.6, [0, h * 0.55, s * (d / 2 + 0.2)], { color: 0xd89a30, sides: 14, rot: [0, Math.PI / 2, 0] }).axle(1.3, 0.6, [s * (w / 2 + 0.2), h * 0.55, 0], { color: 0xd89a30, sides: 14 });
+    }
+    return { metal: b.build(), glow: new ShapeBuilder().box(w * 0.5, 0.25, 0.1, [0, h * 0.3, d / 2 + 0.06], { color: 0xffb040 }).box(w * 0.5, 0.25, 0.1, [0, h * 0.3, -d / 2 - 0.06], { color: 0xffb040 }).build() };
+  },
+  plate() {
+    const { w, d } = BUILDINGS.plate;
+    const g = new ShapeBuilder();
+    for (const s of [-1, 1]) g.box(w * 0.9, 0.1, 0.5, [0, 0.62, s * d * 0.43], { color: 0xffa030 }).box(0.5, 0.1, d * 0.9, [s * w * 0.43, 0.62, 0], { color: 0xffa030 });
+    return { metal: new ShapeBuilder(6).box(w, 1.6, d, [0, -0.2, 0], { color: 0x5a6268, bevel: 0.2 }).box(w * 0.7, 0.2, d * 0.7, [0, 0.6, 0], { color: 0x8a7430, bevel: 0.05 }).build(), glow: g.build() };
+  },
+  derrick() {
+    const { w, h } = BUILDINGS.derrick;
+    const b = new ShapeBuilder(6);
+    const RUST = [0x8a4a34, 0x6a5a50];
+    // Wide enough to walk on when it lies on its side
+    for (const x of [-1, 1]) for (const z of [-1, 1]) b.box(1.4, h, 1.4, [(x * w) / 2.3, h / 2, (z * w) / 2.3], { color: RUST[0]! });
+    for (let y = 3; y < h; y += 6) {
+      for (const s of [-1, 1]) {
+        b.box(w * 0.9, 0.9, 1.1, [0, y, (s * w) / 2.3], { color: RUST[1]! }).box(1.1, 0.9, w * 0.9, [(s * w) / 2.3, y, 0], { color: RUST[1]! });
+        b.box(0.7, 8.4, 0.7, [0, y + 3, (s * w) / 2.3], { color: RUST[0]!, rot: [0, 0, (y / 6) % 2 < 1 ? 0.95 : -0.95] }).box(0.7, 8.4, 0.7, [(s * w) / 2.3, y + 3, 0], { color: RUST[0]!, rot: [(y / 6) % 2 < 1 ? 0.95 : -0.95, 0, 0] });
+      }
+    }
+    b.box(w * 0.86, h * 0.98, 0.5, [0, h / 2, w / 2.25], { color: 0x54504c }).box(w * 0.86, h * 0.98, 0.5, [0, h / 2, -w / 2.25], { color: 0x54504c });
+    return { metal: b.build(), glow: new ShapeBuilder().box(1.2, 1.2, 1.2, [0, h + 1, 0], { color: 0xff2010 }).build() };
+  },
+  valve() {
+    const { w, d, h } = BUILDINGS.valve;
+    const b = new ShapeBuilder(6).box(w, 3, d, [0, 1, 0], { color: CONCRETE, bevel: 0.3 }).cylinder(0.9, h, [0, h / 2, 0], { color: 0x5a6268 });
+    for (let i = 0; i < 12; i++) b.box(1.8, 0.5, 0.5, [Math.sin(i * 0.524) * 3, h - 0.4, Math.cos(i * 0.524) * 3], { color: 0xc0402a, rot: [0, i * 0.524, 0] });
+    for (let i = 0; i < 3; i++) b.box(6, 0.4, 0.5, [0, h - 0.4, 0], { color: 0xc0402a, rot: [0, i * 1.047, 0] });
+    return { metal: b.build() };
+  },
+  relay() {
+    const { h } = BUILDINGS.relay;
+    const b = new ShapeBuilder(6).box(4, 2, 4, [0, 0.6, 0], { color: 0x5a6268, bevel: 0.2 }).cylinder(0.8, h, [0, h / 2, 0], { color: 0x8a9096, sides: 10, cone: 0.7 });
+    for (let i = 0; i < 4; i++) b.cylinder(1.7, 0.4, [0, 5 + i * 1.6, 0], { color: 0xb08040, sides: 14 });
+    return { metal: b.build(), glow: new ShapeBuilder().box(2.6, 2.6, 2.6, [0, h - 0.6, 0], { color: 0x50c8ff, rot: [0.78, 0.78, 0] }).build() };
+  },
+  lift() {
+    const { w, d, h } = BUILDINGS.lift;
+    const b = new ShapeBuilder(6).box(w, h, d, [0, h / 2, 0], { color: 0x6a7278, bevel: 0.2 }).box(w * 0.8, 0.1, d * 0.8, [0, h + 0.02, 0], { color: 0x4c5358, bevel: 0 });
+    const g = new ShapeBuilder();
+    for (const x of [-1, 1]) for (const z of [-1, 1]) g.box(1, 0.3, 1, [x * w * 0.46, h + 0.1, z * d * 0.46], { color: 0xffc040 });
+    for (const x of [-1, 1]) b.cylinder(1.4, d * 0.96, [x * w * 0.4, -0.7, 0], { color: 0xb04a30, sides: 10, rot: [Math.PI / 2, 0, 0] });
+    return { metal: b.build(), glow: g.build() };
+  },
+  floe() {
+    return { metal: new ShapeBuilder(6).box(6, 1, 6, [0, 0.5, 0], { color: 0xd0e8f0 }).build() };
+  },
   crates() {
     return {
       metal: new ShapeBuilder(6).box(12, 2.9, 2.7, [0, 1.3, -1.4], { color: 0xa8482c, bevel: 0.1 }).box(12, 2.9, 2.7, [0.4, 1.3, 1.5], { color: 0x3c6a8a, bevel: 0.1 })
@@ -281,6 +363,8 @@ export class Buildings {
   /** Doors on their way, and how far each of them is up, 0..1 */
   private readonly moving: Building[] = [];
   private readonly raised = new Map<number, number>();
+  private readonly toppling: { b: Building; yaw: number; foot: { x: number; y: number; z: number }; turn: number; age: number }[] = [];
+  private readonly turns = new Map<number, number>();
   private readonly rubble: InstancedMesh;
   private rubbleCount = 0;
 
@@ -319,7 +403,7 @@ export class Buildings {
     this.rubble = new InstancedMesh(
       new IcosahedronGeometry(1, 0),
       new MeshStandardMaterial({ map: metal.map, color: 0x6e675e, roughness: 1, flatShading: true }),
-      Math.max(1, arena.buildings.length * 14),
+      Math.max(1, (arena.buildings.length + 4) * 14),
     );
     this.rubble.count = 0;
     this.rubble.castShadow = this.rubble.receiveShadow = true;
@@ -342,7 +426,30 @@ export class Buildings {
     for (const batch of this.batches) batch.update(watcher);
   }
 
+  /** Falling over its foot: it lies down in the direction of `yaw`; `k` 1 is flat on the ground. */
+  private lying(b: Building, foot: { x: number; y: number; z: number }, yaw: number, k: number, turn: number): Matrix4 {
+    return new Matrix4().compose(
+      new Vector3(foot.x, foot.y, foot.z),
+      new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), (-Math.PI / 2) * k)).multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), turn)),
+      new Vector3(b.wide, b.tall, b.deep),
+    );
+  }
+
+  topple(b: Building, yaw: number): void {
+    this.toppling.push({ b, yaw, foot: { x: b.x, y: b.y, z: b.z }, turn: b.yaw - yaw, age: 0 });
+  }
+
+  /** A block or a platform is somewhere else now. */
+  carry(b: Building): void {
+    for (const { batch, item } of this.slots.get(b.id) ?? []) {
+      item.x = b.x;
+      item.z = b.z;
+      batch.move(item, this.pose(b, 1));
+    }
+  }
+
   private pose(b: Building, scale: number): Matrix4 {
+    if (b.lying) return this.lying(b, { ...b.lying, y: b.lying.y - (1 - scale) * 4 }, b.lying.yaw, 1, this.turns.get(b.id) ?? 0);
     const tilt = (1 - scale) * 0.12;
     return new Matrix4().compose(
       new Vector3(b.x, b.y - (1 - scale) * b.h * 0.25 + (this.raised.get(b.id) ?? (b.open ? 1 : 0)) * b.h * 0.94, b.z),
@@ -354,10 +461,11 @@ export class Buildings {
 
   private place(b: Building, scale: number): void {
     const m = this.pose(b, scale);
-    for (const { batch, item } of this.slots.get(b.id)!) batch.move(item, m);
+    for (const { batch, item } of this.slots.get(b.id) ?? []) batch.move(item, m);
   }
 
   collapse(b: Building): void {
+    if (b.kind === 'floe') return;
     this.falling.push({ b, age: 0 });
     const random = createRandom(b.id + 1);
     const o = new Matrix4();
@@ -376,6 +484,13 @@ export class Buildings {
   }
 
   update(dt: number): void {
+    for (const t of [...this.toppling]) {
+      t.age += dt;
+      const k = Math.min(1, t.age / FALL) ** 2.4;
+      this.turns.set(t.b.id, t.turn);
+      for (const { batch, item } of this.slots.get(t.b.id) ?? []) batch.move(item, t.b.lying ? this.pose(t.b, 1) : this.lying(t.b, t.foot, t.yaw, k, t.turn));
+      if (t.age > FALL + 0.1) this.toppling.splice(this.toppling.indexOf(t), 1);
+    }
     for (const b of [...this.moving]) {
       const up = this.raised.get(b.id) ?? (b.open ? 0 : 1);
       const next = Math.max(0, Math.min(1, up + (b.open ? dt : -dt) / DOOR_TIME));

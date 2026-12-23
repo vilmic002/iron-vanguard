@@ -321,6 +321,27 @@ export class Effects {
           this.scatter(at, 26, 0.9, 15);
           break;
         }
+        case 'thud':
+          this.dustCloud(e.at, Math.ceil(6 * e.weight) + 2, 2.4 * e.weight + 0.8);
+          this.sparks(e.at, Math.ceil(8 * e.weight));
+          break;
+        case 'hook':
+          if (e.what === 'hit') this.sparks(e.at, 9);
+          else if (e.what === 'fire') this.emit(this.smoke, e.at, 3, { color: 0xb8bcc0, size: 1, speed: 2, life: 0.6, growth: 2, alpha: 0.4 });
+          else if (e.what === 'ice') this.emit(this.smoke, e.at, 10, { color: 0xe8f6ff, size: 2.4, speed: 5, life: 1.2, growth: 2, alpha: 0.6, scatter: 4 });
+          break;
+        case 'vortex':
+          this.flash(e.at, 0xa060ff, 1600, 1.2);
+          this.emit(this.fire, e.at, 26, { color: 0xa060ff, power: 1.8, size: 2.2, speed: 16, life: 1.4, drag: 2.5, scatter: 8 });
+          break;
+        case 'beast':
+          if (e.what === 'warn') this.dustCloud(e.at, 14, 3);
+          else {
+            this.dustCloud(e.at, 40, 6);
+            this.scatter(e.at, 34, 1.1, 20);
+            this.emit(this.smoke, e.at, 26, { color: this.dust, size: 6, speed: 13, life: 3.4, growth: 4, lift: 14, gravity: 7, alpha: 0.8, scatter: 6 });
+          }
+          break;
         case 'step': {
           const { x, y, z } = e.unit.mech;
           this.emit(this.smoke, { x, y: y + 0.4, z }, 5, { color: this.dust, size: 1.7, speed: 3.4, life: 1.1, growth: 1.8, lift: 0.5, alpha: 0.42, scatter: 1.6 });
@@ -440,6 +461,11 @@ export class Effects {
     }
   }
 
+  /** A bubble of molten rock bursts. */
+  spit(at: Vec3): void {
+    this.emit(this.fire, at, 6, { color: 0xff6a18, power: 1.8, size: 1.1, speed: 5, life: 1.1, lift: 9, gravity: 12, drag: 0.4 });
+  }
+
   private muzzle(w: WeaponSpec, from: Vec3, to: Vec3): void {
     const level = w.level ?? 1;
     switch (w.shot) {
@@ -488,6 +514,36 @@ export class Effects {
         this.flash(from, 0xff8030, 260, 0.16);
         break;
       }
+      case 'cryo': {
+        const { dir, distance } = towards(from, to);
+        for (let i = 0; i < 4; i++) {
+          const v = between(55, 80);
+          this.smoke.add({
+            x: from.x, y: from.y, z: from.z, vx: dir.x * v + spread(5), vy: dir.y * v + spread(5), vz: dir.z * v + spread(5), size: 1, growth: 8 * level, rotation: Math.random() * 6.28, spin: spread(3),
+            r: 0.82, g: 0.93, b: 1, alpha: 0.42, gravity: 2, drag: 0.9, age: 0, life: Math.min(1.1, distance / 66 + 0.14),
+          });
+        }
+        this.flash(from, 0x90d8ff, 160, 0.14);
+        break;
+      }
+      case 'pulsar': {
+        // Rings that grow on their way
+        const { dir } = towards(from, to);
+        for (let i = 1; i < 9; i++) {
+          const at = along(from, dir, i * 13);
+          for (let k = 0; k < 7; k++) {
+            const a = k * 0.9 + i;
+            this.color.set(0xffd890);
+            this.fire.add({ x: at.x, y: at.y, z: at.z, vx: Math.cos(a) * dir.z * i * 5 + dir.x * 20, vy: Math.sin(a) * i * 5, vz: -Math.cos(a) * dir.x * i * 5 + dir.z * 20, size: 1.2, growth: 4, rotation: a, spin: 0, r: this.color.r, g: this.color.g, b: this.color.b, alpha: 0.4, gravity: 0, drag: 1.5, age: 0, life: 0.45 });
+          }
+        }
+        this.flash(from, 0xffd080, 420, 0.25);
+        break;
+      }
+      case 'vortex':
+        this.emit(this.fire, from, 5, { color: 0xa060ff, power: 2, size: 3, speed: 2, life: 0.3 });
+        this.flash(from, 0xa060ff, 480, 0.3);
+        break;
       case 'blade':
         this.flash(to, 0x60d8ff, 700 * level, 0.25);
         break;
@@ -609,6 +665,30 @@ export class Effects {
       case 'prism':
         this.emit(this.fire, at, 3, { color: this.color.setHSL(((w.ray ?? 1) - 1) / 8.5, 1, 0.55).getHex(), power: 1.7, size: 2.2, speed: 3, life: 0.35, growth: 2 });
         if (metal) this.sparks(at, 3);
+        return;
+      case 'cryo':
+        this.emit(this.smoke, at, 1, { color: 0xdff4ff, size: 2.4, speed: 2, life: 0.9, growth: 2, alpha: 0.5 });
+        return;
+      case 'pulsar':
+        this.sparks(at, 10, 0xffe0a0);
+        this.dustCloud(at, 4, 1.6);
+        return;
+      case 'vortex':
+        return;
+      case 'disc':
+        this.sparks(at, 9, 0xffd060);
+        return;
+      case 'thermite':
+        this.emit(this.fire, at, 6, { color: 0xffe0a0, power: 2.2, size: 1.6, speed: 5, life: 0.8, lift: 3, gravity: 6 });
+        this.sparks(at, 14, 0xfff0c0);
+        return;
+      case 'buster':
+        this.explosion(at, 2.4);
+        this.scatter(at, 16, 0.7, 15);
+        return;
+      case 'torpedo':
+        this.explosion(at, 1.2, false);
+        this.emit(this.smoke, at, 12, { color: 0xd0e8f0, size: 1.4, speed: 6, life: 1.6, growth: 1.6, lift: 6, alpha: 0.5 });
         return;
       case 'flame':
         this.emit(this.fire, at, 1, { color: 0xff7a20, power: 1.3, size: 3, speed: 2, life: 0.6, growth: 2, lift: 3, scatter: 1.4 });
@@ -757,14 +837,18 @@ export class Effects {
       o.position.set(p.x, p.y, p.z);
       const ahead = along(p, p.dir, 1);
       o.lookAt(ahead.x, ahead.y, ahead.z);
-      const w = shot === 'mortar' ? 0.42 : missile ? (shot === 'swarm' ? 0.11 : 0.17) : shot === 'plasma' ? 0.55 : 0.12 + size * 0.07;
-      o.scale.set(w, w, missile ? 1 : shot === 'plasma' ? 2.2 : shot === 'slug' ? 12 : 4.5);
+      const w = shot === 'mortar' ? 0.42 : missile ? (shot === 'swarm' ? 0.11 : 0.17) : shot === 'plasma' || shot === 'vortex' ? 0.55 : shot === 'disc' ? 0.9 : shot === 'thermite' ? 0.3 : 0.12 + size * 0.07;
+      o.scale.set(shot === 'buster' || shot === 'torpedo' ? 0.42 : w, shot === 'disc' ? 0.14 : shot === 'buster' || shot === 'torpedo' ? 0.42 : w, shot === 'buster' || shot === 'torpedo' ? 2.6 : shot === 'disc' ? 0.9 : shot === 'vortex' || shot === 'thermite' ? 0.6 : missile ? 1 : shot === 'plasma' ? 2.2 : shot === 'slug' ? 12 : 4.5);
       o.updateMatrix();
       this.shells.setMatrixAt(n, o.matrix);
-      this.shells.setColorAt(n, this.color.set(shot === 'mortar' ? 0x5a5048 : missile ? 0xd8d0c4 : shot === 'plasma' ? 0xb8dcff : shot === 'slug' ? 0xd0e0ff : 0xffdf90));
+      this.shells.setColorAt(n, this.color.set(shot === 'vortex' ? 0xc090ff : shot === 'thermite' ? 0xfff0c0 : p.spec.ammo === 'incendiary' ? 0xff7a30 : p.spec.ammo === 'piercing' ? 0x9ad8ff : p.spec.ammo === 'cluster' ? 0xa0ff80 : shot === 'mortar' ? 0x5a5048 : missile ? 0xd8d0c4 : shot === 'plasma' ? 0xb8dcff : shot === 'slug' ? 0xd0e0ff : 0xffdf90));
       n++;
       if (dt <= 0) continue;
-      if (shot === 'mortar') {
+      if (shot === 'torpedo') {
+        if (Math.random() < dt * 40) this.emit(this.smoke, p, 1, { color: 0xd8f0f8, size: 0.5, speed: 0.6, life: 1.4, growth: 0.6, lift: 2, alpha: 0.45, scatter: 0.2 });
+      } else if (shot === 'vortex') this.emit(this.fire, p, 2, { color: 0xa060ff, power: 1.8, size: 2.2, speed: 1.5, life: 0.3, scatter: 0.6 });
+      else if (shot === 'thermite') this.emit(this.fire, p, 1, { color: 0xffe8b0, power: 2, size: 1, speed: 0.8, life: 0.25 });
+      else if (shot === 'mortar') {
         if (Math.random() < dt * 30) this.emit(this.smoke, p, 1, { color: 0x9a948c, size: 0.6, speed: 0.2, life: 0.8, growth: 1, alpha: 0.35, scatter: 0.1 });
       } else if (missile) {
         this.emit(this.fire, p, 1, { color: 0xff9040, power: 1.6, size: 0.9, speed: 0, life: 0.06, scatter: 0 });

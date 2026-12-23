@@ -1,6 +1,6 @@
 export type SlotType = 'energy' | 'ballistic' | 'missile';
 export type ShotKind = 'laser' | 'pulse' | 'bullet' | 'shell' | 'slug' | 'plasma' | 'rocket' | 'guided' | 'scatter' | 'arc' | 'mortar'
-  | 'beam' | 'prism' | 'flame' | 'swarm' | 'lance' | 'blade' | 'saw' | 'hammer';
+  | 'beam' | 'prism' | 'flame' | 'swarm' | 'lance' | 'blade' | 'saw' | 'hammer' | 'buster' | 'torpedo' | 'cryo' | 'vortex' | 'disc' | 'thermite' | 'pulsar';
 
 export interface WeaponSpec {
   name: string;
@@ -37,6 +37,16 @@ export interface WeaponSpec {
   variable?: boolean;
   /** Goes through its target and hits whoever stands behind it. */
   pierce?: boolean;
+  /** Damage to bunkers and buildings is this many times higher. */
+  siege?: number;
+  /** Share of the damage that goes past the armor */
+  keen?: number;
+  /** Works under water as well as others do above it, and poorly on land. */
+  wet?: boolean;
+  /** Times that it flies back from walls */
+  bounce?: number;
+  /** What it was loaded with, for the picture */
+  ammo?: string;
   /** Set on a single shot: its strength, 0..1, and which ray of a fan it is. */
   level?: number;
   ray?: number;
@@ -73,6 +83,13 @@ export const WEAPONS = define({
   mortar: { name: 'Siege mortar', short: 'MORTAR', type: 'missile', size: 2, tons: 6, damage: 7, heat: 6, cooldown: 6, range: 600, speed: 105, salvo: 3, interval: 0.25, spread: 0.02, shot: 'mortar', blast: 13 },
   swarm: { name: 'Swarm missiles', short: 'SWARM', type: 'missile', size: 2, tons: 5, damage: 2.3, heat: 7, cooldown: 5.5, range: 620, speed: 120, salvo: 12, interval: 0.06, spread: 0.3, shot: 'swarm' },
   guided10: { name: 'Guided missiles 10', short: 'GUIDED 10', type: 'missile', size: 2, tons: 5, damage: 2, heat: 6, cooldown: 5, range: 850, speed: 150, salvo: 10, interval: 0.07, spread: 0.08, shot: 'guided' },
+  buster: { name: 'Bunker buster', short: 'BUSTER', type: 'missile', size: 3, tons: 8, damage: 20, heat: 8, cooldown: 7, range: 620, speed: 160, salvo: 1, interval: 0, spread: 0.002, shot: 'buster', siege: 9, blast: 9 },
+  torpedo: { name: 'Torpedo tube', short: 'TORPEDO', type: 'missile', size: 2, tons: 5, damage: 11, heat: 4, cooldown: 4.5, range: 520, speed: 62, salvo: 2, interval: 0.35, spread: 0.02, shot: 'torpedo', wet: true, blast: 8 },
+  cryo: { name: 'Cryo projector', short: 'CRYO', type: 'energy', size: 2, tons: 4, damage: 0.3, heat: 0.2, cooldown: 0.1, range: 90, speed: 0, salvo: 1, interval: 0, spread: 0.03, shot: 'cryo', flow: true, wet: true },
+  vortex: { name: 'Vortex launcher', short: 'VORTEX', type: 'energy', size: 3, tons: 8, damage: 6, heat: 13, cooldown: 11, range: 420, speed: 115, salvo: 1, interval: 0, spread: 0, shot: 'vortex' },
+  pulsar: { name: 'Resonance cannon', short: 'RESONANCE', type: 'energy', size: 2, tons: 5, damage: 9, heat: 8, cooldown: 3.6, range: 260, speed: 0, salvo: 1, interval: 0, spread: 0, shot: 'pulsar', wet: true },
+  disc: { name: 'Disc launcher', short: 'DISCS', type: 'ballistic', size: 2, tons: 5, damage: 7, heat: 3, cooldown: 2.2, range: 480, speed: 150, salvo: 2, interval: 0.18, spread: 0.01, shot: 'disc', bounce: 4 },
+  thermite: { name: 'Thermite launcher', short: 'THERMITE', type: 'ballistic', size: 2, tons: 5, damage: 3, heat: 4, cooldown: 4.5, range: 340, speed: 170, salvo: 3, interval: 0.2, spread: 0.02, shot: 'thermite', burn: 2 },
   guided20: { name: 'Guided missiles 20', short: 'GUIDED 20', type: 'missile', size: 3, tons: 10, damage: 2, heat: 11, cooldown: 6.4, range: 850, speed: 150, salvo: 20, interval: 0.05, spread: 0.1, shot: 'guided' },
 });
 export type WeaponId = keyof typeof WEAPONS;

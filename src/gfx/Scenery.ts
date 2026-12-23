@@ -24,6 +24,33 @@ function rock(seed: number, detail = 2): BufferGeometry {
   return g;
 }
 
+/** Ribbons of weed that rise from the bottom of the sea */
+function kelp(seed: number, simple = false): BufferGeometry {
+  const make = () => {
+    const random = createRandom(seed * 31 + 5);
+    const b = new ShapeBuilder(3);
+    for (let i = 0; i < (simple ? 2 : 5); i++) {
+      const [x, z, h] = [(random() - 0.5) * 3, (random() - 0.5) * 3, 9 + random() * 11];
+      for (let k = 0; k < 4; k++) b.box(0.9 - k * 0.16, h / 4 + 0.3, 0.1, [x + Math.sin(k * 1.3 + i) * 0.8, (h / 4) * (k + 0.5), z + Math.cos(k * 1.1 + i) * 0.7], { color: k % 2 ? 0x4a6a34 : 0x5c7a3a, rot: [0.1, i * 1.3 + k * 0.5, 0.12 * Math.sin(k * 2 + i)], bevel: 0 });
+    }
+    return b.build();
+  };
+  return simple ? coarsely(make) : make();
+}
+
+function coral(seed: number): BufferGeometry {
+  const random = createRandom(seed * 17 + 3);
+  const b = new ShapeBuilder(2);
+  const color = [0xc8604a, 0xd8a050, 0x8a6ac0][seed % 3]!;
+  for (let i = 0; i < 9; i++) {
+    const a = random() * 6.28;
+    const tilt = 0.2 + random() * 0.6;
+    const h = 1 + random() * 1.8;
+    b.cylinder(0.2, h, [Math.sin(a) * tilt * h * 0.6, h * 0.45, Math.cos(a) * tilt * h * 0.6], { color, sides: 5, cone: 0.6, rot: [Math.cos(a) * tilt, 0, -Math.sin(a) * tilt] });
+  }
+  return b.build();
+}
+
 /** Something that a mech can walk down. */
 interface Tree {
   item: Item;
@@ -123,6 +150,19 @@ export class Scenery {
       scatter(shrubs(5), 700, () => 0.7 + random() ** 2 * 1.4, 0.05, 6, (_x, _z, slope) => slope < 0.6);
       scatter(bare(4, 9, 0x6a5c50), 60, () => 0.7 + random() * 0.7, 0.02, 26, (_x, _z, slope) => slope < 0.5);
     }
+    if (terrain.biome === 'highland') {
+      const wood = (x: number, z: number, slope: number) => slope < 0.75 && random() < terrain.wood(x, z) * 0.8;
+      scatter(spruces, 300, () => 0.9 + random() ** 1.4, 0.02, 26, wood);
+      scatter(shrubs(5, 3), 700, () => 0.8 + random() ** 2 * 1.5, 0.05, 6, (_x, _z, slope) => slope < 0.6);
+    }
+    if (terrain.biome === 'volcanic') scatter(bare(4, 8, 0x2a2422), 210, () => 0.6 + random() * 0.8, 0.02, 24, (_x, _z, slope) => slope < 0.5);
+    if (terrain.biome === 'abyss') {
+      // Forests of weed, and corals
+      const low = (x: number, z: number, slope: number) => slope < 0.6 && terrain.height(x, z) < 14;
+      const weed: Kind = { fine: [0, 1, 2].map((i) => kelp(i)), coarse: kelp(4, true), material: new MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), reach: REACH, breaks: true };
+      scatter(weed, 620, () => 0.8 + random() * 0.9, 0.02, 20, (x, z, slope) => low(x, z, slope) && random() < terrain.wood(x, z) + 0.08);
+      scatter({ fine: [0, 1, 2].map((i) => coral(i)), coarse: null, material: weed.material, reach: 260 }, 420, () => 0.7 + random() ** 2 * 1.8, 0.05, 8, low);
+    }
     if (terrain.biome === 'desert' || terrain.biome === 'mesa') {
       scatter(shrubs(3, 4), 520, () => 0.8 + random() ** 2 * 1.7, 0.05, 6, (_x, _z, slope) => slope < 0.4);
       const flat = (x: number, z: number, slope: number) => slope < 0.3 && Math.sin(x / 70 + 1) * Math.cos(z / 60) > 0;
@@ -135,7 +175,7 @@ export class Scenery {
       scatter(leafy(1, 2), 420, () => 0.7 + random() * 0.8, 0.02, 24, (x, z, slope) => slope < 0.5 && outside(x, z));
     }
 
-    this.weather = look.weather === 'none' ? null : this.particles(look);
+    this.weather = look.weather === 'none' || look.weather === 'rain' ? null : this.particles(look);
   }
 
   private place(kind: Kind, list: readonly Matrix4[], colors?: readonly number[]): void {

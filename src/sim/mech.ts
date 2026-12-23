@@ -1,4 +1,4 @@
-import { MAX_SLOPE, depth, type Arena } from './arena';
+import { MAX_SLOPE, depth, type Arena, type Building } from './arena';
 import type { Chassis } from './chassis';
 import { approach, clamp, type Vec3 } from './vec';
 
@@ -31,6 +31,12 @@ export interface MechState extends Vec3 {
   thrusting: boolean;
   /** How far it ducks while sneaking, 0..1 */
   crouch: number;
+  /** The wall of a building on which it climbs */
+  cling: Building | null;
+  /** It climbs land that is too steep for walking. */
+  claws: boolean;
+  /** It is under water. */
+  wet: boolean;
 }
 
 /** What limits the movement of one particular unit. */
@@ -53,7 +59,7 @@ export const strideAt = (c: Chassis, speed: number) => c.stride * (0.55 + 0.45 *
 export function createMech(arena: Arena, x: number, z: number, heading = 0): MechState {
   return {
     x, y: arena.terrain.height(x, z), z, heading, torsoYaw: 0, torsoPitch: 0, speed: 0, cycle: 0,
-    vx: 0, vy: 0, vz: 0, airborne: false, fuel: 1, thrusting: false, crouch: 0,
+    vx: 0, vy: 0, vz: 0, airborne: false, fuel: 1, thrusting: false, crouch: 0, cling: null, claws: false, wet: false,
   };
 }
 
@@ -65,13 +71,7 @@ export function stepMech(m: MechState, c: MechControls, u: Mobility, arena: Aren
   // Shuffle the feet when turning on the spot.
   if (!m.airborne && Math.abs(m.speed) < 2) m.cycle += (Math.abs(c.turn) * spec.turnRate * dt * (1 - Math.abs(m.speed) / 2)) / 1.1;
 
-  if (c.centerTorso) {
-    m.torsoYaw = approach(m.torsoYaw, 0, spec.torsoRate * dt);
-    m.torsoPitch = approach(m.torsoPitch, 0, spec.torsoRate * 0.6 * dt);
-  } else {
-    m.torsoYaw = clamp(m.torsoYaw - c.torsoYaw * spec.torsoRate * dt, -spec.yawLimit, spec.yawLimit);
-    m.torsoPitch = clamp(m.torsoPitch + c.torsoPitch * spec.torsoRate * 0.6 * dt, -spec.pitchDown, spec.pitchUp);
-  }
+  turnTorso(m, c, spec, dt);
 
   m.thrusting = c.jets && u.jetTime > 0 && m.fuel > 0.02 && (m.airborne || m.fuel > 0.15);
   if (m.thrusting) m.fuel = Math.max(0, m.fuel - dt / u.jetTime);
@@ -81,6 +81,16 @@ export function stepMech(m: MechState, c: MechControls, u: Mobility, arena: Aren
   if (m.airborne) return fly(m, c, u, arena, dt);
   walk(m, c, u, arena, dt);
   return 0;
+}
+
+export function turnTorso(m: MechState, c: MechControls, spec: Chassis, dt: number): void {
+  if (c.centerTorso) {
+    m.torsoYaw = approach(m.torsoYaw, 0, spec.torsoRate * dt);
+    m.torsoPitch = approach(m.torsoPitch, 0, spec.torsoRate * 0.6 * dt);
+  } else {
+    m.torsoYaw = clamp(m.torsoYaw - c.torsoYaw * spec.torsoRate * dt, -spec.yawLimit, spec.yawLimit);
+    m.torsoPitch = clamp(m.torsoPitch + c.torsoPitch * spec.torsoRate * 0.6 * dt, -spec.pitchDown, spec.pitchUp);
+  }
 }
 
 /** How much lower a sneaking mech stands, as a share of the height of its hips */
@@ -102,7 +112,7 @@ export function stepAircraft(m: MechState, c: MechControls, u: Mobility, arena: 
   // Look ahead, so that it climbs before it reaches a tower.
   let floor = -Infinity;
   for (const t of [0, 0.7, 1.5, 2.4]) floor = Math.max(floor, arena.ground(m.x + m.vx * t, m.z + m.vz * t, 1e4));
-  m.vy = clamp((floor + FLIGHT - m.y) * 1.1, -9, 22);
+  m.vy = clamp((floor + (u.chassis.cruise ?? FLIGHT) - m.y) * 1.1, -9, 22);
   m.y = Math.max(arena.ground(m.x, m.z, 1e4) + 3, m.y + m.vy * dt);
   m.airborne = true;
 }
@@ -140,10 +150,14 @@ function walk(m: MechState, c: MechControls, u: Mobility, arena: Arena, dt: numb
     if (blocked(arena, m, nx, nz, u.chassis)) continue;
     const y = arena.ground(nx, nz, m.y);
     const rise = y - m.y;
-    if (rise > MAX_SLOPE * length + 1e-3) {
-      if (rise > arena.climb(m.x, m.z) * length + 1e-3) continue;
+    if (rise > MAX_SLOPE * length + 1e-3 && !(rise < 1.1 && y > arena.terrain.height(nx, nz) + 0.05)) {
+      const steep = rise / length;
+      // Claws hold where feet do not.
+      const claws = m.claws && steep < 9;
+      if (!claws && rise > arena.climb(m.x, m.z) * length + 1e-3) continue;
       // Climbing out of a hole takes its time.
-      m.speed = clamp(m.speed, -3.5, 3.5);
+      const most = claws ? Math.max(0.7, 6 / steep) : 3.5;
+      m.speed = clamp(m.speed, -most, most);
     }
     const drop = m.y - y;
     m.x = nx;
@@ -168,8 +182,9 @@ function blocked(arena: Arena, m: MechState, x: number, z: number, { radius, hei
 }
 
 function fly(m: MechState, c: MechControls, u: Mobility, arena: Arena, dt: number): number {
-  m.vy += ((m.thrusting ? u.jetThrust : 0) - arena.gravity) * dt;
-  m.vy = clamp(m.vy, -45, 17);
+  // Water carries much of the weight.
+  m.vy += ((m.thrusting ? u.jetThrust : 0) - arena.gravity) * (m.wet ? 0.45 : 1) * dt;
+  m.vy = clamp(m.vy, m.wet ? -9 : -45, m.wet ? 9 : 17);
   const push = (m.thrusting ? 15 : 3) * c.throttle * dt;
   m.vx -= Math.sin(m.heading) * push;
   m.vz -= Math.cos(m.heading) * push;

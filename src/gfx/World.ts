@@ -23,6 +23,7 @@ import type { Shape } from './silhouette';
 import { limp, type Shot } from './cinema';
 import { Dropship } from './Dropship';
 import { Effects } from './Effects';
+import { Extras } from './Extras';
 import { buildGround } from './Ground';
 import { BOSS_PAINT, ENEMY_PAINT, PAINTS } from './mechShapes';
 import { Interior } from './Interior';
@@ -123,6 +124,9 @@ export class World {
   /** How far the player is from daylight, 0..1, and how much light the lamps down there give */
   private depth = 0;
   private power = 1;
+  /** How far the eyes are under water, 0..1 */
+  private sunk = 0;
+  private readonly extras: Extras;
   private readonly buildings: Buildings;
   private readonly effects: Effects;
   private readonly scenery: Scenery;
@@ -192,6 +196,8 @@ export class World {
       water.receiveShadow = true;
       this.scene.add(water);
     }
+    this.extras = new Extras(arena, this.effects, (this.scene.fog as Fog).color, this.look.weather === 'rain');
+    this.scene.add(this.extras.group);
     this.scene.add(this.troops.group, this.beacon, this.sky.mesh, buildGround(arena.terrain, surfaces), this.buildings.group, this.scenery.group, this.effects.group, this.headlight.group, this.camera);
   }
 
@@ -253,6 +259,10 @@ export class World {
       if (e.type === 'land' && e.unit === player) this.kick(Math.min(0.8, e.speed * 0.035));
       else if (e.type === 'destroyed') this.kick(e.unit === player ? 1 : 22 / (22 + distance2d(e.unit.mech, player.mech)));
       else if (e.type === 'door') this.buildings.slide(e.building);
+      else if (e.type === 'moved') this.buildings.carry(e.building);
+      else if (e.type === 'topple') this.buildings.topple(e.building, e.yaw);
+      else if (e.type === 'thud') this.kick((e.weight * 26) / (26 + distance2d(e.at, player.mech)));
+      else if (e.type === 'beast') this.kick((e.what === 'strike' ? 60 : 24) / (50 + distance2d(e.at, player.mech)));
       else if (e.type === 'collapse') {
         this.buildings.collapse(e.building);
         this.kick(40 / (40 + distance2d(e.building, player.mech)));
@@ -343,12 +353,14 @@ export class World {
     while (this.planes[0] && this.planes[0].time > 4) this.planes.shift();
     this.effects.update(projectiles, dt);
     this.buildings.update(dt);
+    this.extras.update(battle, this.camera.position, this.scene.fog as Fog, dt);
 
     const player = views.find((v) => v.unit.player)!;
     if (shot) this.film(shot);
     else this.placeCamera(player, mode, state, dt);
     this.open = shot ? 0 : clamp(this.open + (this.zoom ? dt : -dt) * 9, 0, 1);
     this.illuminate(battle.dark, dt);
+    this.veil(battle, dt);
     this.moveSun(player.mech);
     // Light is not heat: the thermal view does not show it.
     const { unit } = player;
@@ -545,6 +557,28 @@ export class World {
     this.buildings.dim(mix(1, 0.12 + 0.88 * lit));
     this.interior.shades = k < 0.5;
     this.scenery.sheltered = roofed;
+  }
+
+  /** Storms and water shorten the view. */
+  private veil(battle: Battle, dt: number): void {
+    const fog = this.scene.fog as Fog;
+    if (!this.interior) {
+      fog.near = this.look.fogNear;
+      fog.far = this.look.fogFar;
+      fog.color.set(this.look.horizon).lerp(this.tone.set(this.look.haze), 0.5);
+    }
+    const w = battle.weather;
+    const force = (w?.force ?? 0) * (1 - this.depth);
+    if (w && force > 0) {
+      fog.near += (w.sight * 0.12 - fog.near) * force;
+      fog.far += (w.sight * 1.25 - fog.far) * force;
+      fog.color.lerp(this.tone.set(this.look.dust), force * 0.75);
+    }
+    this.sunk = towardsValue(this.sunk, this.extras.submerged, dt * 5);
+    if (this.sunk <= 0) return;
+    fog.near += (4 - fog.near) * this.sunk;
+    fog.far += (165 - fog.far) * this.sunk;
+    fog.color.lerp(this.tone.set(0x0b3a4c), this.sunk);
   }
 
   private moveSun(at: MechState): void {

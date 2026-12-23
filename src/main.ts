@@ -539,6 +539,8 @@ function useTool(s: Session): void {
   const { tool } = battle;
   if (tool === 'sneak') battle.toggleSilent();
   else if (tool === 'lamp') battle.toggleLamp();
+  else if (tool === 'hook') battle.hook.use(battle);
+  else if (tool === 'ammo') battle.reload();
   else if (isSupport(tool)) openSupport(s, tool);
   else battle.activate(tool);
 }
