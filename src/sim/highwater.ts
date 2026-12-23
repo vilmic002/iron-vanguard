@@ -66,7 +66,7 @@ const LAND: Works = {
     } else if (z < -440 && x > -170 && x < 285) y = FLOOR + fbm(x / 70, z / 70, 8, 3) * 14 + (y - FLOOR) * Math.max(smoothstep(-446, -440, z), smoothstep(230, 285, x));
     // Parapets on both sides of the crest, and a gap for the wall that will break
     if (x > -178 && x < -164 && z < -446) y = Math.max(y, 78);
-    if (x > -178 && x < 285 && z < -441 && z > -447 || Math.abs(x) < 130 && z < -393 && z > -399) y = RIM + 8;
+    if (x > -178 && x < 285 && z < -441 && z > -447 || x > -170 && x < 215 && z < -393 && z > -399) y = RIM + 10;
     if (z <= -393 && z >= -447 && Math.abs(x) < 39) y = FLOOR;
     // Behind the wall of the dam the crest stands on a sheer face.
     const slot = Math.min(smoothstep(SLOT.west, SLOT.west + 6, x), 1 - smoothstep(SLOT.east - 6, SLOT.east, x)) * (1 - smoothstep(-396, -390, z));
@@ -213,6 +213,8 @@ function highWater(): MissionScript {
         post(b.addVehicle(1, 'warden', { x: 150, z: -424 }, own));
         post(b.addVehicle(1, 'tank', { x: 105, z: -412 }, own));
         if (!heavy) b.addVehicle(1, 'mender', { x: 190, z: -430 }, own);
+        // They hold the crest and chase nobody down the road.
+        for (const u of b.hostiles()) if (u.tag === 'crest' && u.ai) u.ai.zone = { west: -168, east: 282, north: -444, south: -394 };
         for (const x of [60, 120]) b.addSquad(1, { x, z: -418 }, { tag: 'crest' });
         atop(b, 'pillbox', { x: 240, z: -418 }, { sight: 150 });
       },
@@ -223,7 +225,7 @@ function highWater(): MissionScript {
       marker: (b) => CHARGES.find((c) => !b.site(c.id).done) ?? null,
       begin(b) {
         for (const c of CHARGES) b.site(c.id).open = true;
-        for (const dam of intact(b, 'dam')) dam.hp = Math.min(dam.hp, 900);
+        for (const dam of intact(b, 'dam')) dam.hp = Math.min(dam.hp, 3000);
       },
       update(b) {
         const n = CHARGES.filter((c) => b.site(c.id).done).length;

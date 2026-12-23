@@ -54,7 +54,7 @@ export function autoplay(b: Battle, limit: number, look?: () => void, solve: Sol
       b.player.ai = ai = createAi(() => 0.5, 0.75, 380);
     }
     // In rooms it minds only what is near, not what stands behind three walls; in the dark it runs.
-    ai.sight = b.arena.terrain.indoors(b.player.mech.x, b.player.mech.z, b.player.mech.y) ? (b.dark ? 45 : 120) : Object.keys(solve).length ? 170 : 380;
+    ai.sight = b.arena.terrain.indoors(b.player.mech.x, b.player.mech.z, b.player.mech.y) ? (b.dark ? 45 : 120) : /extraction|Get out/.test(b.objectives.find((o) => o.state === 'active' && o.step)?.text ?? '') ? 60 : Object.keys(solve).length ? 170 : 380;
     if (Object.keys(solve).length) ai.alerted = false;
     const marker = b.objectives.find((o) => o.state === 'active' && !o.bonus && o.marker)?.marker ?? null;
     const aim = b.objectives.find((o) => o.state === 'active' && o.step)?.text ?? '';
@@ -66,7 +66,7 @@ export function autoplay(b: Battle, limit: number, look?: () => void, solve: Sol
     }
     // On large maps it keeps to the way ahead and does not chase somebody into the next fort.
     if (Object.keys(solve).length && marker) {
-      const r = 160;
+      const r = /crest|charges/.test(aim) ? 40 : 130;
       ai.zone = { west: Math.min(from.x, marker.x) - r, east: Math.max(from.x, marker.x) + r, north: Math.min(from.z, marker.z) - r, south: Math.max(from.z, marker.z) + r };
     }
     const key = Object.keys(solve).find((k) => aim.includes(k) && !solved.has(k));
@@ -101,7 +101,7 @@ export function autoplay(b: Battle, limit: number, look?: () => void, solve: Sol
     ai.siege = goals.sort((p, q) => distance2d(p, b.player.mech) - distance2d(q, b.player.mech))[0] ?? null;
     const all = b.units;
     const { zone } = ai;
-    if (zone) b.units = all.filter((u) => u.team === 0 || (u.mech.x > zone.west && u.mech.x < zone.east && u.mech.z > zone.north && u.mech.z < zone.south));
+    if (zone) b.units = all.filter((u) => u.team === 0 || ((u.tag !== 'fort' || /fort/i.test(aim)) && u.mech.x > zone.west && u.mech.x < zone.east && u.mech.z > zone.north && u.mech.z < zone.south));
     if (b.player.target && !b.units.includes(b.player.target)) b.player.target = null;
     const orders = think(b.player, b, DT);
     b.units = all;

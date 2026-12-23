@@ -163,6 +163,7 @@ function walk(m: MechState, c: MechControls, u: Mobility, arena: Arena, dt: numb
     // Nobody steps off a bridge or into deep water by mistake; those who want to go down jump.
     if (drop > 6 && railed(arena, m)) continue;
     if (arena.pools.length && drop > length * 1.3 && arena.drowned(m.x + (x / length) * 8, m.z + (z / length) * 8) && !arena.drowned(m.x, m.z)) continue;
+    if (arena.pools.length && brink(arena, nx, nz, y) && !brink(arena, m.x, m.z, m.y)) continue;
     m.x = nx;
     m.z = nz;
     m.cycle += (Math.sign(distance) * length) / strideAt(u.chassis, m.speed);
@@ -173,6 +174,10 @@ function walk(m: MechState, c: MechControls, u: Mobility, arena: Arena, dt: numb
   }
   m.speed = 0;
 }
+
+/** The edge of a cliff over deep water */
+const brink = (arena: Arena, x: number, z: number, y: number) =>
+  ([[7, 0], [-7, 0], [0, 7], [0, -7]] as const).some(([i, j]) => arena.drowned(x + i, z + j) && y - arena.terrain.height(x + i, z + j) > 9);
 
 const railed = (arena: Arena, m: MechState) => {
   const h = arena.footing(m.x, m.z);
