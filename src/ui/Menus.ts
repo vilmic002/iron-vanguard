@@ -491,6 +491,10 @@ export class Menus {
         s.quality = cycle(s.quality, by, QUALITIES.length);
         this.host.store();
       }, this.host.resolution())
+      + this.row('Reticle', s.ownReticle ? 'Individual' : 'Default', () => {
+        s.ownReticle = !s.ownReticle;
+        this.host.store();
+      }, s.ownReticle ? 'shape and colour by mech' : 'the same in every mech')
       + flag('hints', 'Show D-pad functions', 'on the right screen')
       + flag('fps', 'Show fps', 'and share of full resolution')
       + this.row('Aim sensitivity', `${s.sensitivity + 1} / ${SENSITIVITIES.length}`, (by) => {

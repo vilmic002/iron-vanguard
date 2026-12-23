@@ -102,6 +102,19 @@ describe.each(Object.entries(CABINS))('cabin of %s', (id, cabin) => {
       expect(hits, `${x.toFixed(2)} ${y.toFixed(2)}`).toHaveLength(0);
     }
   });
+  it('shows no ground between the nose of the mech and the dashboard', () => {
+    const { room, hull } = cabinParts(id as ChassisId, cabin, PAINTS[0]!);
+    const [inside, nose] = [new Mesh(room.build()), new Mesh(hull.build())];
+    const seen = (part: Mesh, x: number, y: number) => new Raycaster(new Vector3(), new Vector3(x, y, -1).normalize()).intersectObject(part).length > 0;
+    for (let x = -0.89; x < 0.9; x += 0.02) {
+      let below = false;
+      for (let y = -0.1; y > -0.36; y -= 0.002) {
+        const own = seen(nose, x, y);
+        if (below) expect(own || seen(inside, x, y), `${x.toFixed(2)} ${y.toFixed(3)}`).toBe(true);
+        below ||= own;
+      }
+    }
+  });
   it('shows every screen whole on an iPhone, none over another or over the reticle', () => {
     for (const a of boxes) {
       expect(a.x0, a.id).toBeGreaterThan(20);

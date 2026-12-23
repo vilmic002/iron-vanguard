@@ -47,7 +47,9 @@ function dye([r, g, b]: readonly [number, number, number]): void {
   GLASS = ink(0.62, 0.1);
   PALE = `rgb(${[r, g, b].map((v) => Math.round(v + (255 - v) * 0.78)).join(',')})`;
 }
-dye(CABINS.sakal.ink);
+/** The green of the common reticle */
+const COMMON = CABINS.sakal.ink;
+dye(COMMON);
 const AMBER = '#ffc04a';
 const RED = '#ff5340';
 const BLUE = '#7cc8ff';
@@ -85,6 +87,8 @@ export interface HudState {
   cruise: boolean;
   /** Show what the D-pad does */
   hints: boolean;
+  /** The reticle follows the cabin in shape and colour; otherwise it is the green wheel in every mech */
+  ownReticle: boolean;
   /** The map covers the screen and the battle waits. */
   map: boolean;
   /** The open tool wheel and the tool that is pointed at */
@@ -124,6 +128,8 @@ export class Hud {
   private inside = false;
   /** Shape of the instruments, which follows the cabin */
   private trim: Trim = 'block';
+  private color = COMMON;
+  private ownReticle = false;
   private cut = 0;
   /** Room that the frame takes at the corners of the screen that is being painted */
   private nook = 0;
@@ -166,6 +172,7 @@ export class Hud {
   equip(chassis: ChassisId): void {
     const { layout, ink: color, glass, trim, cut } = CABINS[chassis];
     this.trim = trim;
+    this.color = color;
     // Half of the view is 437 points wide on an iPhone
     this.cut = cut * 437;
     this.layout = layout;
@@ -318,7 +325,10 @@ export class Hud {
     c.globalAlpha = s.power;
     if (!player.shutdown && alive(player)) {
       this.markers(s);
+      this.ownReticle = s.ownReticle;
+      if (!s.ownReticle) dye(COMMON);
       this.reticle(battle, s.zoom);
+      dye(this.color);
       this.compass(battle);
       if (battle.watched) this.stealth(battle);
       this.cable(battle);
@@ -1226,7 +1236,7 @@ export class Hud {
     const { c } = this;
     const { aimed } = b;
     const R = 21;
-    if (!aimed && this.trim !== 'block') {
+    if (!aimed && this.ownReticle && this.trim !== 'block') {
       this.sight(x, y, R, color);
       if (b.assisted) this.holding(x, y);
       return;

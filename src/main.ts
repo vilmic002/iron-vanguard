@@ -785,7 +785,7 @@ function play(s: Session, pad: PlayerInput, look: readonly [number, number], dt:
   hud.handle(events, player);
   hud.draw({
     battle, mission: MISSIONS[s.mission], shape: (u) => world.shape(u), project: (p, lens) => world.project(p, lens), intro: intro ? s.clock : null, outro: s.stage === 'outro' ? s.clock : null,
-    power, inside, zoom: world.zoomed ? world.zoom : 0, vision: world.vision, cruise: cruise !== null, paused: s.paused, hints: settings.hints, map: s.map && s.stage === 'fight', aim: s.stage === 'fight' && s.aim ? { ...run(s.aim), kind: s.aim.kind, drawing: s.aim.from !== null, cursor: s.aim, view: s.aim.view } : null, command: s.stage === 'fight' ? s.command : null, supports: supportsOf(battle.player), wheel: s.stage === 'fight' ? s.wheel : null,
+    power, inside, zoom: world.zoomed ? world.zoom : 0, vision: world.vision, cruise: cruise !== null, paused: s.paused, hints: settings.hints, ownReticle: settings.ownReticle, map: s.map && s.stage === 'fight', aim: s.stage === 'fight' && s.aim ? { ...run(s.aim), kind: s.aim.kind, drawing: s.aim.from !== null, cursor: s.aim, view: s.aim.view } : null, command: s.stage === 'fight' ? s.command : null, supports: supportsOf(battle.player), wheel: s.stage === 'fight' ? s.wheel : null,
     speed: settings.fps ? { fps: shownFps, scale: share() } : null,
     // Whoever gives orders reads the messages at the usual pace.
   }, s.command && running ? dt : step);

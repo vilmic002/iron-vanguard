@@ -110,6 +110,14 @@ function dashboard(b: ShapeBuilder, top: readonly Spot[], pad: number, cabin: Ca
   });
 }
 
+/** Carries the near edge of the nose on behind the dashboard, so that no ground shows between the two. `edge` goes from the left to the right. */
+function tuck(b: ShapeBuilder, edge: readonly Spot[], distance: number, color: number): void {
+  edge.forEach((p, i) => {
+    const q = edge[i + 1];
+    if (q) b.sheet([at(...p, distance), at(...q, distance), at(q[0], q[1] - 0.2, 1.1), at(p[0], p[1] - 0.2, 1.1)], color);
+  });
+}
+
 /** A round gauge facing the pilot; the needle is a part of its own that moves. */
 function gauge(b: ShapeBuilder, lamps: ShapeBuilder, dials: Dial[], shows: Dial['shows'], [x, y, z]: V3, r: number, rim: number, glow: number): void {
   b.cylinder(r, 0.03, [x, y, z], { color: rim, sides: 18, rot: [Math.PI / 2, 0, 0] }).cylinder(r * 0.84, 0.034, [x, y, z + 0.002], { color: BLACK, sides: 18, rot: [Math.PI / 2, 0, 0] });
@@ -139,6 +147,8 @@ const BUILD: Record<ChassisId, Build> = {
       // Facets of the nose, and the edge of the hood that hangs over the window
       hull.sheet([at(0, -0.128, 3.4), at(0, -0.17, 1.35), at(s * 0.3, -0.25, 1.35)], paint.main).sheet([at(0, -0.128, 3.4), at(s * 0.3, -0.25, 1.35), at(s * 0.7, -0.24, 1.5)], tone(paint.main, 0.86))
         .sheet([at(0, -0.1295, 2.9), at(0, -0.169, 1.34), at(s * 0.09, -0.193, 1.34)], paint.second);
+      tuck(hull, [[0, -0.17], [s * 0.3, -0.25], [s * 0.7, -0.24]], 1.35, tone(paint.main, 0.86));
+      tuck(hull, [[0, -0.169], [s * 0.09, -0.193]], 1.34, paint.second);
       hull.sheet([at(0, 0.4, 1.5), at(s * 0.36, 0.37, 1.5), at(s * 0.7, 0.34, 1.2), at(s * 0.7, 0.42, 1.2), at(0, 0.47, 1.5)], tone(paint.main, 0.7));
       // Padding along the brow in facets, with small red lights for a pilot who works in the dark
       for (let i = 0; i < 4; i++) room.box(0.16, 0.034, 0.05, [s * (0.1 + i * 0.165), 0.402 - i * 0.013, -0.95], { color: 0x201c1a, rot: [0, 0, -s * 0.08], bevel: 0.016 });
@@ -170,6 +180,7 @@ const BUILD: Record<ChassisId, Build> = {
     line.forEach((p, i) => {
       const q = line[i + 1];
       if (q) hull.sheet([at(...p, 1.4), at(...q, 1.4), tip(...q), tip(...p)], i === 2 || i === 3 ? paint.second : paint.main);
+      if (q) tuck(hull, [p, q], 1.4, i === 2 || i === 3 ? paint.second : paint.main);
     });
     strut(hull, at(0, -0.125, 3.9), at(0, -0.118, 5.4), 0.035, 0.035, METAL);
     for (const s of SIDES) {
@@ -195,7 +206,7 @@ const BUILD: Record<ChassisId, Build> = {
     hull.hull(0.3, [[-2.1, -0.8], [-2.0, -0.29], [-1.35, -0.205], [-1.35, -0.8]], 0, { color: paint.accent, nose: 0.6, bevel: 0.04 });
     for (const s of SIDES) {
       hull.hull(0.86, [[-2.0, -0.8], [-1.85, -0.27], [-1.35, -0.2], [-1.35, -0.8]], s * 0.72, { color: paint.main, nose: 0.86, bevel: 0.05 })
-        .box(0.3, 0.02, 0.24, [s * 0.72, -0.232, -1.62], { color: BLACK, rot: [0.13, 0, 0] })
+        .box(0.3, 0.02, 0.24, [s * 0.72, -0.236, -1.62], { color: BLACK, rot: [-0.14, 0, 0] })
         // Collar beside the head, with its bolts
         .hull(0.16, [[-1.95, -0.7], [-1.8, -0.14], [-1.5, 0.03], [-1.1, 0.07], [-1.1, -0.7]], s * 1.6, { color: paint.second, bevel: 0.03 })
         .hull(0.03, [[-1.84, -0.5], [-1.75, -0.19], [-1.5, -0.05], [-1.5, -0.5]], s * 1.51, { color: paint.main, bevel: 0.006 });
@@ -228,7 +239,9 @@ const BUILD: Record<ChassisId, Build> = {
         .sheet([at(s * 0.17, -0.16, 3), at(s * 0.2, -0.19, 2.9), at(s * 0.56, -0.3, 1.3), at(s * 0.44, -0.225, 1.35)], paint.accent)
         .sheet([at(0, -0.1545, 2.97), at(s * 0.045, -0.156, 2.97), at(s * 0.12, -0.2045, 1.34), at(0, -0.1985, 1.34)], paint.second);
       strut(hull, at(s * 0.17, -0.16, 3), at(s * 0.44, -0.225, 1.35), 0.03, 0.02, paint.second);
-      hull.cylinder(0.035, 0.2, at(s * 0.13, -0.148, 2.9), { color: METAL, sides: 8, rot: [Math.PI / 2, 0, 0] });
+      tuck(hull, [[0, -0.2], [s * 0.44, -0.225]], 1.35, paint.main);
+      tuck(hull, [[0, -0.1985], [s * 0.12, -0.2045]], 1.34, paint.second);
+      tuck(hull, [[s * 0.44, -0.225], [s * 0.56, -0.3]], 1.33, paint.accent);
       // Reading lights at the pillars, and a grip
       room.cylinder(0.02, 0.06, [s * 0.9, 0.12, -0.96], { color: METAL, sides: 10, rot: [0.7, 0, s * 0.5] });
       lamps.cylinder(0.013, 0.004, [s * 0.895, 0.095, -0.94], { color: 0xfff0d0, sides: 10, rot: [0.7, 0, s * 0.5] });
