@@ -43,7 +43,21 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
+      # Remembers which commit has passed the tests, and finished test versions of branches.
+      - uses: actions/cache@v5
+        with:
+          path: .site-cache
+          key: site-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: site-
+      # The published game never goes out untested, but the same commit is tested only once:
+      # a push to another branch publishes main again unchanged and need not wait for its tests.
+      - run: |
+          if [ ! -e ".site-cache/tested-$GITHUB_SHA" ]; then
+            npm test
+            mkdir -p .site-cache
+            rm -f .site-cache/tested-*
+            touch ".site-cache/tested-$GITHUB_SHA"
+          fi
       - run: SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) npm run build
       # A branch that does not build must not stop the published game.
       - if: github.event_name != 'pull_request'
