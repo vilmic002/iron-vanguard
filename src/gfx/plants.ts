@@ -131,6 +131,19 @@ export function snag(seed: number, height: number, color: number, coarse = false
   return plant.build();
 }
 
+/** What is left of a tree after a fire: a black trunk with stubs of branches, 9 m high. Light, because whole woods of them may stand in view. */
+export function charred(seed: number): BufferGeometry {
+  const random = createRandom(seed);
+  const plant = new Plant();
+  const SOOT = 0x25201d;
+  plant.limb(v(0, -0.5, 0), v(0.15, 9, 0.1), 0.3, 0.06, 4, SOOT);
+  for (let i = 0; i < 6; i++) {
+    const [a, y, l] = [i * 2.4 + random(), 2.6 + i * 0.95, 1.5 - i * 0.16];
+    plant.limb(v(0, y, 0), v(Math.sin(a) * l, y + 0.15 + random() * 0.5, Math.cos(a) * l), 0.07, 0.02, 3, SOOT);
+  }
+  return plant.build();
+}
+
 /** Broad-leaved tree about 8 m high. */
 export function broadleaf(seed: number, coarse = false): BufferGeometry {
   const random = createRandom(seed);

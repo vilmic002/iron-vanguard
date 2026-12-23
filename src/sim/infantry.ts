@@ -162,6 +162,7 @@ export class Infantry {
     this.crush(b);
     if (this.clock <= 0) {
       this.clock = 0.4;
+      if (b.arena.woods?.burning.length) this.flee(b);
       this.machines(b);
     }
     this.squads = this.squads.filter((s) => s.soldiers.some((p) => (p.down ?? 0) < 30));
@@ -199,7 +200,7 @@ export class Infantry {
       // Around houses: try more and more to the side
       for (const turn of [0, 0.6, -0.6, 1.3, -1.3]) {
         const [x, z] = [s.x + Math.sin(course + turn) * pace * dt, s.z + Math.cos(course + turn) * pace * dt];
-        if (!arena.inside(x, z) || arena.obstacle(x, z, arena.footing(x, z), 2)) continue;
+        if (!arena.inside(x, z) || arena.obstacle(x, z, arena.footing(x, z), 2) || (arena.woods?.flames(x, z) && !arena.woods.flames(s.x, s.z))) continue;
         s.x = x;
         s.z = z;
         break;
@@ -285,6 +286,18 @@ export class Infantry {
       if (s.team === 0 && other.seen > 1) other.seen = 0;
       if (b.random() < 0.13) this.fell(b, other, [victim], eye, s.gunner, 1.5);
       break;
+    }
+  }
+
+  /** People run from a forest fire, and fall in it. */
+  private flee(b: Battle): void {
+    const woods = b.arena.woods!;
+    for (const s of this.squads) {
+      const near = woods.burning.find((p) => distance2d(p, s) < 26);
+      if (!near) continue;
+      this.scare(s, near);
+      const caught = s.soldiers.filter((p) => p.down === null && woods.flames(p.x, p.z) && b.random() < 0.2);
+      this.fell(b, s, caught, near, near.by && near.by.team !== s.team ? near.by : s.gunner, 1);
     }
   }
 

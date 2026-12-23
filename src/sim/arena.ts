@@ -1,5 +1,6 @@
 import type { Terrain } from './terrain';
 import { clamp, type Vec2, type Vec3 } from './vec';
+import { Woods, type Tree, type WoodsSpec } from './woods';
 
 /** Footprint and height in metres, and hit points. */
 export const BUILDINGS = {
@@ -121,6 +122,8 @@ export const WADE = 6;
 export interface RayHit {
   distance: number;
   building: Building | null;
+  /** Trunk that stopped it; only for `shot` */
+  tree?: Tree | null;
 }
 
 /** Steepest climbable slope, height over distance. */
@@ -148,6 +151,8 @@ export class Arena {
   /** Farther than this nobody sees anything, because of a storm. */
   haze = Infinity;
   readonly pools: Pool[];
+  /** Trees that hide, fall and burn; null where they are only scenery */
+  readonly woods: Woods | null;
   private readonly squares = new Map<number, Building[]>();
   private readonly homes = new Map<number, number[]>();
   /** For each building the last ray that looked at it */
@@ -159,7 +164,8 @@ export class Arena {
   private open: Uint8Array | null = null;
   private fields = new Map<string, { at: number; cell: number; dist: Uint16Array; queue: Int32Array | null }>();
 
-  constructor(readonly terrain: Terrain, specs: readonly BuildingSpec[] = [], pools: readonly Pool[] = []) {
+  /** `keepClear` are places where no living trees grow: the start and the flats of a mission. */
+  constructor(readonly terrain: Terrain, specs: readonly BuildingSpec[] = [], woods: WoodsSpec | null = null, keepClear: readonly Vec2[] = [], pools: readonly Pool[] = []) {
     this.pools = pools.map((p) => ({ ...p }));
     this.gravity = terrain.biome === 'moon' ? 5.5 : 14;
     this.edge = terrain.size / 2 - 84;
@@ -182,6 +188,7 @@ export class Arena {
     });
     this.seen = new Uint32Array(this.buildings.length + SPARE);
     for (const b of this.buildings) this.sort(b);
+    this.woods = woods && new Woods(terrain, woods, keepClear, (x, z, y) => this.obstacle(x, z, y, 3) !== null || this.depth(x, z) > 0.5, this.edge);
   }
 
   /** Note in which squares a building stands; again after it has moved. */
@@ -299,6 +306,13 @@ export class Arena {
     return best === null ? null : { distance: best, building };
   }
 
+  /** First thing a shot meets: like `ray`, but trunks stop it as well. */
+  shot(o: Vec3, d: Vec3, max: number): RayHit | null {
+    const hit = this.ray(o, d, max);
+    const trunk = this.woods?.trunk(o, d, hit?.distance ?? max);
+    return trunk ? { distance: trunk.distance, building: null, tree: trunk.tree } : hit;
+  }
+
   /** Whether one place can be seen from another. */
   clear(from: Vec3, to: Vec3): boolean {
     if (this.clouds.length && this.smoked(from, to)) return false;
@@ -307,7 +321,7 @@ export class Arena {
     const z = to.z - from.z;
     const l = Math.hypot(x, y, z);
     if (l > this.haze) return false;
-    return l < 1 || this.ray(from, { x: x / l, y: y / l, z: z / l }, l) === null;
+    return l < 1 || (this.ray(from, { x: x / l, y: y / l, z: z / l }, l) === null && !this.woods?.hides(from, to));
   }
 
   private smoked(from: Vec2, to: Vec2): boolean {

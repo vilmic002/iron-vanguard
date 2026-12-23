@@ -6,7 +6,8 @@ import type { Arena } from '../sim/arena';
 import { createRandom, distance2d, type Vec2 } from '../sim/vec';
 import { PAVEMENT, QUAY, cityPlan, toKerb } from '../sim/streets';
 import type { BiomeLook } from './biomes';
-import { broadleaf, cactus, plantMaterial, shrub, snag, spruce } from './plants';
+import type { Tree as LivingTree, TreeKind } from '../sim/woods';
+import { broadleaf, cactus, charred, plantMaterial, shrub, snag, spruce } from './plants';
 import { Detail, type DetailOptions, type Item, type Watcher } from './Detail';
 import { ShapeBuilder, coarsely } from './shapes';
 import type { Surface } from './textures';
@@ -54,7 +55,8 @@ function coral(seed: number): BufferGeometry {
 /** Something that a mech can walk down. */
 interface Tree {
   item: Item;
-  batch: Detail;
+  /** Null once only a black trunk is left */
+  batch: Detail | null;
   x: number;
   z: number;
   /** Place, turn and size of the standing tree */
@@ -70,6 +72,7 @@ interface Kind {
   coarse: BufferGeometry | null;
   material: Material;
   reach: number;
+  shade?: number;
   breaks?: boolean;
 }
 const CELL = 16;
@@ -77,15 +80,21 @@ const CELL = 16;
 const SHADE = 105;
 /** Up to here trees have all their branches. */
 const REACH = 150;
+/** Living woods are thicker, so there it is less, and shadows end sooner too. */
+const LIVING = { reach: 110, shade: 80 } as const;
 const cellOf = (x: number, z: number) => Math.floor(x / CELL) * 1000 + Math.floor(z / CELL);
 const turned = new Matrix4();
 const moved = new Matrix4();
+const gone = new Matrix4();
 
 /** Small things without collision: rocks, trees, street lamps, and falling snow or drifting dust. */
 export class Scenery {
   readonly group = new Group();
   private readonly trees = new Map<number, Tree[]>();
   private falling: Tree[] = [];
+  /** Trees of living woods by their number, and the black trunks of those that have burnt */
+  private readonly living: Tree[] = [];
+  private burnt: InstancedMesh | null = null;
   private readonly weather: Points<BufferGeometry, ShaderMaterial> | null;
 
   private readonly batches: Detail[] = [];
@@ -137,12 +146,16 @@ export class Scenery {
     const leafy = (...seeds: number[]): Kind => ({ fine: seeds.map((i) => broadleaf(i)), coarse: broadleaf(seeds[0]!, true), material: plants, reach: REACH, breaks: true });
     // Shrubs are too small to be seen from farther away.
     const shrubs = (...seeds: number[]): Kind => ({ fine: seeds.map((i) => shrub(i)), coarse: null, material: plants, reach: 330 });
-    if (terrain.biome === 'arctic') {
+    if (arena.woods) {
+      const living = (kind: Kind): Kind => ({ ...kind, ...LIVING });
+      this.grow(arena.woods.trees, { spruce: living(spruces), leafy: living(leafy(3, 4)), bare: living(bare(4, 9, 0x6a5c50)) }, plants);
+      if (terrain.biome === 'forest') scatter(shrubs(5), 700, () => 0.7 + random() ** 2 * 1.4, 0.05, 6, (_x, _z, slope) => slope < 0.6);
+    } else if (terrain.biome === 'arctic') {
       const wood = (x: number, z: number, slope: number) => slope < 0.6 && random() < terrain.wood(x, z);
       scatter(spruces, 520, () => 0.85 + random() ** 1.5 * 1.25, 0.02, 34, wood);
       scatter(bare(4, 9, 0x8a8078), 110, () => 0.6 + random() * 0.7, 0.02, 30, (_x, _z, slope) => slope < 0.5);
     }
-    if (terrain.biome === 'forest') {
+    if (terrain.biome === 'forest' && !arena.woods) {
       // Tall trunks close together, with undergrowth at the edges of the clearings
       const wood = (x: number, z: number, slope: number) => slope < 0.75 && random() < terrain.wood(x, z);
       scatter(spruces, 760, () => 1.1 + random() ** 1.4 * 1.15, 0.02, 26, wood);
@@ -178,24 +191,76 @@ export class Scenery {
     this.weather = look.weather === 'none' || look.weather === 'rain' ? null : this.particles(look);
   }
 
-  private place(kind: Kind, list: readonly Matrix4[], colors?: readonly number[]): void {
+  /** The trees of living woods stand where the simulation says. */
+  private grow(trees: readonly LivingTree[], kinds: Record<TreeKind, Kind>, material: Material): void {
+    const o = new Object3D();
+    for (const name of Object.keys(kinds) as TreeKind[]) {
+      const list = trees.filter((t) => t.kind === name);
+      if (!list.length) continue;
+      const grown = this.place(kinds[name], list.map((t) => {
+        o.position.set(t.x, t.y - t.size * 0.02, t.z);
+        o.rotation.set(0, t.turn, 0);
+        o.scale.set(t.size, t.tall, t.size);
+        o.updateMatrix();
+        return o.matrix.clone();
+      }));
+      list.forEach((t, i) => (this.living[t.id] = grown[i]!));
+    }
+    // Nobody but the simulation knocks these over.
+    this.trees.clear();
+    this.burnt = new InstancedMesh(charred(3), material, Math.max(1, trees.length));
+    this.burnt.count = 0;
+    this.burnt.frustumCulled = false;
+    this.group.add(this.burnt);
+  }
+
+  /** A tree of the living woods falls. */
+  fell({ id, fallen }: LivingTree): void {
+    const tree = this.living[id]!;
+    tree.axis.set(fallen!.z, 0, -fallen!.x);
+    tree.speed = 0.5;
+    this.falling.push(tree);
+  }
+
+  /** Its crown has burnt away; a black trunk takes its place, whether it stands or lies. */
+  char({ id }: LivingTree): void {
+    const tree = this.living[id]!;
+    const mesh = this.burnt!;
+    const { x, z } = tree;
+    const matrix = tree.item.matrix.clone();
+    tree.batch!.move(tree.item, gone.makeScale(0, 0, 0).setPosition(x, 0, z));
+    tree.item = { matrix, x, z, variant: 0, mesh, index: mesh.count++ };
+    tree.batch = null;
+    this.set(tree, matrix);
+  }
+
+  private set(tree: Tree, matrix: Matrix4): void {
+    if (tree.batch) return tree.batch.move(tree.item, matrix);
+    tree.item.matrix.copy(matrix);
+    this.burnt!.setMatrixAt(tree.item.index, matrix);
+    this.burnt!.instanceMatrix.addUpdateRange(tree.item.index * 16, 16);
+    this.burnt!.instanceMatrix.needsUpdate = true;
+  }
+
+  private place(kind: Kind, list: readonly Matrix4[], colors?: readonly number[]): Tree[] {
     const items = list.map((matrix, i): Item => ({
       matrix: matrix.clone(), x: matrix.elements[12]!, z: matrix.elements[14]!, variant: i % kind.fine.length, mesh: null, index: 0, ...(colors && { color: new Color(colors[i]!) }),
     }));
     const batch = this.draw(kind, items);
     this.batches.push(batch);
     this.kinds.push({ kind, items });
-    if (!kind.breaks) return;
-    items.forEach((item, i) => {
+    if (!kind.breaks) return [];
+    return items.map((item, i) => {
       const cell = cellOf(item.x, item.z);
-      const tree = { item, batch, x: item.x, z: item.z, stand: list[i]!, axis: new Vector3(), angle: 0, speed: 0 };
+      const tree: Tree = { item, batch, x: item.x, z: item.z, stand: list[i]!, axis: new Vector3(), angle: 0, speed: 0 };
       this.trees.set(cell, [...(this.trees.get(cell) ?? []), tree]);
+      return tree;
     });
   }
 
   private draw(kind: Kind, items: readonly Item[]): Detail {
     // Room for trees that fall over
-    const o: DetailOptions = { reach: kind.reach, shade: SHADE, margin: kind.breaks ? 12 : 0 };
+    const o: DetailOptions = { reach: kind.reach, shade: kind.shade ?? SHADE, margin: kind.breaks ? 12 : 0 };
     const batch = new Detail(kind.fine, kind.coarse, kind.material, items, o);
     this.group.add(...batch.meshes);
     return batch;
@@ -251,7 +316,7 @@ export class Scenery {
       // Turn around the foot of the tree
       turned.makeRotationAxis(tree.axis, tree.angle);
       moved.copy(tree.stand).setPosition(0, 0, 0).premultiply(turned).setPosition(e[12]!, e[13]!, e[14]!);
-      tree.batch.move(tree.item, moved);
+      this.set(tree, moved);
     }
     this.falling = this.falling.filter((tree) => tree.angle < 1.5);
     return hit;

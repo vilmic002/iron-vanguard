@@ -12,9 +12,10 @@ import { distance2d, type Vec2 } from './vec';
 import { BRIDGE, CORE, CROSSING, DATA as RECORDS, DOOR, HALL, VAULT, VAULT_BUILDINGS, YARD } from './vault';
 import { HIGHWATER } from './highwater';
 import type { WeaponId } from './weapons';
+import type { WoodsSpec } from './woods';
 import type { Works } from './works';
 
-export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber' | 'vault' | 'highwater';
+export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber' | 'vault' | 'wildfire' | 'highwater';
 
 export interface MissionDef {
   id: MissionId;
@@ -44,6 +45,8 @@ export interface MissionDef {
   pools?: Pool[];
   /** Share of the usual damage that the enemy does, for missions that are much longer than others */
   ease?: number;
+  /** Trees that hide, fall and burn; see docs/zivy-les.md. Without it they are only scenery. */
+  woods?: WoodsSpec;
   script(): MissionScript;
 }
 
@@ -775,6 +778,27 @@ function range(): MissionScript {
   };
 }
 
+const FOREST_ROAD: MissionDef = {
+  id: 'timber', name: 'Timberline', place: 'Forest highlands, morning', type: 'Assault', biome: 'forest', threat: 3, pay: 4_000_000,
+  brief: 'The whole company attacks along the forest road, and your mech leads it. Tanks and infantry follow you. Take the village, silence the artillery in the woods, hold the crossroads and destroy the headquarters.',
+  goals: ['Take the village', 'Silence both gun batteries', 'Hold the crossroads', 'Destroy the headquarters', 'Bonus: destroy the Colossus'],
+  start: { x: -120, z: 790 }, heading: 0, wingman: 'sakal', seed: 14, size: 2016, route: [VILLAGE, GUNS_WEST, FORK, HQ],
+  flats: [
+    { x: -120, z: 790, radius: 60, level: 10 }, { ...VILLAGE, radius: 95, level: 14 }, { ...FORK, radius: 55, level: 18 }, { ...GUNS_WEST, radius: 42, level: 26 }, { ...GUNS_EAST, radius: 42, level: 26 },
+    { ...HQ, radius: 105, level: 30 }, { x: 45, z: -380, radius: 34, level: 24 },
+  ],
+  roads: [[0, 1], [1, 2], [1, 3], [2, 3], [2, 4], [2, 6], [6, 5], [4, 5]],
+  buildings: [
+    ...([[-105, 380, 0], [-15, 385, 1], [-112, 335, 1], [-8, 315, 1], [-95, 262, 0], [-28, 285, 0], [-118, 300, 1]] as const).map(([x, z, k]) => at(k ? 'blockA' : 'blockB', x, z, { wide: 0.55, tall: k ? 0.36 : 0.5, turned: k === 1 })),
+    at('ruin', -60, 262, { wide: 0.55, tall: 0.6 }), at('shed', -40, 372), at('shed', -84, 312, { turned: true }), at('barracks', -30, 245), at('crates', -72, 352), at('stack', -135, 260, { tall: 0.5 }),
+    ...[GUNS_WEST, GUNS_EAST].flatMap((p) => [at('crates', p.x - 30, p.z), at('crates', p.x + 30, p.z, { turned: true }), at('shed', p.x, p.z - 30)]),
+    at('ruin', 105, -85, { wide: 0.6, tall: 0.5, turned: true }), at('shed', 20, -90),
+    at('bunker', HQ.x, HQ.z - 35, { team: 1, tag: 'hq', tall: 1.2 }), at('comms', HQ.x + 40, HQ.z - 20, { team: 1, tag: 'hq' }), at('generator', HQ.x - 45, HQ.z - 10, { team: 1, tag: 'hq' }),
+    at('barracks', HQ.x - 60, HQ.z + 30, { team: 1, turned: true }), at('barracks', HQ.x - 75, HQ.z + 30, { team: 1, turned: true }), at('hangar', HQ.x + 72, HQ.z + 10, { team: 1, turned: true }), at('fuel', HQ.x + 62, HQ.z - 40, { team: 1 }), at('crates', HQ.x + 5, HQ.z + 48, { team: 1 }),
+  ],
+  script: timber,
+};
+
 export const MISSIONS: Record<MissionId, MissionDef> = {
   training: {
     id: 'training', name: 'Training', place: 'Desert range', type: 'Training', biome: 'desert', threat: 0, pay: 250_000,
@@ -868,25 +892,17 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
       at('crates', -26, 404), at('crates', 8, 418, { turned: true }), at('ruin', -128, -352, { wide: 0.6, tall: 0.8, turned: true }), at('bunker', -60, -384, { team: 1, wide: 0.7 }), at('comms', -30, -368, { team: 1 }),
     ], script: harbor,
   },
-  timber: {
-    id: 'timber', name: 'Timberline', place: 'Forest highlands, morning', type: 'Assault', biome: 'forest', threat: 3, pay: 4_000_000,
-    brief: 'The whole company attacks along the forest road, and your mech leads it. Tanks and infantry follow you. Take the village, silence the artillery in the woods, hold the crossroads and destroy the headquarters.',
-    goals: ['Take the village', 'Silence both gun batteries', 'Hold the crossroads', 'Destroy the headquarters', 'Bonus: destroy the Colossus'],
-    start: { x: -120, z: 790 }, heading: 0, wingman: 'sakal', seed: 14, size: 2016, route: [VILLAGE, GUNS_WEST, FORK, HQ],
-    flats: [
-      { x: -120, z: 790, radius: 60, level: 10 }, { ...VILLAGE, radius: 95, level: 14 }, { ...FORK, radius: 55, level: 18 }, { ...GUNS_WEST, radius: 42, level: 26 }, { ...GUNS_EAST, radius: 42, level: 26 },
-      { ...HQ, radius: 105, level: 30 }, { x: 45, z: -380, radius: 34, level: 24 },
-    ],
-    roads: [[0, 1], [1, 2], [1, 3], [2, 3], [2, 4], [2, 6], [6, 5], [4, 5]],
-    buildings: [
-      ...([[-105, 380, 0], [-15, 385, 1], [-112, 335, 1], [-8, 315, 1], [-95, 262, 0], [-28, 285, 0], [-118, 300, 1]] as const).map(([x, z, k]) => at(k ? 'blockA' : 'blockB', x, z, { wide: 0.55, tall: k ? 0.36 : 0.5, turned: k === 1 })),
-      at('ruin', -60, 262, { wide: 0.55, tall: 0.6 }), at('shed', -40, 372), at('shed', -84, 312, { turned: true }), at('barracks', -30, 245), at('crates', -72, 352), at('stack', -135, 260, { tall: 0.5 }),
-      ...[GUNS_WEST, GUNS_EAST].flatMap((p) => [at('crates', p.x - 30, p.z), at('crates', p.x + 30, p.z, { turned: true }), at('shed', p.x, p.z - 30)]),
-      at('ruin', 105, -85, { wide: 0.6, tall: 0.5, turned: true }), at('shed', 20, -90),
-      at('bunker', HQ.x, HQ.z - 35, { team: 1, tag: 'hq', tall: 1.2 }), at('comms', HQ.x + 40, HQ.z - 20, { team: 1, tag: 'hq' }), at('generator', HQ.x - 45, HQ.z - 10, { team: 1, tag: 'hq' }),
-      at('barracks', HQ.x - 60, HQ.z + 30, { team: 1, turned: true }), at('barracks', HQ.x - 75, HQ.z + 30, { team: 1, turned: true }), at('hangar', HQ.x + 72, HQ.z + 10, { team: 1, turned: true }), at('fuel', HQ.x + 62, HQ.z - 40, { team: 1 }), at('crates', HQ.x + 5, HQ.z + 48, { team: 1 }),
-    ],
-    script: timber,
+  timber: FOREST_ROAD,
+  // The same map and the same goals, but the wood is alive. Timberline itself stays as it was.
+  wildfire: {
+    ...FOREST_ROAD, id: 'wildfire', name: 'Wildfire', place: 'Forest highlands, dry summer', type: 'Trial',
+    brief: 'The attack on Timberline once more, in a dry summer. Trees hide whoever stands behind them, trunks stop shots, and everything you hit or walk into falls. Flames and explosions set the wood on fire: the wind drives it, roads stop it, and its heat shuts mechs down. What has burnt down hides nobody.',
+    woods: {
+      wind: { heading: 0.6, strength: 0.7 },
+      // Thick groves beside the roads, where cover and fire matter most
+      groves: ([[-190, 610, 65], [0, 560, 60], [-120, 130, 55], [90, 150, 65], [-270, 60, 65], [-330, -90, 45], [170, -20, 50], [-40, -140, 50], [290, -20, 55], [340, -200, 50],
+        [-480, -110, 45], [490, -80, 45], [-50, -300, 60], [140, -330, 65], [-70, -460, 45], [160, -480, 45]] as const).map(([x, z, radius]) => ({ x, z, radius })),
+    },
   },
   vault: {
     id: 'vault', name: 'Cold Vault', place: 'Ice chasm and laboratory', type: 'Break-in', biome: 'arctic', threat: 4, pay: 4_600_000,
@@ -906,9 +922,9 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   },
 };
 /** Missions with pay; the training stands apart. */
-export const MISSION_IDS: MissionId[] = ['canyon', 'timber', 'icefield', 'harbor', 'valley', 'vault', 'highwater', 'arena'];
+export const MISSION_IDS: MissionId[] = ['canyon', 'timber', 'wildfire', 'icefield', 'harbor', 'valley', 'vault', 'highwater', 'arena'];
 
-export const createArena = (m: MissionDef) => new Arena(new Terrain(m.biome, m.seed, m.flats, m.roads, m.size, m.works), m.buildings, m.pools);
+export const createArena = (m: MissionDef) => new Arena(new Terrain(m.biome, m.seed, m.flats, m.roads, m.size, m.works), m.buildings, m.woods, [m.start, ...m.flats], m.pools);
 
 export function wingmanLoadout(m: MissionDef): Loadout | null {
   return m.wingman ? { ...variant(m.wingman), paint: 1 } : null;

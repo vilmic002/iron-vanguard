@@ -19,6 +19,7 @@
 - Misie a výcvik: `src/sim/missions.ts`; obtiažnosť a odmeny: `src/sim/campaign.ts`
 - Cold Vault: krajina, miestnosti a budovy `src/sim/vault.ts`; miestnosti pod zemou `src/sim/works.ts`, ich vzhľad `src/gfx/Interior.ts`; ovládacie panely `src/sim/battle.ts` (`PANEL`)
 - Správanie nepriateľov: `src/sim/ai.ts`; pomoc pri mierení: `src/sim/battle.ts` (`ASSIST_CONE`)
+- Živý les (krytie, padanie stromov, požiar): `WOODS` v `src/sim/woods.ts`; na novej mape sa zapína poľom `woods`, návod je v `docs/zivy-les.md`
 - Farby a svetlo prostredí: `src/gfx/biomes.ts`; zvuk zbraní: `src/audio/Sound.ts` (`shot`)
 
 ## Vetvy
@@ -42,6 +43,10 @@ Hrané na iPhone, ešte v ladení:
 
 - misia Cold Vault (23. 12. 2026 dve výhry na Normal ešte so starou AI, 55 fps, rozlíšenie kleslo na 60 %; pod zemou sa kreslí asi tretina toho čo vonku): priepasť, hala a laboratórium vnútri hory; panely na brány a opravu, prasknuté steny, vypnutie prúdu
 
+Hotové, na iPhone ešte neskúšané:
+
+- živý les a skúšobná misia Wildfire (kópia Timberline, tá ostáva nezmenená); zmerať treba hlavne dym a oheň
+
 ## Čo hra ešte nemá
 
 - [ ] ďalší smer nie je uzavretý: skôr menšie priestory; predtým sa zvažovali väčšie bitky proti ľuďom, frakcie, misie v tyle a obsadzovanie základní
@@ -57,7 +62,7 @@ Hrané na iPhone, ešte v ladení:
 
 ## Test výkonu
 
-Nastavenia → X. Trvá asi tri minúty: otáča mechom v nočnom meste a na štvornásobnej lesnej mape a pridáva stroje, vojakov a stromy, kým obraz neklesne pod 50 fps. Keď lesná alebo mestská bitka nie je plynulá, skúsi ju s menším rozlíšením a bez tieňov. Prázdny les medzi tým ukáže, či spomalenie pretrváva, a na konci je minúta bežnej bitky. Výsledok sa dá skopírovať a prežije aj zatvorenie hry. Záťaže sú v `src/ui/Benchmark.ts`, výsledky v `docs/vykon.md`.
+Nastavenia → X. Trvá asi tri minúty: otáča mechom v nočnom meste a na štvornásobnej lesnej mape a pridáva stroje, vojakov a stromy, kým obraz neklesne pod 50 fps. Keď lesná alebo mestská bitka nie je plynulá, skúsi ju s menším rozlíšením a bez tieňov. Prázdny les medzi tým ukáže, či spomalenie pretrváva, a na konci je minúta bežnej bitky. Živý les a požiar majú vlastné štyri časti. Výsledok sa dá skopírovať a prežije aj zatvorenie hry. Záťaže sú v `src/ui/Benchmark.ts`, výsledky v `docs/vykon.md`.
 
 ## Hlásenia z hry
 

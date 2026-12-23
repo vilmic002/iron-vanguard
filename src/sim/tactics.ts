@@ -68,6 +68,8 @@ export interface Situation {
   preferred: number;
   /** Others of its side who fight the same enemy */
   mates: Unit[];
+  /** How hot a forest fire makes the place where it stands, 0..1 */
+  fire: number;
 }
 
 /** One thing a machine can decide to do. To teach all of them something new, add an entry to MANEUVERS. */
@@ -77,6 +79,8 @@ export interface Maneuver {
   time: number;
   wait: number;
   rest: number;
+  /** A matter of life: done also without an enemy, against orders, and instead of whatever it is doing */
+  urgent?: boolean;
   /** Seconds after which the place is chosen anew on the way, for goals that move; 0 for never */
   renew: number;
   /** How much it wants to do this now; 0 means not at all. The strongest wish wins. */
@@ -112,6 +116,12 @@ const keeper = (mates: readonly Unit[]) => mates.find((m) => !m.ai!.plan && m.ai
 
 export const MANEUVERS: readonly Maneuver[] = [
   {
+    id: 'fire', time: 7, wait: 0, rest: 0, renew: 1, urgent: true,
+    wish: ({ fire }) => (fire > SCORCHED ? 2 : 0),
+    place: unburnt,
+    done: ({ fire }) => fire === 0,
+  },
+  {
     id: 'cover', time: 12, wait: 5, rest: 16, renew: 0,
     wish({ u, ai, tactics, habits, target }) {
       if (!target || !ai.canSee) return 0;
@@ -135,6 +145,32 @@ export const MANEUVERS: readonly Maneuver[] = [
   },
 ];
 
+/** Heat of a forest fire that nobody stays in */
+const SCORCHED = 0.08;
+
+/** Nearest place out of the fire, with as few flames as possible on the way. It leads against the wind rather than with it, because the fire follows there. */
+function unburnt(s: Situation): Vec2 | null {
+  const { u, battle: { arena } } = s;
+  const woods = arena.woods!;
+  let best: Vec2 | null = null;
+  let least = Infinity;
+  for (const r of [22, 38, 56, 80]) {
+    for (let i = 0; i < 12; i++) {
+      const a = i * 0.5236;
+      const d = { x: -Math.sin(a), z: -Math.cos(a) };
+      const p = { x: u.mech.x + d.x * r, z: u.mech.z + d.z * r };
+      if (woods.hot(p.x, p.z) > 0 || !free(s, p) || !arena.walkable(u.mech, a, r, u.chassis.radius)) continue;
+      let flames = 0;
+      for (let k = 6; k < r; k += 8) flames += woods.hot(u.mech.x + d.x * k, u.mech.z + d.z * k);
+      const cost = r / 8 + flames * 5 + (d.x * woods.blows.x + d.z * woods.blows.z) * 2;
+      if (cost < least) [least, best] = [cost, p];
+    }
+    // Farther places are no better.
+    if (best) return best;
+  }
+  return best;
+}
+
 /** Farther from the middle than this, places are left alone, so that fights do not end at the edge. */
 const INNER = 0.72;
 
@@ -143,6 +179,7 @@ function free({ u, ai: { zone }, battle: { arena } }: Situation, p: Vec2): boole
   // A guard does not leave what it guards.
   if (zone && (p.x < zone.west || p.x > zone.east || p.z < zone.north || p.z > zone.south)) return false;
   if (Math.hypot(p.x, p.z) > arena.edge * INNER) return false;
+  if (arena.woods && arena.woods.hot(p.x, p.z) > 0) return false;
   return u.chassis.kind === 'air' || (!arena.obstacle(p.x, p.z, arena.terrain.height(p.x, p.z), u.chassis.radius + 2) && arena.walkable(p, 0, 4, u.chassis.radius));
 }
 
@@ -225,25 +262,32 @@ export function plan(u: Unit, battle: Battle, preferred: number, brawler: boolea
   const ai = u.ai!;
   const tactics = tacticsOf(u, battle);
   const target = u.target && alive(u.target) ? u.target : null;
+  const { woods } = battle.arena;
+  const fire = woods && u.chassis.kind !== 'air' ? woods.hot(u.mech.x, u.mech.z) : 0;
   for (const id in ai.rests) ai.rests[id]! -= dt;
 
   // Everything that can be known, only when it is needed
   const look = (): Situation => ({
-    u, ai, battle, tactics, target, preferred, habits: HABITS[u.chassis.id] ?? NOTHING,
+    u, ai, battle, tactics, target, preferred, fire, habits: HABITS[u.chassis.id] ?? NOTHING,
     distance: target ? distance2d(u.mech, target.mech) : Infinity,
     mates: target ? battle.units.filter((m) => m !== u && m.team === u.team && !m.player && m.ai && alive(m) && m.target === target) : [],
   });
 
   const busy = searched.get(battle) === battle.time;
   const p = ai.plan;
-  if (p) {
+  // Nothing else counts in a fire.
+  if (fire > SCORCHED && !p?.maneuver.urgent) {
+    ai.plan = null;
+    ai.decide = 0;
+  }
+  if (p && ai.plan) {
     const { maneuver } = p;
     p.left -= dt;
     p.renew -= dt;
     if (p.there > 0 || (maneuver.wait > 0 && distance2d(u.mech, p.to) < 6)) p.there += dt;
     // Found where it hides
     const found = p.there > 0.7 && ai.canSee;
-    let goes = target !== null && !found && (p.there > 0 ? p.there < maneuver.wait : p.left > 0);
+    let goes = (target !== null || maneuver.urgent === true) && !found && (p.there > 0 ? p.there < maneuver.wait : p.left > 0);
     if (goes && !busy && maneuver.renew > 0 && (p.renew <= 0 || distance2d(u.mech, p.to) < 10)) {
       p.renew = maneuver.renew;
       searched.set(battle, battle.time);
@@ -262,12 +306,13 @@ export function plan(u: Unit, battle: Battle, preferred: number, brawler: boolea
   if (ai.decide > 0 || busy || u.mobility.maxSpeed <= 0) return null;
   ai.decide = tactics.pace * (0.8 + battle.random() * 0.4);
   // Whoever has an order, or comes close to strike, has made up its mind.
-  if (brawler || ai.order === 'follow' || ai.order === 'hold') return null;
+  const settled = brawler || ai.order === 'follow' || ai.order === 'hold';
+  if (settled && fire <= SCORCHED) return null;
   const s = look();
   let best: Maneuver | null = null;
   let most = 0.25;
   for (const m of MANEUVERS) {
-    if ((ai.rests[m.id] ?? 0) > 0) continue;
+    if ((ai.rests[m.id] ?? 0) > 0 || (settled && !m.urgent)) continue;
     const wish = m.wish(s);
     if (wish <= most) continue;
     most = wish;
@@ -278,7 +323,7 @@ export function plan(u: Unit, battle: Battle, preferred: number, brawler: boolea
   const to = best.place(s);
   if (!to) {
     // Nothing of the kind around here; do not search again at once.
-    ai.rests[best.id] = 4;
+    ai.rests[best.id] = best.urgent ? 0.5 : 4;
     return null;
   }
   const side = target ? Math.sign(wrapAngle(bearing(target.mech, to) - bearing(target.mech, u.mech))) || 1 : 1;

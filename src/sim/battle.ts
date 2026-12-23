@@ -28,7 +28,8 @@ import {
 } from './hazards';
 import { Hook } from './hook';
 import type { Pool } from './arena';
-import { WEAPONS, WEAPON_IDS, strength, type WeaponId, type WeaponSpec } from './weapons';
+import { WOODS, type Tree, type WoodsEvent } from './woods';
+import { WEAPONS, WEAPON_IDS, strength, type ShotKind, type WeaponId, type WeaponSpec } from './weapons';
 
 export interface Projectile extends Vec3 {
   id: number;
@@ -48,7 +49,7 @@ export type BattleEvent =
   | { type: 'step'; unit: Unit }
   | { type: 'land'; unit: Unit; speed: number }
   | { type: 'fire'; weapon: WeaponId; spec: WeaponSpec; unit: Unit; from: Vec3; to: Vec3 }
-  | { type: 'impact'; weapon: WeaponId; spec: WeaponSpec; at: Vec3; owner: Unit; target: Unit | null; building: Building | null; section: SectionId | null; breach: boolean }
+  | { type: 'impact'; weapon: WeaponId; spec: WeaponSpec; at: Vec3; owner: Unit; target: Unit | null; building: Building | null; section: SectionId | null; breach: boolean; tree?: Tree | null }
   | { type: 'intercept'; at: Vec3; unit: Unit }
   | { type: 'section'; unit: Unit; section: SectionId }
   | { type: 'shutdown' | 'restart' | 'destroyed' | 'flush'; unit: Unit }
@@ -83,6 +84,7 @@ export type BattleEvent =
   | { type: 'beast'; at: Vec3; what: 'warn' | 'strike'; kind: 'sand' | 'deep' }
   | { type: 'vortex'; at: Vec3 }
   | { type: 'ammo'; name: string }
+  | WoodsEvent
   | { type: 'won' | 'lost' };
 
 type Pull = number | boolean;
@@ -160,6 +162,8 @@ const CYCLE = 2.5;
 const GIVE_UP = { alone: 20, unarmed: 3 } as const;
 /** Abandoned mechs that stay on the map; beyond that the oldest are cleared away. */
 const ABANDONED = 6;
+/** Heat that weapons bring to the wood where they hit; fires begin at 1. Flames are counted along their whole way. */
+const KINDLING: Partial<Record<ShotKind, number>> = { flame: 0.09, plasma: 0.4, arc: 0.4, mortar: 0.35, rocket: 0.1, guided: 0.07, swarm: 0.05, beam: 0.04, laser: 0.12, prism: 0.05 };
 const COOLING: Record<string, number> = { desert: 0.85, arctic: 1.3, city: 1, moon: 0.8, mesa: 1, forest: 1.05, highland: 1.1, volcanic: 0.8, abyss: 1.1 };
 
 export class Battle {
@@ -1054,6 +1058,7 @@ export class Battle {
       if (u.fallen !== null) this.giveUp(u, dt);
     }
     this.separate();
+    this.stepWoods(dt);
     this.unload();
     this.infantry.step(this, dt);
     this.stepProjectiles(dt);
@@ -1076,6 +1081,42 @@ export class Battle {
     this.contacts.step(this, dt);
     const newest = this.units.filter((u) => u.disabled && u.chassis.kind === 'mech').sort((a, b) => a.deadFor! - b.deadFor!).slice(0, ABANDONED);
     this.units = this.units.filter((u) => u.player || (u.deadFor ?? 0) < 45 || (u.deadFor! < 900 && u.disabled && (u.chassis.kind === 'turret' || newest.includes(u))));
+  }
+
+  /** Whether trees or smoke hide the player from every enemy it knows of, who would see it otherwise */
+  covered = false;
+  private coverTimer = 0;
+
+  /** Living woods: machines knock trees over, fire spreads and heats whoever stands in it. */
+  private stepWoods(dt: number): void {
+    const { woods } = this.arena;
+    if (!woods) return;
+    woods.step(dt);
+    for (const u of this.units) {
+      const m = u.mech;
+      if (!alive(u) || u.hologram !== null || u.chassis.kind === 'air') continue;
+      if (!m.airborne && Math.abs(m.speed) > 0.5) {
+        const size = woods.trample(u);
+        if (size > 0) {
+          m.speed *= 1 - Math.min(0.4, (size * WOODS.drag) / u.chassis.tons);
+          if (u.team === 0) this.disturb(m, 80, 0.15);
+        }
+      }
+      // Above the flames it is not as hot.
+      const hot = woods.hot(m.x, m.z) * (m.y - this.arena.terrain.height(m.x, m.z) > 12 ? 0.4 : 1);
+      if (hot <= 0) continue;
+      // With the reactor off it heats up less, so that it can start again even in the fire.
+      u.heat += hot * WOODS.scorch * (u.shutdown ? 0.3 : 1) * dt;
+      this.overheat(u);
+      if (u.chassis.kind !== 'mech' && this.phase === 'fighting') this.damageUnit(u, 'ct', hot * WOODS.damage * dt, woods.plotAt(m.x, m.z)?.by ?? u);
+    }
+    this.events.push(...woods.takeEvents());
+    this.coverTimer -= dt;
+    if (this.coverTimer > 0) return;
+    this.coverTimer = 0.3;
+    const { player } = this;
+    const near = this.contacts.list.filter((c) => distance2d(c.unit.mech, player.mech) < 600).map((c) => ({ ...centre(c.unit), y: c.unit.mech.y + c.unit.chassis.height * 0.85 }));
+    this.covered = near.some((eye) => woods.hides(eye, centre(player))) && !near.some((eye) => this.arena.clear(eye, centre(player)));
   }
 
   /** Carriers let their squad out when they meet somebody or have arrived. */
@@ -1300,6 +1341,12 @@ export class Battle {
         this.aimedBuilding = null;
       }
     }
+    // A trunk is only aimed at where no enemy stands behind it, so that the sight does not jump while walking through a wood.
+    const trunk = this.aimed ? null : this.arena.woods?.trunk(origin, dir, distance);
+    if (trunk) {
+      distance = trunk.distance;
+      this.aimedBuilding = null;
+    }
     this.aimDistance = distance + (this.cameraMode === 'chase' ? 5 : 3);
     this.player.aim = along(origin, dir, distance);
     this.assisted = null;
@@ -1423,11 +1470,11 @@ export class Battle {
     if (!target) {
       // Walls can be cut as well.
       const eye = { x: u.mech.x, y: u.mech.y + u.chassis.hip, z: u.mech.z };
-      const wall = this.arena.ray(eye, direction(yaw, 0), spec.range + 3);
+      const wall = this.arena.shot(eye, direction(yaw, 0), spec.range + 3);
       const to = along(eye, direction(yaw, 0), wall?.distance ?? spec.range);
       this.events.push({ type: 'fire', weapon: m.id, spec: { ...spec, level }, unit: u, from, to });
       this.infantry.hit(this, to, spec, u);
-      if (wall?.building) this.impact(m.id, { ...spec, damage: spec.damage * level * 2 }, to, u, null, wall.building);
+      if (wall?.building || wall?.tree) this.impact(m.id, { ...spec, damage: spec.damage * level * 2 }, to, u, null, wall.building, wall.tree);
       return;
     }
     const d = distance2d(u.mech, target.mech);
@@ -1461,10 +1508,17 @@ export class Battle {
     let end = along(from, dir, left);
     let wall: Building | null = null;
     let stopped = false;
-    while (left > 0 && struck.length < 5) {
+    for (let i = 0; left > 0 && struck.length < 5 && i < 12; i++) {
       const hit = this.trace(start, dir, left, u);
       if (!hit) break;
       const at = along(start, dir, hit.distance);
+      if (hit.tree) {
+        // Wood does not stop it.
+        this.arena.woods!.damage(hit.tree, spec.damage, u.mech, u);
+        start = along(start, dir, hit.distance + 1.5);
+        left -= hit.distance + 1.5;
+        continue;
+      }
       if (!hit.unit) {
         end = at;
         wall = hit.building;
@@ -1536,7 +1590,8 @@ export class Battle {
     const hit = this.trace(from, dir, spec.range, u);
     const to = along(from, dir, hit?.distance ?? spec.range);
     this.events.push({ type: 'fire', weapon: m.id, spec, unit: u, from, to });
-    if (hit) this.impact(m.id, spec, to, u, hit.unit, hit.building);
+    if (spec.shot === 'flame') this.arena.woods?.lick(from, to, KINDLING.flame! * m.level, u);
+    if (hit) this.impact(m.id, spec, to, u, hit.unit, hit.building, hit.tree);
   }
 
   /** In the sniper mode that follows its target, projectiles are aimed ahead of it. */
@@ -1548,8 +1603,8 @@ export class Battle {
     return { x: player.aim.x + v.x * time, y: player.aim.y + v.y * time, z: player.aim.z + v.z * time };
   }
 
-  private trace(from: Vec3, dir: Vec3, length: number, owner: Unit): { distance: number; unit: Unit | null; building: Building | null } | null {
-    const hit = this.arena.ray(from, dir, length);
+  private trace(from: Vec3, dir: Vec3, length: number, owner: Unit): { distance: number; unit: Unit | null; building: Building | null; tree?: Tree | null } | null {
+    const hit = this.arena.shot(from, dir, length);
     let distance = hit?.distance ?? null;
     let unit: Unit | null = null;
     for (const u of this.units) {
@@ -1562,7 +1617,7 @@ export class Battle {
     }
     const person = this.infantry.ray(from, dir, distance ?? length, owner.team);
     if (person !== null) return { distance: person, unit: null, building: null };
-    return distance === null ? null : { distance, unit, building: unit ? null : hit!.building };
+    return distance === null ? null : { distance, unit, building: unit ? null : hit!.building, tree: unit ? null : hit!.tree };
   }
 
   private stepProjectiles(dt: number): void {
@@ -1573,7 +1628,7 @@ export class Battle {
       const hit = this.trace(p, p.dir, length, p.owner);
       if (hit && p.spec.bounce && !hit.unit && this.bounce(p, hit.distance)) return true;
       if (hit) {
-        this.impact(p.weapon, p.spec, along(p, p.dir, hit.distance), p.owner, hit.unit, hit.building);
+        this.impact(p.weapon, p.spec, along(p, p.dir, hit.distance), p.owner, hit.unit, hit.building, hit.tree);
         return false;
       }
       Object.assign(p, along(p, p.dir, length));
@@ -1652,14 +1707,21 @@ export class Battle {
     return false;
   }
 
-  private impact(weapon: WeaponId, spec: WeaponSpec, at: Vec3, owner: Unit, target: Unit | null, building: Building | null): void {
+  private impact(weapon: WeaponId, spec: WeaponSpec, at: Vec3, owner: Unit, target: Unit | null, building: Building | null, tree: Tree | null = null): void {
     const damage = spec.damage * owner.power;
     let section = target ? hitSection(target, at, this.random, owner.player && this.precise) : null;
     // A blade goes on into the body where an arm is gone.
     if (section && spec.melee && target!.sections[section]!.core <= 0) section = 'ct';
     const armor = section ? target!.sections[section]!.armor : 0;
-    this.events.push({ type: 'impact', weapon, spec, at, owner, target, building, section, breach: armor > 0 && armor <= damage });
+    this.events.push({ type: 'impact', weapon, spec, at, owner, target, building, section, breach: armor > 0 && armor <= damage, tree });
     if (this.phase !== 'fighting') return;
+    const { woods } = this.arena;
+    if (woods) {
+      if (tree) woods.damage(tree, damage, owner.mech, owner);
+      const radius = spec.blast ?? (spec.type === 'missile' || spec.shot === 'shell' || spec.shot === 'plasma' ? WOODS.splash : 0);
+      if (radius > 0) woods.blast(at, radius, damage, owner, tree);
+      if (spec.shot !== 'flame') woods.heat(at.x, at.z, KINDLING[spec.shot] ?? 0, owner);
+    }
     // Buildings of the enemy and soldiers count as hits, houses in the way do not.
     const hostile = building?.team === 1 && !building.dead;
     const counts = (target !== null && alive(target)) || hostile;
@@ -1721,6 +1783,8 @@ export class Battle {
     this.arena.invalidatePaths();
     this.events.push({ type: 'collapse', building: b });
     if (b.team !== 0) this.disturb(b, 300, 0.5);
+    // Burning fuel sets the wood around it on fire.
+    if (b.kind === 'fuel') for (const [x, z] of [[0, 0], [16, 0], [-16, 0], [0, 16], [0, -16]] as const) this.arena.woods?.heat(b.x + x, b.z + z, 1.5);
     // A bridge falls with its pier.
     if (b.kind === 'pier') for (const o of this.arena.buildings) if (o.kind === 'deck' && !o.dead && distance2d(o, b) < 20) this.damageBuilding(o, o.hp);
   }
@@ -1800,6 +1864,8 @@ export class Battle {
   private destroy(u: Unit, by: Unit): void {
     if (u.hologram !== null) return this.vanish(u);
     this.events.push({ type: 'destroyed', unit: u });
+    this.arena.woods?.blast(centre(u), 11, 12, by);
+    this.arena.woods?.heat(u.mech.x, u.mech.z, u.chassis.kind === 'mech' ? 1.4 : 0.8, by);
     if (u.team === 1) this.disturb(u.mech, 170, 0.5);
     if (!u.disabled) return this.lose(u, by);
     // An abandoned machine has been counted already.

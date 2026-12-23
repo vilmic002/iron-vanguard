@@ -106,7 +106,7 @@ describe('performance test', () => {
 
   it('keeps the results when the device closes the game', () => {
     const b = new Benchmark();
-    while (b.index < 6) b.add(16, 4, { calls: 1, triangles: 1 });
+    while (b.load!.name !== '300 machines') b.add(16, 4, { calls: 1, triangles: 1 });
     const again = Benchmark.parse(b.toString())!;
     expect(again.results).toEqual(b.results);
     expect(says(again)[0]).toContain('The game was closed during: 300 machines.');

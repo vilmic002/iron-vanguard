@@ -15,7 +15,7 @@ const FLOOR = 10;
 function field(buildings: BuildingSpec[] = [], o: { shape?: Works['shape']; pools?: Pool[]; loadout?: Loadout; start?: { x: number; z: number } } = {}): Battle {
   const flats: Flat[] = [{ x: 0, z: 0, radius: 420, level: FLOOR }];
   const terrain = new Terrain('desert', 3, flats, [], 1152, o.shape ? { rooms: [], mouth: 0, shape: o.shape } : null);
-  const b = new Battle({ arena: new Arena(terrain, buildings, o.pools), loadout: o.loadout ?? defaultLoadout('kondor'), start: o.start ?? { x: 0, z: 0 }, heading: 0, script: idle, enemyPower: 1, seed: 2 });
+  const b = new Battle({ arena: new Arena(terrain, buildings, null, [], o.pools), loadout: o.loadout ?? defaultLoadout('kondor'), start: o.start ?? { x: 0, z: 0 }, heading: 0, script: idle, enemyPower: 1, seed: 2 });
   b.fauna.herds.length = 0;
   return b;
 }
