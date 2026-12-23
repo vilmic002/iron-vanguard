@@ -41,7 +41,13 @@ export interface Stage {
   after?(b: Battle): void;
 }
 
-export function staged(list: Stage[], also: { start?(b: Battle): void; update?(b: Battle, dt: number, stage: number): void } = {}): MissionScript {
+/** Between two stages of a long mission the crew patches up the armor: a share of what each part can carry. Lost parts stay lost. */
+function mend(b: Battle, share: number): void {
+  for (const s of Object.values(b.player.sections)) if (s.core > 0) s.armor = Math.min(s.maxArmor, s.armor + s.maxArmor * share);
+  b.report({ type: 'notice', text: 'ARMOR PARTLY REPAIRED' });
+}
+
+export function staged(list: Stage[], also: { mend?: number; start?(b: Battle): void; update?(b: Battle, dt: number, stage: number): void } = {}): MissionScript {
   let index = 0;
   let open = false;
   let wait = 0;
@@ -75,6 +81,7 @@ export function staged(list: Stage[], also: { start?(b: Battle): void; update?(b
       if (!done && !s.missed?.(b)) return;
       b.settle(id(), done ? 'done' : 'failed');
       s.after?.(b);
+      if (done && also.mend && index < list.length - 1) mend(b, also.mend);
       index++;
       open = false;
       if (index === list.length) {

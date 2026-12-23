@@ -185,6 +185,7 @@ function undertow(): MissionScript {
       },
     },
   ], {
+    mend: 0.18,
     start(b) {
       b.fauna.wary = true;
       wire(b);
@@ -192,7 +193,7 @@ function undertow(): MissionScript {
       b.weather = weather({ calm: 40, blow: 70, wait: 5, sight: 130 });
       b.addObjective({ id: 'boats', text: 'Bring at least one of our boats home', bonus: true });
       const heavy = b.random() < 0.5;
-      const own = { tag: 'harbour', sight: 330 };
+      const own = { tag: 'harbour', sight: 240 };
       post(b.addMech(1, variant('sakal', { la1: 'laserL' }, 0.8), { x: -20, z: 520 }, { ...own, skill: 0.4 }));
       if (heavy) post(b.addMech(1, variant('rys', {}, 0.7), { x: 50, z: 500 }, { ...own, skill: 0.35 }));
       else for (const x of [30, 60]) post(b.addVehicle(1, 'tank', { x, z: 500 }, own));
@@ -242,7 +243,7 @@ export const UNDERTOW: MissionDef = {
   id: 'undertow', name: 'Undertow', place: 'Frozen coast and the sea bed', type: 'Deep strike', biome: 'abyss', threat: 5, pay: 6_200_000,
   brief: 'A station at the bottom of the sea, a harbour that feeds it, and no way there but on foot. Take the harbour in a blizzard, walk down into the water and follow the cable past a trench that is not empty. Inside the station the air is dry and the doors are locked. When the reactor goes, the water comes in. Torpedoes keep their full reach down there, everything else loses half of it.',
   goals: ['Take the harbour', 'Cut the cable at three junctions', 'Get into the station and destroy the reactor', 'Get out before the station breaks', 'Destroy the fuel in the submarine pen', 'Bonus: bring at least one boat home'],
-  start: START, heading: 0, wingman: null, seed: 17, size: 2016, ease: 0.55, route: [HARBOUR, SLIP, JUNCTIONS[1]!, LOCK, PEN],
+  start: START, heading: 0, wingman: null, seed: 17, size: 2016, ease: 0.34, route: [HARBOUR, SLIP, JUNCTIONS[1]!, LOCK, PEN],
   flats: [{ ...START, radius: 60, level: 15 }, { ...HARBOUR, radius: 130, level: 10 }, { x: -210, z: -20, radius: 44, level: 6 }, { ...JUNCTIONS[1]!, radius: 46, level: 6 }, { ...JUNCTIONS[2]!, radius: 44, level: 6 }, { ...LOCK, radius: 74, level: FLOOR }, { ...PEN, radius: 96, level: 6 }, { ...PICKUP, radius: 60, level: 15 }, { x: 0, z: 60, radius: 50, level: 7 }, { x: 480, z: 60, radius: 50, level: 8 }],
   roads: [[0, 1], [8, 2], [2, 3], [3, 4], [4, 5], [8, 5], [5, 6], [6, 9], [1, 7]], works: LAND, buildings: BUILDINGS, pools: POOLS,
   // Kelp thickens the way on the bottom; above, bare trees stand on the shore.

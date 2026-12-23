@@ -19,7 +19,7 @@
 - Misie a výcvik: `src/sim/missions.ts`; obtiažnosť a odmeny: `src/sim/campaign.ts`
 - Cold Vault: krajina, miestnosti a budovy `src/sim/vault.ts`; miestnosti pod zemou `src/sim/works.ts`, ich vzhľad `src/gfx/Interior.ts`; ovládacie panely `src/sim/battle.ts` (`PANEL`)
 - Správanie nepriateľov: `src/sim/ai.ts`; pomoc pri mierení: `src/sim/battle.ts` (`ASSIST_CONE`)
-- Dlhé misie: `src/sim/highwater.ts`, `crucible.ts`, `dustline.ts`, `undertow.ts`; etapy a pomôcky na ich skladanie `src/sim/stages.ts`, opevnenia a hliadky `src/sim/fort.ts`. Poškodenie od nepriateľov v misii zmierňuje pole `ease` v `MissionDef`
+- Dlhé misie: `src/sim/highwater.ts`, `crucible.ts`, `dustline.ts`, `undertow.ts`; etapy a pomôcky na ich skladanie `src/sim/stages.ts`, opevnenia a hliadky `src/sim/fort.ts`. Poškodenie od nepriateľov v misii zmierňuje pole `ease` v `MissionDef`, čiastočnú opravu panciera po každej etape určuje `mend` v `staged`
 - Lano: `HOOK` v `src/sim/hook.ts`; lezenie po stenách: `CLIMB` v `climb.ts`; tím ženistov: `CREW` v `crew.ts`; strelivo: `AMMO` v `ammo.ts`
 - Voda, láva, ľad, víry a počasie: `src/sim/hazards.ts`; tvor v piesku a v mori: `BEAST` v `beast.ts`; zvieratá: `fauna.ts`; noví nepriatelia: `foes.ts`
 - Živý les (krytie, padanie stromov, požiar): `WOODS` v `src/sim/woods.ts`; na novej mape sa zapína poľom `woods`, návod je v `docs/zivy-les.md`
@@ -48,7 +48,7 @@ Hrané na iPhone, ešte v ladení:
 
 Hotové, na iPhone ešte neskúšané:
 
-- verzia 4.0 (23. 12. 2026), všetko overené len automatickým pilotom proti nepriateľom slabším než na Easy, takže obtiažnosť ani zábavnosť nie je vyskúšaná:
+- verzia 4.0 (23. 12. 2026), hrané len automatickým pilotom. S Condorom na Easy dohral asi polovicu behov, na Normal z desiatich behov High Water a Undertow tri a Dust Line ani raz (neplíži sa, nepoužíva lano ani trysky). Testy `win-*` nových misií bežia proti nepriateľom slabším než na Easy a overujú len to, že sa misia dá dohrať:
   - High Water (rieka, pevnosť a priehrada v daždi), Crucible (zlievareň v sopke), Dust Line (päť základní, konvoj a pevnosť s citadelou v púšti), Undertow (prístav v snehu, pochod po morskom dne a suchá stanica); 9 až 10 etáp, viac ciest k cieľu
   - lano (šplhanie, ťahanie blokov, strhávanie veží), lezenie po stenách pri plížení, tím ženistov s rozkazmi, päť druhov streliva, šesť nových zbraní
   - bunkre, opravár, štítový stroj, neviditeľný lovec, torpédové člny, tvor v piesku a v mori, zvieratá, ktoré prezradia pohyb

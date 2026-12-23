@@ -224,6 +224,11 @@ export class Arena {
     return h;
   }
 
+  /** Whether a floe floats there. */
+  floe(x: number, z: number): boolean {
+    return this.around(x, z).some((b) => b.kind === 'floe' && !b.dead && covers(b, x, z, 0));
+  }
+
   /** How deep the water or the molten rock is at a place, and what it is. */
   depth(x: number, z: number): number {
     const p = this.pool(x, z);

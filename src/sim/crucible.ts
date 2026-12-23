@@ -217,6 +217,7 @@ function crucible(): MissionScript {
       },
     },
   ], {
+    mend: 0.18,
     start(b) {
       b.fauna.wary = true;
       wire(b);
@@ -295,7 +296,7 @@ export const CRUCIBLE: MissionDef = {
   id: 'crucible', name: 'Crucible', place: 'Foundry inside a volcano', type: 'Break-in', biome: 'volcanic', threat: 5, pay: 6_000_000,
   brief: 'They cast armor inside a volcano. Cross a river of lava that rises and falls, free the engineers they hold, and find your way through the halls: relays, plates, cracked walls and side passages lead around every door. Four furnaces have to go, then the overseer at the bottom of the pit. After that the mountain will not wait for you.',
   goals: ['Cross the river of lava', 'Free the captured engineers', 'Destroy the four furnaces', 'Destroy the overseer in the pit', 'Get out before the lava gets you', 'Bonus: bring at least four engineers home', 'Bonus: steal the prototype'],
-  start: START, heading: 0, wingman: null, seed: 5, size: 1728, ease: 0.5, route: [{ x: FORD.x, z: 490 }, YARD],
+  start: START, heading: 0, wingman: null, seed: 5, size: 1728, ease: 0.36, route: [{ x: FORD.x, z: 490 }, YARD],
   flats: [{ ...START, radius: 50, level: 12 }, { x: FORD.x, z: 510, radius: 52, level: 6 }, { x: FORD.x, z: 312, radius: 40, level: 5 }, { ...YARD, radius: 62, level: FLOOR }, { ...PICKUP, radius: 55, level: 6 }, { x: 300, z: 520, radius: 40, level: 6 }, { x: 300, z: 310, radius: 34, level: 5 }],
   roads: [[0, 1], [2, 3], [3, 6], [6, 4], [0, 5]], works: LAND, buildings: BUILDINGS, pools: POOLS,
   script: crucible,

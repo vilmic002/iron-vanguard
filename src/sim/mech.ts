@@ -175,9 +175,9 @@ function walk(m: MechState, c: MechControls, u: Mobility, arena: Arena, dt: numb
   m.speed = 0;
 }
 
-/** The edge of a cliff over deep water; from a bank or from ice level with the water one may go on. */
+/** The edge of a cliff over deep water or molten rock; ice carries, so there is no edge on it. */
 const brink = (arena: Arena, x: number, z: number, y: number) =>
-  ([[7, 0], [-7, 0], [0, 7], [0, -7]] as const).some(([i, j]) => arena.drowned(x + i, z + j) && y - arena.terrain.height(x + i, z + j) > 9 && y - arena.pool(x + i, z + j)!.level > 4);
+  !arena.floe(x, z) && ([[7, 0], [-7, 0], [0, 7], [0, -7]] as const).some(([i, j]) => arena.drowned(x + i, z + j) && y - arena.terrain.height(x + i, z + j) > 9 && !arena.floe(x + i, z + j));
 
 const railed = (arena: Arena, m: MechState) => {
   const h = arena.footing(m.x, m.z);

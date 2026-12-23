@@ -238,6 +238,7 @@ function dustLine(): MissionScript {
       },
     },
   ], {
+    mend: 0.18,
     start(b) {
       b.guarded = true;
       b.alarmReach = 420;
@@ -301,7 +302,7 @@ export const DUSTLINE: MissionDef = {
   id: 'dustline', name: 'Dust Line', place: 'Deep desert, sandstorms', type: 'Behind the lines', biome: 'desert', threat: 5, pay: 6_400_000,
   brief: 'A line of outposts, and behind it a fortress with a citadel in its middle. Steal the gate codes, take three outposts out of five and use what they give you, stop a convoy, and then get into the fortress in whatever way you like: with the codes, through a cracked wall, over the walls with claws or cable, or with a whole company. Patrols walk inside and outside. Something large lives in the open sand and hears heavy steps.',
   goals: ['Copy the gate codes', 'Take three outposts of your choice', 'Stop the command convoy', 'Get into the fortress and copy the war plans', 'Destroy the keep and the commander', 'Bonus: copy the codes without an alarm', 'Bonus: take all five outposts'],
-  start: START, heading: 0, wingman: null, seed: 8, size: 2592, ease: 0.6, route: [LISTENING, battery, pool, FORTRESS, HOME],
+  start: START, heading: 0, wingman: null, seed: 8, size: 2592, ease: 0.38, route: [LISTENING, battery, pool, FORTRESS, HOME],
   flats: FLATS, roads: ROADS, buildings: BUILDINGS,
   // Oases, the only cover in the open
   woods: { density: 0, dry: 0.6, groves: ([[-560, 560, 42], [60, 250, 45], [470, 180, 40], [-540, -80, 45], [180, -250, 38], [-720, -420, 45]] as const).map(([x, z, radius]) => ({ x, z, radius, kind: 'leafy' as const })) },

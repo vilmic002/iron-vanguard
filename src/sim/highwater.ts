@@ -110,7 +110,7 @@ const BUILDINGS: BuildingSpec[] = [
 ];
 
 function highWater(): MissionScript {
-  let clockLeft = 95;
+  let clockLeft = 230;
   let waves = 0;
   let ambushed = false;
   let burst = false;
@@ -256,6 +256,7 @@ function highWater(): MissionScript {
       },
     },
   ], {
+    mend: 0.18,
     start(b) {
       b.fauna.wary = true;
       wire(b);
@@ -291,7 +292,7 @@ export const HIGHWATER: MissionDef = {
   id: 'highwater', name: 'High Water', place: 'River gorge and dam, rain', type: 'Demolition', biome: 'highland', threat: 4, pay: 5_600_000,
   brief: 'A dam feeds the factories of the enemy, and today it breaks. Pick up a team of engineers at the river camp and take them up the gorge. The river has to be closed before you can walk in its bed. A pumping station inside the rock leads up to the dam, and so does a road that passes under the walls of a fort. The engineers ride on your mech, weld its armor while you stand still, and do what guns cannot.',
   goals: ['Relieve the river camp', 'Close the river', 'Destroy the pumps in the rock', 'Clear the crest and place the charges', 'Get out before the dam breaks', 'Bonus: bring at least four engineers home', 'Bonus: burn the fuel in the fort'],
-  start: { x: -60, z: 850 }, heading: 0, wingman: null, seed: 21, size: 2016, ease: 0.55, route: [CAMP, VALVE, STATION, CREST, PICKUP],
+  start: { x: -60, z: 850 }, heading: 0, wingman: null, seed: 21, size: 2016, ease: 0.35, route: [CAMP, VALVE, STATION, CREST, PICKUP],
   flats: [{ x: FORT.x, z: FORT.z, radius: 130, level: 18 }, { ...PICKUP, radius: 60, level: 18 }, { x: 270, z: -340, radius: 50, level: 18 }], roads: [[1, 2], [2, 0]], works: LAND, buildings: BUILDINGS, pools: POOLS,
   script: highWater,
 };
