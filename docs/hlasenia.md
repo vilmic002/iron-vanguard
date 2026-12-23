@@ -66,3 +66,22 @@ Návrh animácie:
 - Cez hranu sa mech prehupne viditeľným pohybom, bez preskoku.
 
 Dôsledok: v Dust Line rádio radí liezť každému. Text treba prispôsobiť mechu; ťažkým ostáva panel pri bráne, lano a pri pevnosti aj prasknutá stena alebo tvor v piesku.
+
+## 5. Nápad: skok najľahších mechov
+
+Stav: čaká na pokyn. Navrhnuté používateľom 23. 12. 2026: stlačenie A je skok, podržanie trysky, ak sú nainštalované. Výšku má navrhnúť agent.
+
+Dnes: A iba zapína trysky. Základný Nightjar žiadne nemá, takže A mu nerobí nič.
+
+Návrh:
+- Skáču Nightjar (20 t) a Lynx (30 t). Jackal a ťažšie mechy ostávajú pri tryskách ako dnes.
+- Nightjar 7 m, Lynx 5,5 m; vo vzduchu asi 2 a 1,8 s. Nightjar tak vyskočí na kasárne (7 m), kontajnery (6 m) aj búdu (4,5 m), Lynx na kontajnery a búdu.
+- Skok zachová smer a rýchlosť. V plnom behu by to bolo asi 77 a 58 m, čo je priveľa, preto ju vo vzduchu plynulo pribrzdiť na asi 25 m/s: najviac asi 50 a 45 m. Treba vyskúšať, či brzdenie nepôsobí zle.
+- Kto A drží ďalej, tomu sa po 0,25 s zapnú trysky. Krátke stlačenie palivo nemíňa. Bez trysiek sa pri držaní nestane nič navyše.
+- Po dopade mech pokrčí nohy, stratí štvrtinu rýchlosti a ďalší skok ide asi po 0,8 s, aby sa neoplatilo neustále skákať.
+- Dopad je hlučný aj pri plížení. Kto dopadne na nepriateľa, zasiahne ho ako dnes pri tryskách (`stomp`), ale sila sa zníži podľa hmotnosti.
+- Skok k stene plynulo prejde do lezenia (hlásenie 4), začne sa teda o 5 až 7 m vyššie. Zo steny A mecha odrazí, aj bez trysiek.
+- Múr pevnosti (17 m) sa preskočiť nedá, plíženie, lezenie a lano tak nestrácajú zmysel.
+- Animácia: pokrčenie pred odrazom, nohy pri tele, pruženie po dopade. Odraz sa nesmie oneskoriť o viac než 0,1 s.
+- Najprv skáče len hráč. Nepriatelia až potom, keď sa skok osvedčí; je to oblasť agenta pre inteligenciu.
+- V aréne na Mesiaci vyjde skok pri rovnakom odraze asi 2,5-krát vyšší.
