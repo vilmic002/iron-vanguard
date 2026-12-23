@@ -632,7 +632,7 @@ export class World {
       const { head, ct } = unit.sections;
       const left = Math.min((head!.armor + head!.core) / (head!.maxArmor + head!.maxCore), (ct!.armor + ct!.core) / (ct!.maxArmor + ct!.maxCore) + 0.15);
       this.cockpit.update(this.camera, {
-        ...state, heat: unit.heat / unit.heatCap, pace: Math.abs(mech.speed) / (unit.mobility.maxSpeed || 1), hurt: Object.values(unit.sections).some((p) => p.maxArmor > 0 && p.armor <= 0), sway: sway + joltRoll * 0.5, shift: lagX + push * 0.35, bump: beat * 0.014 * stride * weight + lagY - joltPitch * 0.5, jitter: jitter() * 0.025, damage: Math.max(0, 0.8 - left) * 1.1, flash: this.flash,
+        ...state, hurt: Object.values(unit.sections).some((p) => p.maxArmor > 0 && p.armor <= 0), sway: sway + joltRoll * 0.5, shift: lagX + push * 0.35, bump: beat * 0.014 * stride * weight + lagY - joltPitch * 0.5, jitter: jitter() * 0.025, damage: Math.max(0, 0.8 - left) * 1.1, flash: this.flash,
       }, dt);
     }
     this.flash = Math.max(0, this.flash - dt * 7);

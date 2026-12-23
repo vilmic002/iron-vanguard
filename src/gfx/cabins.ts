@@ -11,20 +11,12 @@ type Spot = readonly [number, number];
 const BLACK = 0x15171a;
 const METAL = 0x5c6066;
 
-/** A needle that shows how the mech is doing */
-export interface Dial {
-  at: V3;
-  r: number;
-  shows: 'heat' | 'speed';
-}
-
 export interface CabinParts {
   /** The room itself: walls, window frames, dashboard */
   room: ShapeBuilder;
   /** What the pilot sees of the own mech through the window, in the paint of the mech */
   hull: ShapeBuilder;
   lamps: ShapeBuilder;
-  dials: Dial[];
   /** Places of the three warning lights: heat, damage, missiles */
   signals: V3[];
 }
@@ -118,11 +110,11 @@ function tuck(b: ShapeBuilder, edge: readonly Spot[], distance: number, color: n
   });
 }
 
-/** A round gauge facing the pilot; the needle is a part of its own that moves. */
-function gauge(b: ShapeBuilder, lamps: ShapeBuilder, dials: Dial[], shows: Dial['shows'], [x, y, z]: V3, r: number, rim: number, glow: number): void {
-  b.cylinder(r, 0.03, [x, y, z], { color: rim, sides: 18, rot: [Math.PI / 2, 0, 0] }).cylinder(r * 0.84, 0.034, [x, y, z + 0.002], { color: BLACK, sides: 18, rot: [Math.PI / 2, 0, 0] });
-  for (let i = -4; i <= 4; i++) lamps.box(r * (i % 2 ? 0.05 : 0.08), r * (i % 2 ? 0.12 : 0.2), 0.002, [x + Math.sin(i * 0.55) * r * 0.66, y + Math.cos(i * 0.55) * r * 0.66, z + 0.02], { color: shows === 'heat' && i >= 3 ? 0xff3820 : glow, rot: [0, 0, -i * 0.55] });
-  dials.push({ at: [x, y, z + 0.022], r, shows });
+/** A bolted cover with slits for the air, where no screen stands. */
+function vent(b: ShapeBuilder, [x, y, z]: V3, w: number, h: number, cabin: Cabin): void {
+  b.box(w, h, 0.02, [x, y, z], { color: tone(cabin.panel, 1.35), bevel: 0.006 });
+  const count = Math.round(h / 0.022) - 1;
+  for (let i = 0; i < count; i++) b.box(w * 0.66, 0.008, 0.006, [x, y + (i - (count - 1) / 2) * 0.02, z + 0.009], { color: BLACK, bevel: 0.001 });
 }
 
 /** A row of small switches, some of them lit. */
@@ -167,7 +159,7 @@ const BUILD: Record<ChassisId, Build> = {
   },
 
   // Lynx, a bird of prey: a bubble of glass with bows, bare tubes of a racing machine, and the long nose
-  rys({ room, hull, lamps, dials, signals }, cabin, paint) {
+  rys({ room, hull, signals }, cabin, paint) {
     const bow: Spot[] = [[0.98, -0.5], [0.985, -0.12], [0.95, 0.08], [0.87, 0.26], [0.72, 0.4], [0.5, 0.49], [0.25, 0.53], [0, 0.54]];
     shell(room, { window: bow, frame: [0.042, 0.06] }, cabin);
     mullion(room, [[0.62, -0.24], [0.6, 0.02], [0.53, 0.2], [0.41, 0.32], [0.22, 0.392], [0, 0.41]], 1.9, 0.013, cabin.frame);
@@ -191,7 +183,6 @@ const BUILD: Record<ChassisId, Build> = {
       strut(room, [s * 1.02, -0.5, -0.93], [s * 0.72, -0.215, -1.06], 0.034, 0.034, cabin.accent);
       strut(room, [s * 0.72, -0.215, -1.06], [s * 0.985, 0.0, -0.96], 0.026, 0.026, cabin.accent);
       room.cylinder(0.03, 0.05, [s * 0.72, -0.215, -1.05], { color: METAL, sides: 10, rot: [Math.PI / 2, 0, 0] });
-      gauge(room, lamps, dials, s < 0 ? 'heat' : 'speed', [s * 0.845, -0.29, -0.97], 0.06, 0xa8a69c, cabin.glow);
       // Tape on the bow
       for (let i = 0; i < 3; i++) room.box(0.05, 0.02, 0.02, at(s * (0.99 - i * 0.012), -0.02 + i * 0.045, 0.95), { color: cabin.accent, rot: [0, 0, s * (0.15 + i * 0.12)], bevel: 0.004 });
     }
@@ -199,7 +190,7 @@ const BUILD: Record<ChassisId, Build> = {
   },
 
   // Jackal, a fighter with a head between high shoulders: the visor of a helmet, chest plates below, collars at the sides
-  sakal({ room, hull, lamps, dials, signals }, cabin, paint) {
+  sakal({ room, hull, lamps, signals }, cabin, paint) {
     shell(room, { window: [[1.02, -0.5], [1.02, -0.14], [1.0, 0.1], [0.93, 0.31], [0.46, 0.43], [0.36, 0.46], [0, 0.46]], frame: [0.05, 0.09], ribs: 0.04 }, cabin);
     dashboard(room, [[1.3, -0.165], [0.88, -0.168], [0.44, -0.168], [0.37, -0.196], [0.3, -0.196], [0.24, -0.172], [0, -0.172]], 0.018, cabin);
     // Keel of the chest in the middle, plates beside it
@@ -211,7 +202,7 @@ const BUILD: Record<ChassisId, Build> = {
         .hull(0.16, [[-1.95, -0.7], [-1.8, -0.14], [-1.5, 0.03], [-1.1, 0.07], [-1.1, -0.7]], s * 1.6, { color: paint.second, bevel: 0.03 })
         .hull(0.03, [[-1.84, -0.5], [-1.75, -0.19], [-1.5, -0.05], [-1.5, -0.5]], s * 1.51, { color: paint.main, bevel: 0.006 });
       for (let i = 0; i < 4; i++) hull.cylinder(0.018, 0.02, [s * 1.51, -0.13 - i * 0.12, -1.7 + i * 0.01], { color: METAL, sides: 6, rot: [0, 0, Math.PI / 2] });
-      gauge(room, lamps, dials, s < 0 ? 'heat' : 'speed', [s * 0.335, -0.252, -1.0], 0.04, cabin.frame, cabin.glow);
+      vent(room, [s * 0.335, -0.246, -1.0], 0.07, 0.068, cabin);
       room.box(0.045, 0.2, 0.02, [s * 0.345, -0.4, -1.02], { color: tone(cabin.panel, 1.35), bevel: 0.005 });
       for (let i = 0; i < 3; i++) lamps.box(0.022, 0.012, 0.004, [s * 0.345, -0.34 - i * 0.035, -1.006], { color: i === 1 ? 0xffa030 : cabin.glow });
       switches(room, lamps, [s * 0.645, -0.156, -0.99], 6, 0.05, cabin.glow);
@@ -254,7 +245,7 @@ const BUILD: Record<ChassisId, Build> = {
   },
 
   // Colossus, a small head sunk behind a collar of armour: a slit through a thick wall, plates of the chest and the collar around it
-  kolos({ room, hull, lamps, dials, signals }, cabin, paint) {
+  kolos({ room, hull, lamps, signals }, cabin, paint) {
     shell(room, { window: [[0.965, -0.5], [0.965, 0.26], [0.89, 0.41], [0, 0.41]], frame: [0.052, 0.12], reveal: 0.028, ribs: 0.06 }, cabin);
     dashboard(room, [[1.3, -0.125], [0.38, -0.128], [0.36, -0.15], [0.3, -0.15], [0.28, -0.138], [0, -0.138]], 0.02, cabin, tone(cabin.panel, 0.7));
     hull.hull(0.34, [[-2.3, -0.9], [-2.2, -0.31], [-1.5, -0.2], [-1.5, -0.9]], 0, { color: paint.second, nose: 0.7, bevel: 0.05 });
@@ -264,7 +255,7 @@ const BUILD: Record<ChassisId, Build> = {
         .hull(0.3, [[-2.2, -0.8], [-2.05, -0.08], [-1.75, 0.12], [-1.2, 0.18], [-1.2, -0.8]], s * 1.8, { color: paint.second, bevel: 0.06 })
         .hull(0.08, [[-2.1, -0.18], [-2.02, -0.07], [-1.76, 0.11], [-1.7, 0.04], [-1.94, -0.18]], s * 1.64, { color: paint.accent, bevel: 0.015 });
       for (let i = 0; i < 3; i++) hull.cylinder(0.035, 0.03, [s * 1.645, -0.26 - i * 0.14, -1.9], { color: METAL, sides: 6, rot: [0, 0, Math.PI / 2] });
-      gauge(room, lamps, dials, s < 0 ? 'heat' : 'speed', [s * 0.33, -0.215, -0.97], 0.046, cabin.frame, cabin.glow);
+      vent(room, [s * 0.33, -0.215, -0.97], 0.08, 0.085, cabin);
       // Pipes in the corners, rivets along the walls
       strut(room, [s * 0.925, 0.3, -0.9], [s * 0.925, -0.12, -0.9], 0.03, 0.03, 0x6a3a24);
       for (const y of [0.22, 0.02]) room.box(0.05, 0.02, 0.045, [s * 0.925, y, -0.9], { color: METAL, bevel: 0.005 });
@@ -284,7 +275,7 @@ const BUILD: Record<ChassisId, Build> = {
 
 /** Everything around the pilot that follows from the shape of the mech. The screens are added by `Cockpit`. */
 export function cabinParts(chassis: ChassisId, cabin: Cabin, paint: Paint): CabinParts {
-  const parts: CabinParts = { room: new ShapeBuilder(0.8), hull: new ShapeBuilder(2.4), lamps: new ShapeBuilder(), dials: [], signals: [] };
+  const parts: CabinParts = { room: new ShapeBuilder(0.8), hull: new ShapeBuilder(2.4), lamps: new ShapeBuilder(), signals: [] };
   BUILD[chassis](parts, cabin, paint);
   return parts;
 }

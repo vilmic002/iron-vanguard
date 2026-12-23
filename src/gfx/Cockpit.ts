@@ -6,7 +6,7 @@ import type { ChassisId } from '../sim/chassis';
 import { clamp, createRandom } from '../sim/vec';
 import type { WeaponSpec } from '../sim/weapons';
 import type { BiomeLook } from './biomes';
-import { bezel, cabinParts, strut, type Dial } from './cabins';
+import { bezel, cabinParts, strut } from './cabins';
 import { CABINS, NEAR, type Cabin, type MonitorId, type Screen } from './layouts';
 import type { Paint } from './mechShapes';
 import { ShapeBuilder } from './shapes';
@@ -108,17 +108,15 @@ export class Cockpit {
   private readonly sun: DirectionalLight;
   private readonly sunDir: Vector3;
   private time = 0;
-  /** Needles that turn, warning lights (heat, damage, missiles), and what goes dark with the power */
-  private readonly dials: { hand: Mesh; shows: Dial['shows'] }[] = [];
+  /** Warning lights: heat, damage, missiles */
   private readonly signals: MeshBasicMaterial[] = [];
-  private readonly glowing: MeshBasicMaterial[] = [];
   private readonly steel: MeshStandardMaterial;
   readonly cabin: Cabin;
   private readonly fighters = new Map<string, { group: Group; side: number; swing: Swing | null; sawing: number; out: number }>();
 
   constructor(chassis: ChassisId, paint: Paint, look: BiomeLook, environment: Texture, pictures: Record<MonitorId, HTMLCanvasElement>, portrait: Texture) {
     const cabin = (this.cabin = CABINS[chassis]);
-    const { room, hull, lamps, dials, signals } = cabinParts(chassis, cabin, paint);
+    const { room, hull, lamps, signals } = cabinParts(chassis, cabin, paint);
     const { map, normal } = armorSurface('plain');
     const metal = new MeshStandardMaterial({ map, normalMap: normal, vertexColors: true, roughness: 0.62, metalness: 0.35 });
     this.steel = metal;
@@ -150,14 +148,6 @@ export class Cockpit {
     // Cables along the walls
     for (const side of [-1, 1]) for (let i = 0; i < 3; i++) strut(room, [side * (0.99 + i * 0.02), -0.5, -0.86], [side * (0.985 + i * 0.015), 0.5, -0.8], 0.012, 0.012, i === 1 ? cabin.accent : BLACK);
 
-    const needle = new MeshBasicMaterial({ color: 0xff6030, toneMapped: false });
-    this.glowing.push(needle);
-    for (const d of dials) {
-      const hand = new Mesh(new PlaneGeometry(d.r * 0.09, d.r * 0.75).translate(0, d.r * 0.28, 0), needle);
-      hand.position.set(...d.at);
-      this.dials.push({ hand, shows: d.shows });
-      this.shell.add(hand);
-    }
     for (const [i, [sx, sy, sz]] of signals.entries()) {
       room.box(0.024, 0.017, 0.012, [sx, sy, sz - 0.007], { color: BLACK, bevel: 0.002 });
       const lamp = new Mesh(new PlaneGeometry(0.017, 0.01), new MeshBasicMaterial({ toneMapped: false }));
@@ -238,8 +228,8 @@ export class Cockpit {
     this.camera.updateProjectionMatrix();
   }
 
-  /** `heat` and `pace` are shares of what the mech bears; `power` from 0 to 1 lights the instruments; `damage` from 0 to 1 cracks the glass. */
-  update(world: Camera, s: { sway: number; shift: number; bump: number; jitter: number; turn: number; pitch: number; throttle: number; hot: boolean; heat: number; pace: number; hurt: boolean; missiles: boolean; power: number; damage: number; flash: number }, dt: number): void {
+  /** `power` from 0 to 1 lights the instruments; `damage` from 0 to 1 cracks the glass. */
+  update(world: Camera, s: { sway: number; shift: number; bump: number; jitter: number; turn: number; pitch: number; throttle: number; hot: boolean; hurt: boolean; missiles: boolean; power: number; damage: number; flash: number }, dt: number): void {
     this.time += dt;
     this.strike(dt);
     this.shell.position.set(s.shift - s.sway * 1.1 + s.jitter, s.bump + s.jitter, 0);
@@ -250,13 +240,7 @@ export class Cockpit {
     const blink = Math.sin(this.time * 9) > 0 ? 1 : 0.15;
     this.alarm.intensity = s.hot ? blink * 1.6 : 0;
     this.flash.intensity += (s.flash * 9 - this.flash.intensity) * Math.min(1, dt * 24);
-    // Needles need a moment, like real ones
-    for (const { hand, shows } of this.dials) {
-      const goal = 2.2 - clamp(shows === 'heat' ? s.heat : s.pace, 0, 1) * 4.4 * Math.min(1, s.power * 1.5);
-      hand.rotation.z += (goal - hand.rotation.z) * Math.min(1, dt * 6);
-    }
     [s.hot, s.hurt, s.missiles].forEach((on, i) => this.signals[i]!.color.setHex(i === 1 ? 0xffb030 : 0xff3018).multiplyScalar(on && s.power > 0.2 ? (i === 1 ? 1 : blink) * 1.5 : 0.1));
-    for (const m of this.glowing) m.color.setHex(0xff6030).multiplyScalar(0.15 + s.power * 0.85);
     this.panel.intensity = s.power * 0.4;
     for (const m of Object.values(this.screens)) m.color.setScalar(0.12 + s.power * 0.98);
     this.lamps.color = new Color(1.3, 1.3, 1.3).multiplyScalar(0.08 + s.power * 0.92);
