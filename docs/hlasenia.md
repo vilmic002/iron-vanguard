@@ -22,7 +22,8 @@ Príčina: zámer v kóde, nie chyba. `Hook.landing` (`src/sim/hook.ts`) hľadá
 
 Návrh:
 - Lano ťahá rovno k miestu zásahu a mech tam ostane visieť na stene.
-- Ľavá páčka hore: lezie vyššie, cez hranu sa vytiahne sám. Dole: spúšťa sa. Do strán: otáča sa.
+- Ľavá páčka hore a dole: navíja a spúšťa lano, najvyššie po miesto zásahu. Vyššie lezú len mechy, ktoré to vedia samy (hlásenie 4). Do strán: otáča sa.
+- Rýchlosť navíjania závisí od hmotnosti, ťažký mech ide hore citeľne pomalšie.
 - Trysky ho odrazia od steny. D-pad dole pustí lano; ak mieri na iné dosiahnuteľné miesto, vystrelí ho tam.
 - Zásah najviac asi 6 m pod hranou vytiahne mecha rovno hore ako dnes.
 - Displej pred výstrelom rozlíši `HANG` a `CLIMB`.
@@ -40,3 +41,28 @@ Návrh:
 - Pri mieste práce sa v strede obrazu ukáže výzva `D-PAD ←: SEND THE TEAM`.
 - Kódy a plány skopíruje aj mech, keď pri nich stojí, len pomalšie. Tím bude výhoda: je rýchlejší a hráč ho medzitým kryje.
 - D-pad ← patrí tímu len pri mieste práce alebo keď je vonku; inak otvorí velenie, ak je komu veliť.
+
+## 4. Lezenie po stenách: žiadna animácia, všetky mechy lezú rovnako
+
+Stav: čaká na pokyn. Hlásené 23. 12. 2026. Želanie používateľa: ľahké mechy lezú aj do strán, stredné len hore a dole, aj to ťažko, ťažké vôbec. Mechaniku treba lepšie premyslieť.
+
+Príčina:
+- `UnitModel` stav lezenia (`mech.cling`) vôbec nečíta, takže mech na stene len stojí v bežnej póze a posúva sa hore.
+- Na hrane ho `climb.ts` prenesie na strechu v jedinom kroku.
+- `CLIMB` má jednu rýchlosť pre všetkých: 6 m/s hore, 3,5 m/s do strán. Hmotnosť nehrá rolu. Lezie sa len pri plížení.
+
+Návrh podľa triedy:
+- Ľahké (Nightjar 20 t, Lynx 30 t): všetky smery, asi 7 m/s hore a 5 m/s do strán. Trysky ich odrazia od steny.
+- Stredné (Jackal 50 t): len hore a dole, asi 2,5 m/s, hlučne a s rastúcim teplom, ktoré obmedzí výšku. Múr pevnosti má 17 m, teda asi 7 s.
+- Ťažké (Condor 70 t, Colossus 95 t): nelezú. Hore sa dostanú lanom, keď zasiahnu miesto tesne pod hranou.
+- Ľahké lezú aj bez plíženia. S plížením pomalšie a ticho.
+- Lezenie sa začne až po krátkom zatlačení do steny, aby nezačalo omylom. Displej ukáže výzvu len mechu, ktorý to vie.
+- Ruky držia stenu: strieľať sa dá len zbraňami v trupe a hlave. Bez ruky sa liezť nedá.
+
+Návrh animácie:
+- Trup sa pritlačí k stene, ruky sa striedavo naťahujú hore a nohy sa zapierajú, v rytme skutočného pohybu.
+- Každý záber má zvuk a odletí pri ňom prach alebo iskry. Kabína sa pri ňom trhne.
+- Pri lezení do strán ruky a nohy prekračujú. Stredný mech lezie trhane, s pauzou po každom zábere.
+- Cez hranu sa mech prehupne viditeľným pohybom, bez preskoku.
+
+Dôsledok: v Dust Line rádio radí liezť každému. Text treba prispôsobiť mechu; ťažkým ostáva panel pri bráne, lano a pri pevnosti aj prasknutá stena alebo tvor v piesku.
