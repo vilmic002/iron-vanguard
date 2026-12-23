@@ -34,3 +34,21 @@ export function beside(p: Vec2, a: Vec2, b: Vec2): { distance: number; along: nu
   const along = clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz), 0, 1);
   return { distance: Math.hypot(p.x - a.x - dx * along, p.z - a.z - dz * along), along };
 }
+
+/** Rooms from a drawn map: each letter is a square of `cell` metres, and squares with the same letter grow together. The first row lies in the north. */
+export function drawn(map: readonly string[], west: number, north: number, cell: number, kinds: Record<string, Pick<Room, 'floor' | 'roof' | 'fall'>>): Room[] {
+  const rooms: Room[] = [];
+  const done = map.map((row) => [...row].map((c) => !kinds[c]));
+  map.forEach((row, j) => {
+    for (let i = 0; i < row.length; i++) {
+      if (done[j]![i]) continue;
+      const c = row[i]!;
+      let [w, h] = [1, 1];
+      while (row[i + w] === c && !done[j]![i + w]) w++;
+      while (map[j + h]?.slice(i, i + w) === c.repeat(w) && !done[j + h]!.slice(i, i + w).some(Boolean)) h++;
+      for (let k = j; k < j + h; k++) done[k]!.fill(true, i, i + w);
+      rooms.push({ west: west + i * cell, east: west + (i + w) * cell, north: north + j * cell, south: north + (j + h) * cell, ...kinds[c]! });
+    }
+  });
+  return rooms;
+}

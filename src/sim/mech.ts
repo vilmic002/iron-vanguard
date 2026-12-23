@@ -160,6 +160,9 @@ function walk(m: MechState, c: MechControls, u: Mobility, arena: Arena, dt: numb
       m.speed = clamp(m.speed, -most, most);
     }
     const drop = m.y - y;
+    // Nobody steps off a bridge or into deep water by mistake; those who want to go down jump.
+    if (drop > 6 && railed(arena, m)) continue;
+    if (arena.pools.length && drop > length * 1.3 && arena.drowned(m.x + (x / length) * 8, m.z + (z / length) * 8) && !arena.drowned(m.x, m.z)) continue;
     m.x = nx;
     m.z = nz;
     m.cycle += (Math.sign(distance) * length) / strideAt(u.chassis, m.speed);
@@ -170,6 +173,11 @@ function walk(m: MechState, c: MechControls, u: Mobility, arena: Arena, dt: numb
   }
   m.speed = 0;
 }
+
+const railed = (arena: Arena, m: MechState) => {
+  const h = arena.footing(m.x, m.z);
+  return h > arena.terrain.height(m.x, m.z) + 3 && Math.abs(h - m.y) < 0.5;
+};
 
 /** Whether a building or a wall is in the way. Moving out of one that already overlaps is allowed. */
 function blocked(arena: Arena, m: MechState, x: number, z: number, { radius, height }: Chassis): boolean {

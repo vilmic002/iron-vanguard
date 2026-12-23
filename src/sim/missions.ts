@@ -1,19 +1,20 @@
 import { t } from '../i18n';
-import { Arena, type BuildingKind, type BuildingSpec } from './arena';
+import { Arena, type BuildingSpec, type Pool } from './arena';
 import type { Battle, MissionScript } from './battle';
 import { VEHICLES, type ChassisId, type VehicleId } from './chassis';
 import type { Unit } from './unit';
 import { awake, rouse } from './sparring';
-import { defaultLoadout, type Loadout } from './loadout';
+import type { Loadout } from './loadout';
 import { cityBlocks } from './city';
-import { standing } from './infantry';
 import { Terrain, type BiomeId, type Flat, type Road } from './terrain';
+import { advance, around, at, count, drive, escort, left, near, nearest, staged, variant } from './stages';
 import { distance2d, type Vec2 } from './vec';
 import { BRIDGE, CORE, CROSSING, DATA as RECORDS, DOOR, HALL, VAULT, VAULT_BUILDINGS, YARD } from './vault';
+import { HIGHWATER } from './highwater';
 import type { WeaponId } from './weapons';
 import type { Works } from './works';
 
-export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber' | 'vault';
+export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber' | 'vault' | 'highwater';
 
 export interface MissionDef {
   id: MissionId;
@@ -39,110 +40,12 @@ export interface MissionDef {
   buildings: BuildingSpec[];
   /** A chasm, or rooms under the ground */
   works?: Works;
+  /** Water and molten rock */
+  pools?: Pool[];
+  /** Share of the usual damage that the enemy does, for missions that are much longer than others */
+  ease?: number;
   script(): MissionScript;
 }
-
-function variant(chassis: ChassisId, weapons: Record<string, WeaponId | null> = {}, armor = 1): Loadout {
-  const l = defaultLoadout(chassis);
-  // Others fight from farther away than the player's own Jackal.
-  if (chassis === 'sakal') Object.assign(l.weapons, { ra1: null, rt1: null, lt1: 'guided10' });
-  Object.assign(l.weapons, weapons);
-  l.armor *= armor;
-  return l;
-}
-
-const near = (b: Battle, p: Vec2, r: number) => distance2d(b.player.mech, p) < r;
-const at = (kind: BuildingKind, x: number, z: number, o: Omit<BuildingSpec, 'kind' | 'x' | 'z'> = {}): BuildingSpec => ({ kind, x, z, ...o });
-
-// ---- Stages ---------------------------------------------------------------------------------
-
-/** A mission is a row of stages; there is always exactly one main goal. */
-interface Stage {
-  text: string;
-  /** Radio message at its beginning */
-  say?: string;
-  marker?: Vec2 | ((b: Battle) => Vec2 | null);
-  /** Seconds of rest before it begins */
-  delay?: number;
-  begin?(b: Battle): void;
-  update?(b: Battle, dt: number): void;
-  progress?(b: Battle): string;
-  done(b: Battle): boolean;
-  /** The chance is gone, and the mission goes on without it. */
-  missed?(b: Battle): boolean;
-  /** Runs once when it is over. */
-  after?(b: Battle): void;
-}
-
-function staged(list: Stage[], also: { start?(b: Battle): void; update?(b: Battle, dt: number, stage: number): void } = {}): MissionScript {
-  let index = 0;
-  let open = false;
-  let wait = 0;
-  const id = () => `s${index}`;
-  const begin = (b: Battle) => {
-    const s = list[index]!;
-    open = true;
-    s.begin?.(b);
-    b.addObjective({ id: id(), text: s.text, marker: typeof s.marker === 'function' ? s.marker(b) : (s.marker ?? null), step: index + 1, steps: list.length });
-    if (s.say) b.radio(s.say);
-  };
-  return {
-    start(b) {
-      begin(b);
-      also.start?.(b);
-    },
-    update(b, dt) {
-      also.update?.(b, dt, index);
-      if (b.phase !== 'fighting') return;
-      const s = list[index]!;
-      if (!open) {
-        wait -= dt;
-        if (wait <= 0) begin(b);
-        return;
-      }
-      s.update?.(b, dt);
-      const o = b.objective(id());
-      if (typeof s.marker === 'function') o.marker = s.marker(b);
-      if (s.progress) o.progress = s.progress(b);
-      const done = s.done(b);
-      if (!done && !s.missed?.(b)) return;
-      b.settle(id(), done ? 'done' : 'failed');
-      s.after?.(b);
-      index++;
-      open = false;
-      if (index === list.length) {
-        index--;
-        open = true;
-        b.finish('won');
-      } else wait = list[index]!.delay ?? 2;
-    },
-  };
-}
-
-/** Machines and squads with a tag that still fight; a squad with one or two people left has given up. */
-const left = (b: Battle, tag: string) => b.hostiles(tag).length + b.infantry.of(1, tag).filter((s) => standing(s) > 2).length;
-const count = (tag: string) => (b: Battle) => t('{0} left', left(b, tag));
-/** Whoever with this tag is nearest to the player */
-const nearest = (tag: string, otherwise: Vec2 | null = null) => (b: Battle): Vec2 | null => {
-  const list = [...b.hostiles(tag).map((u) => u.mech), ...b.infantry.of(1, tag).filter((s) => standing(s) > 2)];
-  const p = list.sort((x, y) => distance2d(x, b.player.mech) - distance2d(y, b.player.mech))[0];
-  return p ? { x: p.x, z: p.z } : otherwise;
-};
-/** A place to hold; once only stragglers are left, wherever the nearest of them is. */
-const around = (tag: string, place: Vec2) => (b: Battle): Vec2 => (left(b, tag) > 0 && left(b, tag) <= 2 ? nearest(tag, place)(b)! : place);
-/** Ordinary machines that go with the player's mech. */
-function escort(b: Battle, kinds: VehicleId[], at: Vec2): void {
-  kinds.forEach((kind, i) => {
-    b.addVehicle(0, kind, { x: at.x + (i - kinds.length / 2) * 16, z: at.z }, { tag: 'company' }).ai!.leader = b.player;
-  });
-}
-/** Send the squads of the company on. */
-function advance(b: Battle, way: Vec2[]): void {
-  b.infantry.of(0, 'company').forEach((s, i) => {
-    s.route = way.map((p) => ({ x: p.x + ((i % 3) - 1) * 9, z: p.z + (i >> 1) * 8 }));
-  });
-}
-const drive = (u: Unit, way: Vec2[], pace: number) => Object.assign(u.ai!, { patrol: way, leg: 0, pace });
 
 // ---- Desert: raid ---------------------------------------------------------------------------
 
@@ -993,6 +896,7 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
     flats: [{ x: 0, z: 690, radius: 60, level: 20 }], roads: [], works: VAULT, buildings: VAULT_BUILDINGS,
     script: vault,
   },
+  highwater: HIGHWATER,
   arena: {
     id: 'arena', name: 'Crater', place: 'Lunar arena', type: 'Survival', biome: 'moon', threat: 1, pay: 450_000,
     brief: 'Endless waves of opponents in low gravity, where jump jets carry you much further. The pay grows with every mech destroyed. No wingman.',
@@ -1002,9 +906,9 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   },
 };
 /** Missions with pay; the training stands apart. */
-export const MISSION_IDS: MissionId[] = ['canyon', 'timber', 'icefield', 'harbor', 'valley', 'vault', 'arena'];
+export const MISSION_IDS: MissionId[] = ['canyon', 'timber', 'icefield', 'harbor', 'valley', 'vault', 'highwater', 'arena'];
 
-export const createArena = (m: MissionDef) => new Arena(new Terrain(m.biome, m.seed, m.flats, m.roads, m.size, m.works), m.buildings);
+export const createArena = (m: MissionDef) => new Arena(new Terrain(m.biome, m.seed, m.flats, m.roads, m.size, m.works), m.buildings, m.pools);
 
 export function wingmanLoadout(m: MissionDef): Loadout | null {
   return m.wingman ? { ...variant(m.wingman), paint: 1 } : null;

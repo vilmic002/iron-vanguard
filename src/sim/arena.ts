@@ -64,6 +64,8 @@ export interface BuildingSpec extends Vec2 {
   deep?: number;
   /** Direction in which it always falls and stays lying as a bridge */
   falls?: number;
+  /** Part of a road: mechs walk over it as if it were land. */
+  bridge?: boolean;
 }
 
 export interface Building extends Vec3 {
@@ -109,7 +111,7 @@ export interface Pool {
   /** Where the level is going, and how fast in metres per second */
   goal: number;
   rate: number;
-  /** Mechs walk on the bottom however deep it is. */
+  /** The sea: mechs walk on the bottom however deep it is. Rooms below it stay dry. */
   dive?: boolean;
 }
 
@@ -175,7 +177,7 @@ export class Arena {
       const h = b.h * tall;
       return {
         id, kind: s.kind, name: b.name, turned, yaw, cos, sin, hangs: s.kind === 'deck', x: s.x, y: s.top === undefined ? Math.min(...corners) : s.top - h, z: s.z, w, d, h, wide, tall, deep,
-        hp, maxHp: hp, team: s.team ?? null, tag: s.tag ?? '', dead: false, open: s.open ?? false, falls: s.falls ?? null, lying: null, bridge: false,
+        hp, maxHp: hp, team: s.team ?? null, tag: s.tag ?? '', dead: false, open: s.open ?? false, falls: s.falls ?? null, lying: null, bridge: s.bridge ?? false,
       };
     });
     this.seen = new Uint32Array(this.buildings.length + SPARE);
@@ -220,7 +222,7 @@ export class Arena {
   }
 
   pool(x: number, z: number): Pool | null {
-    for (const p of this.pools) if (x >= p.west && x <= p.east && z >= p.north && z <= p.south) return p;
+    for (const p of this.pools) if (x >= p.west && x <= p.east && z >= p.north && z <= p.south && !(p.dive && this.terrain.room(x, z))) return p;
     return null;
   }
 
@@ -478,7 +480,7 @@ export class Arena {
   }
 
   /** Too deep to walk through, or molten rock */
-  private drowned(x: number, z: number): boolean {
+  drowned(x: number, z: number): boolean {
     const p = this.pool(x, z);
     return p !== null && !p.dive && p.level - this.terrain.height(x, z) > (p.kind === 'lava' ? 0.3 : WADE);
   }

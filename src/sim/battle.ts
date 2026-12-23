@@ -1846,6 +1846,9 @@ export class Battle {
     if (!this.arena.inside(x, z) || this.arena.obstacle(x, z, m.y, u.chassis.radius) || this.arena.cramped(x, z, m.y, u.chassis.radius, u.chassis.height)) return;
     const y = this.arena.ground(x, z, m.y);
     if (y - m.y > MAX_SLOPE * Math.hypot(dx, dz) + 0.05) return;
+    // Nobody is pushed off a shore into deep water.
+    const far = 8 / (Math.hypot(dx, dz) || 1);
+    if (this.arena.pools.length && !m.airborne && this.arena.drowned(m.x + dx * far, m.z + dz * far) && !this.arena.drowned(m.x, m.z)) return;
     m.x = x;
     m.z = z;
     if (!m.airborne) m.y = y;

@@ -23,6 +23,8 @@ export const CREW = {
   heal: 11,
   /** Armor that they weld back on each second while the mech stands still, and how much of it they carry */
   repair: 2.2, plates: 170,
+  /** After this many seconds on the way back they turn up beside the mech, whatever river lies between */
+  patience: 22,
 } as const;
 
 /** Engineers who go through the land with the player: they ride on the mech, get off where there is work, and come back. */
@@ -34,10 +36,11 @@ export class Crew {
   private clock = 0;
   private healing = 0;
   private lull = 0;
+  private away = 0;
 
   constructor(readonly squad: Squad) {
     this.size = squad.soldiers.length;
-    Object.assign(squad, { pace: CREW.pace, grit: 0.55 });
+    Object.assign(squad, { pace: CREW.pace, grit: 0.82 });
   }
 
   get count(): number {
@@ -103,6 +106,11 @@ export class Crew {
       squad.z = player.mech.z;
       this.tend(b, dt);
       return;
+    }
+    this.away = this.order === 'come' && distance2d(squad, player.mech) > 30 ? this.away + dt : 0;
+    if (this.away > CREW.patience && !player.mech.airborne) {
+      const back = { x: player.mech.x + Math.sin(player.mech.heading) * 11, z: player.mech.z + Math.cos(player.mech.heading) * 11 };
+      this.put(b, b.arena.obstacle(back.x, back.z, player.mech.y, 1.5) ? player.mech : back);
     }
     const goal = this.order === 'work' ? this.site : this.order === 'come' ? player.mech : null;
     if ((this.clock -= dt) <= 0) {

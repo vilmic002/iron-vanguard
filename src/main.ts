@@ -21,6 +21,7 @@ import { defaultLoadout, type Loadout } from './sim/loadout';
 import { BOMBS, SUPPORT_CHARGES, type SupportId } from './sim/abilities';
 import { MISSIONS, createArena, wingmanLoadout, type MissionId } from './sim/missions';
 import { along, bearing, distance2d, type Vec2 } from './sim/vec';
+import { levelFor } from './sim/tactics';
 import { alive, condition } from './sim/unit';
 import { Benchmark, lines, verdicts, type Load } from './ui/Benchmark';
 import { populate, sustain } from './sim/crowd';
@@ -192,7 +193,7 @@ async function launch(id: MissionId, trial?: Loadout, test: Benchmark | null = n
   arena.climb(0, 0);
   const battle = new Battle({
     arena, loadout: structuredClone(loadout), start: place?.at ?? mission.start, heading: mission.heading, script: test ? { start() {}, update() {} } : mission.script(),
-    enemyPower: DIFFICULTIES[save.difficulty]!.power, seed: test ? 1 : Date.now() % 1e9, assist: settings.assist,
+    enemyPower: DIFFICULTIES[save.difficulty]!.power * (mission.ease ?? 1), tactics: levelFor(DIFFICULTIES[save.difficulty]!.power), seed: test ? 1 : Date.now() % 1e9, assist: settings.assist,
   });
   const wing = test ? null : settings.wingman || id === 'training' ? wingmanLoadout(mission) : null;
   if (wing) {
