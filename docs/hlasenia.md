@@ -28,3 +28,15 @@ Návrh:
 - Displej pred výstrelom rozlíši `HANG` a `CLIMB`.
 - Zo steny sa dá strieľať.
 - Ťahanie blokov, strhávanie veží a priťahovanie nepriateľov ostáva, kým používateľ nepovie inak.
+
+## 3. Dust Line: hráč nevie, načo má tím
+
+Stav: čaká na pokyn. Hlásené 23. 12. 2026 otázkou „Načo mi tu ten team vôbec je?“
+
+Príčina: ani zadanie misie, ani rádio v Dust Line tím nespomenú (v High Water áno). Úloha znie `Copy the gate codes`, ale kým tím žije, kódy aj plány skopíruje iba on; hráč to môže urobiť sám až po jeho smrti (`labour` v `src/sim/stages.ts`). Kým tím žije, D-pad ← patrí jemu, takže tankom a vrtuľníkom zo základní sa nedá velieť zhora (`src/main.ts`).
+
+Návrh:
+- Tím predstaví zadanie misie aj rádio na začiatku.
+- Pri mieste práce sa v strede obrazu ukáže výzva `D-PAD ←: SEND THE TEAM`.
+- Kódy a plány skopíruje aj mech, keď pri nich stojí, len pomalšie. Tím bude výhoda: je rýchlejší a hráč ho medzitým kryje.
+- D-pad ← patrí tímu len pri mieste práce alebo keď je vonku; inak otvorí velenie, ak je komu veliť.
