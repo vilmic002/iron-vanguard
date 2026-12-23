@@ -1,4 +1,4 @@
-import { defaultSets, type Sets } from './sets';
+import { GROUPS, defaultSets, type Sets } from './sets';
 import { t } from '../i18n';
 import { CHASSIS, type Chassis, type ChassisId, type Hardpoint } from './chassis';
 import { WEAPONS, WEAPON_IDS, weapon, type WeaponId } from './weapons';
@@ -92,6 +92,25 @@ const PRESETS: Record<ChassisId, Preset> = {
 export function defaultLoadout(chassis: ChassisId): Loadout {
   const preset = structuredClone(PRESETS[chassis]);
   return { ...preset, sets: defaultSets(preset.weapons), paint: 0 };
+}
+
+/** Viliam's Condor, which the player starts with. The preset stays as it is, because enemies and the performance test use it. */
+const PLAYER_CONDOR: Omit<Loadout, 'paint'> = {
+  chassis: 'kondor', engine: 2, armor: 12.5, sinks: 2, jets: 2, modules: [], tools: ['strike', 'mines'],
+  weapons: { ra1: 'pulse', ra2: 'gun', la1: 'laserL', la2: 'gun', rt1: 'rockets6', lt1: 'rockets6', ct1: 'flame' },
+  sets: [{ 1: 'ra2', 2: 'la2', 3: 'ct1', 4: 'lt1' }, { 1: 'la1', 2: 'lt1', 3: 'rt1', 4: 'ra1' }],
+};
+
+/** What a mech of the player carries until they change it */
+export const playerLoadout = (chassis: ChassisId): Loadout =>
+  chassis === 'kondor' ? { ...structuredClone(PLAYER_CONDOR), paint: 0 } : defaultLoadout(chassis);
+
+/** Whether two loadouts of the same mech carry the same, whatever their paint */
+export function sameKit(a: Loadout, b: Loadout): boolean {
+  const kit = (l: Loadout) => JSON.stringify([
+    l.engine, l.armor, l.sinks, l.jets, l.modules, l.tools, l.sets.map((s) => GROUPS.map((g) => s[g])), CHASSIS[l.chassis].hardpoints.map((h) => l.weapons[h.id] ?? null),
+  ]);
+  return a.chassis === b.chassis && kit(a) === kit(b);
 }
 
 /** Loadouts from before the tool wheel: devices were modules, and every mech had an air strike and mines. */

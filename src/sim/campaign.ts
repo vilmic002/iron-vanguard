@@ -1,6 +1,6 @@
 import type { Battle } from './battle';
 import { CHASSIS, CHASSIS_IDS, SECTIONS, type ChassisId } from './chassis';
-import { defaultLoadout, modernize, problems, type Loadout } from './loadout';
+import { defaultLoadout, modernize, playerLoadout, problems, sameKit, type Loadout } from './loadout';
 import { defaultSets, tidy } from './sets';
 import { MISSIONS, type MissionDef, type MissionId } from './missions';
 
@@ -14,6 +14,8 @@ export interface Save {
   version: 2;
   credits: number;
   owned: ChassisId[];
+  /** The mechs that were paid for, kept for the day when mechs are bought again */
+  bought?: ChassisId[];
   current: ChassisId;
   loadouts: Record<ChassisId, Loadout>;
   completed: Partial<Record<MissionId, number>>;
@@ -26,7 +28,7 @@ const OLD_KOLOS = '[{"1":"la1","2":"ra2","3":"la2","4":"lt1"},{"1":"la1","2":"ra
 export function newSave(): Save {
   return {
     version: 2, credits: 6_000_000, owned: ['rys', 'sakal'], current: 'sakal',
-    loadouts: Object.fromEntries(CHASSIS_IDS.map((id) => [id, defaultLoadout(id)])) as Record<ChassisId, Loadout>,
+    loadouts: Object.fromEntries(CHASSIS_IDS.map((id) => [id, playerLoadout(id)])) as Record<ChassisId, Loadout>,
     completed: {}, difficulty: 1,
   };
 }
@@ -42,7 +44,7 @@ export function parseSave(text: string | null): Save {
       // Test versions once had more places on the Condor.
       l.tools.length = Math.min(l.tools.length, CHASSIS[l.chassis].toolSlots);
     }
-    for (const id of CHASSIS_IDS) if (s.loadouts[id]?.chassis !== id || problems(s.loadouts[id]).includes('Invalid loadout')) s.loadouts[id] = defaultLoadout(id);
+    for (const id of CHASSIS_IDS) if (s.loadouts[id]?.chassis !== id || problems(s.loadouts[id]).includes('Invalid loadout')) s.loadouts[id] = playerLoadout(id);
     for (const l of Object.values(s.loadouts)) {
       // Saves from before the weapon sets had groups of weapons instead.
       for (const old of ['groups', 'chain']) delete (l as unknown as Record<string, unknown>)[old];
@@ -58,8 +60,18 @@ export function parseSave(text: string | null): Save {
   }
 }
 
-/** Every mech without paying, the ones already owned included. */
+/** Mechs are not bought while the game is being tested: every one is there from the start. `false` brings the shop back. */
+export const ALL_MECHS = true;
+
+/** Every mech without paying. Whoever did not have the Condor yet finds it chosen and ready. */
 export function ownAll(s: Save): void {
+  if (CHASSIS_IDS.every((id) => s.owned.includes(id))) return;
+  s.bought ??= s.owned;
+  if (!s.owned.includes('kondor')) {
+    s.current = 'kondor';
+    const { kondor } = s.loadouts;
+    if (sameKit(kondor, defaultLoadout('kondor'))) s.loadouts.kondor = { ...playerLoadout('kondor'), paint: kondor.paint };
+  }
   s.owned = [...CHASSIS_IDS];
 }
 
