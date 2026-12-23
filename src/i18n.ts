@@ -279,7 +279,7 @@ export const SLOVAK: Record<string, string> = {
   "hold: performance": "podržať: výkon",
   "cockpit / outside view": "kokpit / pohľad zvonka",
   "select target": "vybrať cieľ",
-  "hold: the one you aim at": "podržať: ten, na koho mieriš",
+  "hold: enemy, building": "podržať: nepriateľ, budova",
   "Nobody in the reticle.": "V zameriavači nikto nie je.",
   "hold: jump jets": "podržať: skokové motory",
   "Right stick": "Pravá páčka",

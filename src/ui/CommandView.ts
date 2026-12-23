@@ -91,12 +91,24 @@ export function paintCommand(pen: Pen, b: Battle, v: CommandView, project: (p: V
     drone.box(u, contact ?? u.mech, u.team === 1 ? RED : chosen.has(u) ? '#fff' : BLUE, u.player ? 'YOU' : u.name, u.player || chosen.has(u));
   }
 
+  // The building that the player has marked
+  const { structure } = b;
+  if (structure) {
+    const corners = ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([i, j]): Vec2 => {
+      const [p, q] = [i * (structure.w / 2 + 2), j * (structure.d / 2 + 2)];
+      return { x: structure.x + p * structure.cos + q * structure.sin, z: structure.z - p * structure.sin + q * structure.cos };
+    });
+    drone.path(corners, RED, 2, true, 'rgba(255,83,64,.14)');
+    const q = drone.ground(structure, structure.h + 6);
+    if (q) pen.text(structure.name, ...q, 8.5, RED, 'center', true);
+  }
+
   // The order that is being given
   const [x, y] = [w / 2, h / 2];
   const order = intent(b, v);
   const color = TONE[order.kind];
   const foe = order.target ?? order.building;
-  const name = order.target ? t(order.target.name) : order.building ? t('BUILDING') : '';
+  const name = order.target ? t(order.target.name) : order.building ? t(order.building.name) : '';
   if (foe) {
     const r = order.target ? order.target.chassis.radius + 7 : Math.max(order.building!.w, order.building!.d) * 0.6;
     drone.path(ring(order.at, r + Math.sin(clock * 6)), RED, 2.4);
@@ -194,6 +206,7 @@ export function paintCommand(pen: Pen, b: Battle, v: CommandView, project: (p: V
     c.strokeRect(px - 3.5, py - 3.5, 7, 7);
   }
   for (const k of b.contacts.list) dot(k, RED, 1.5);
+  if (structure) dot(structure, RED, 2.6);
   for (const u of roster) dot(u.mech, chosen.has(u) ? '#fff' : BLUE, 1.8);
   dot(b.player.mech, GREEN, 2);
   const [cx, cy] = spot(v);

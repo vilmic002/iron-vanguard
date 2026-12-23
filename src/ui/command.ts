@@ -51,8 +51,8 @@ export function openCommand(b: Battle): CommandView | null {
   const { player } = b;
   if (b.phase !== 'fighting' || player.deadFor !== null || !b.lance.roster(b).length) return null;
   const { target, mech } = player;
-  // The selected enemy lies under the cursor at once: one more press sends them at it.
-  const contact = target && b.contacts.get(target);
+  // The marked building or the selected enemy lies under the cursor at once: one more press sends them at it.
+  const contact = b.pointed && b.structure ? b.structure : target && b.contacts.get(target);
   const view = contact && distance2d(contact, mech) > 20 ? bearing(mech, contact) : mech.heading + mech.torsoYaw;
   const at = contact ?? { x: mech.x - Math.sin(view) * 60, z: mech.z - Math.cos(view) * 60 };
   return { x: at.x, z: at.z, view, near: 0.45, open: 0, kind: 'move', drag: null };
@@ -64,7 +64,7 @@ export function under(b: Battle, v: Flight): Goal {
   const reach = 24 - v.near * 10;
   const contact = b.contacts.list.map((c) => ({ c, d: distance2d(c, at) })).filter(({ d }) => d < reach).sort((p, q) => p.d - q.d)[0]?.c;
   if (contact) return { at: { x: contact.x, z: contact.z }, target: contact.unit, building: null };
-  const building = b.arena.buildings.find((x) => x.team === 1 && !x.dead && covers(x, at.x, at.z, 2)) ?? null;
+  const building = b.arena.buildings.find((x) => (x.team === 1 || x === b.structure) && !x.dead && covers(x, at.x, at.z, 2)) ?? null;
   return { at: building ? { x: building.x, z: building.z } : at, target: null, building };
 }
 
@@ -132,11 +132,11 @@ export function pressCommand(v: CommandView, b: Battle, pressed: ReadonlySet<num
   return by ? 'move' : null;
 }
 
-/** From one known enemy to the next, then over the goals of the mission */
+/** From the marked building to one known enemy after the other, then over the goals of the mission */
 function after(b: Battle, v: Vec2): Vec2 | null {
   const { mech } = b.player;
   const enemies = b.contacts.list.map((c): Vec2 => ({ x: c.x, z: c.z })).sort((p, q) => distance2d(p, mech) - distance2d(q, mech));
   const goals = b.objectives.flatMap((o) => (o.state === 'active' && o.marker ? [o.marker] : []));
-  const list = [...enemies, ...goals];
+  const list = [...(b.structure ? [{ x: b.structure.x, z: b.structure.z }] : []), ...enemies, ...goals];
   return list[(list.findIndex((p) => distance2d(p, v) < 4) + 1) % list.length] ?? null;
 }

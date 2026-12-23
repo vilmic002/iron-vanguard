@@ -1,6 +1,8 @@
 import type { Group } from './sets';
 import { createAi, velocity } from './ai';
 import { Lance } from './lance';
+import { lookedAt, standsThere } from './landmark';
+import { t } from '../i18n';
 import { MAX_SLOPE, covers, type Arena, type Building } from './arena';
 import { CHASE, cameraPose, type CameraMode } from './camera';
 import { SECTION_NAMES, VEHICLES, type ChassisId, type SectionId, type VehicleId } from './chassis';
@@ -201,6 +203,11 @@ export class Battle {
   /** Unit or building under the reticle and the distance to whatever is there. */
   aimed: Unit | null = null;
   aimedBuilding: Building | null = null;
+  /** Somebody of one's own side under the reticle, where no enemy is: a machine, or people on foot */
+  aimedFriend: Unit | 'squad' | null = null;
+  /** Building that the player has marked, and whether that was the last thing chosen */
+  structure: Building | null = null;
+  pointed = false;
   aimDistance = 0;
   readonly random: Random;
   readonly record = {
@@ -528,6 +535,7 @@ export class Battle {
    */
   selectTarget(): void {
     const { player } = this;
+    this.pointed = false;
     const going = this.time < this.cycle.until;
     if (!going && this.aimed && this.aimed !== player.target) {
       this.contacts.report(this.aimed, true);
@@ -559,7 +567,10 @@ export class Battle {
     return this.time < this.cycle.until ? { index: this.cycle.index + 1, count: this.cycle.list.length } : null;
   }
 
-  /** The enemy in the middle of the view, or right beside it, whatever the present target or its turn in the order of X. */
+  /**
+   * The enemy in the middle of the view, or right beside it, whatever the present target or its turn in the order of X.
+   * Where the reticle lies on a building and on no enemy, that building is marked.
+   */
   selectAimed(): void {
     const pose = cameraPose(this.player.mech, this.player.chassis, this.cameraMode, this.arena);
     const cone = this.precise ? 0.04 : 0.14;
@@ -570,14 +581,30 @@ export class Battle {
       })
       .filter(({ u, off, clear }) => off < cone && (clear || this.contacts.get(u) !== null))
       // Whoever can be seen comes before those behind a hill, and the front one before those behind it.
-      .sort((p, q) => Number(q.clear) - Number(p.clear) || p.off - q.off || p.far - q.far)[0]?.u;
+      .sort((p, q) => Number(q.clear) - Number(p.clear) || p.off - q.off || p.far - q.far)[0];
+    const place = lookedAt(this.arena, pose, direction(pose.yaw, pose.pitch));
+    if (place && (!found || (place.exact && !(found.clear && found.off < 0.04)))) {
+      this.point(place.building);
+      return;
+    }
     if (!found) {
       this.events.push({ type: 'denied', text: 'Nobody in the reticle.' });
       return;
     }
     this.cycle.until = 0;
-    this.contacts.report(found, true);
-    this.setTarget(found);
+    this.pointed = false;
+    this.contacts.report(found.u, true);
+    this.setTarget(found.u);
+  }
+
+  /** Mark a building, for oneself and for orders; the same one again takes the mark away. */
+  private point(building: Building): void {
+    const on = !(this.pointed && this.structure === building);
+    this.cycle.until = 0;
+    this.structure = on ? building : null;
+    this.pointed = on;
+    if (on) this.setTarget(null);
+    this.events.push({ type: 'notice', text: on ? t('{0} marked', t(building.name)) : 'MARK REMOVED' });
   }
 
   /** Tag the enemy nearest to the reticle for good, or take the tag away again. */
@@ -1115,6 +1142,7 @@ export class Battle {
     else this.move(u, controls, dt);
     // Whoever has not been noticed for a while cannot stay selected.
     if (u.target && (!alive(u.target) || (!u.ai && !this.contacts.get(u.target)))) this.setTarget(null);
+    if (this.structure && !standsThere(this.structure)) [this.structure, this.pointed] = [null, false];
     this.aimPlayer();
     this.spot(dt);
     if (!u.target && this.aimed) {
@@ -1323,6 +1351,9 @@ export class Battle {
       distance = trunk.distance;
       this.aimedBuilding = null;
     }
+    this.aimedFriend = this.aimed ? null : (this.units.filter((u) => u.team === 0 && !u.player && alive(u) && u.hologram === null)
+      .map((u) => ({ u, far: rayUnit(origin, dir, distance, u, AIM_PAD) })).filter((e) => e.far !== null).sort((p, q) => p.far! - q.far!)[0]?.u
+      ?? (this.infantry.ray(origin, dir, distance, 1) === null ? null : 'squad'));
     this.aimDistance = distance + (this.cameraMode === 'chase' ? 5 : 3);
     this.player.aim = along(origin, dir, distance);
     this.assisted = null;

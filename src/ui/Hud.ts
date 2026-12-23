@@ -4,6 +4,7 @@ import { LENS } from '../gfx/World';
 import { FLYOVER, INTRO, DROP, BOOT, REPORTS } from '../gfx/cinema';
 import { CABINS, MONITORS, type Layout, type MonitorId } from '../gfx/layouts';
 import { dyed, type Shape } from '../gfx/silhouette';
+import type { Building } from '../sim/arena';
 import { BARRAGE, BOMBS, DECOY, MINES, SPECIALS, SUPPORT, SUPPORT_CHARGES, type SupportId } from '../sim/abilities';
 import { FADE, SCAN, type Contact } from '../sim/contacts';
 import { chart } from './chart';
@@ -50,6 +51,8 @@ dye(CABINS.sakal.ink);
 const AMBER = '#ffc04a';
 const RED = '#ff5340';
 const BLUE = '#7cc8ff';
+/** The cross over one's own side; the ink of some cockpits is a light blue itself. */
+const FRIEND = '#2a48ff';
 const FONT = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 
 /** Pixels of the cockpit screens for each point of an iPhone display. */
@@ -476,6 +479,11 @@ export class Hud {
         const [x, y, near] = spot(p);
         if (near) c.fillRect(x - 1.2, y - 1.2, 2.4, 2.4);
       }
+    }
+    if (b.structure) {
+      const [x, y] = spot(b.structure);
+      this.line(RED, 1.4, x - 4, y - 4, x + 4, y - 4, x + 4, y + 4, x - 4, y + 4, x - 4, y - 4);
+      this.line('#fff', 1.2, x - 7, y, x, y - 7, x + 7, y, x, y + 7, x - 7, y);
     }
     // Radars, and the field in which each guard notices the player as he moves now
     const seen = signature(player);
@@ -1019,6 +1027,11 @@ export class Hud {
       for (const [i, j] of [[0, -2], [-2, 1.4], [2, 1.4]] as const) c.fillRect(x + i - 0.9, y + j - 0.9, 1.8, 1.8);
     }
     b.contacts.list.forEach(named);
+    if (b.structure) {
+      const [x, y] = spot(b.structure);
+      this.line('#fff', 1.4, x - 9, y, x, y - 9, x + 9, y, x, y + 9, x - 9, y);
+      this.text(b.structure.name, x, y - 14, 9, RED, 'center', true);
+    }
     for (const u of b.units) {
       if (u.team !== 0 || !alive(u)) continue;
       const [x, y] = spot(u.mech);
@@ -1096,7 +1109,8 @@ export class Hud {
     const { c } = this;
     const { target } = b.player;
     if (!target || !alive(target)) {
-      this.panel(r, 'NO TARGET', DIM);
+      if (b.structure) this.structurePanel(r, b, b.structure);
+      else this.panel(r, 'NO TARGET', DIM);
       return;
     }
     const contact = b.contacts.get(target);
@@ -1128,6 +1142,40 @@ export class Hud {
     if (b.player.mounts.some((m) => m.spec.shot === 'guided' && mountAlive(b.player, m))) {
       const locked = b.player.lock >= 1;
       this.bar(box.x + 46, y - 2, r.w - 96, 4, b.player.lock, locked ? RED : AMBER);
+    }
+  }
+
+  /** The marked building: its outline, what is left of it, and who could be sent there. */
+  private structurePanel(r: Rect, b: Battle, s: Building): void {
+    const { c } = this;
+    this.panel(r, t(s.name).toUpperCase(), RED);
+    const [mid, foot] = [r.x + r.w / 2, r.y + 15 + (r.h - 58) * 0.88];
+    const k = Math.min((r.w * 0.62) / Math.max(s.w, s.d), ((r.h - 58) * 0.72) / s.h, 6);
+    const [w, h, d] = [(s.w * k) / 2, s.h * k, Math.min(12, s.d * k * 0.3)];
+    c.fillStyle = 'rgba(255,83,64,.16)';
+    c.fillRect(mid - w, foot - h, w * 2, h);
+    this.line(RED, 1.5, mid - w, foot, mid - w, foot - h, mid + w, foot - h, mid + w, foot, mid - w, foot);
+    this.line(RED, 1.2, mid - w, foot - h, mid - w + d, foot - h - d, mid + w + d, foot - h - d, mid + w + d, foot - d, mid + w, foot);
+    this.line(RED, 1.2, mid + w, foot - h, mid + w + d, foot - h - d);
+    const left = s.hp / s.maxHp;
+    const low = r.y + r.h - 7;
+    if (!b.crew?.count && !b.sparring && b.lance.roster(b).length) this.text('D-PAD ←: SEND YOUR UNITS', mid, low - 26, Math.min(9, r.w / 15.5), AMBER, 'center', true);
+    this.bar(r.x + 6, low - 14, r.w - 12, 4, left, this.health(left));
+    this.text(`${Math.round(distance2d(b.player.mech, s))} m`, r.x + 5, low, 9.5, GREEN);
+    this.text(`${Math.ceil(left * 100)} %`, r.x + r.w - 5, low, 9.5, this.health(left), 'right', true);
+  }
+
+  /** Do not shoot: a circle and a slanting cross that reaches beyond it. */
+  private crossed(x: number, y: number): void {
+    const { c } = this;
+    const R = 21;
+    for (const [color, more] of [['rgba(255,255,255,.35)', 1.4], [FRIEND, 0]] as const) {
+      c.strokeStyle = color;
+      c.lineWidth = 1.7 + more;
+      c.beginPath();
+      c.arc(x, y, R, 0, 7);
+      c.stroke();
+      for (const i of [1, -1]) this.line(color, 3.2 + more, x - R, y - i * R, x + R, y + i * R);
     }
   }
 
@@ -1177,7 +1225,8 @@ export class Hud {
     const { c } = this;
     const [x, y] = [this.w / 2, this.h / 2];
     const { player, aimed } = b;
-    const color = aimed ? RED : GREEN;
+    const friend = b.aimedFriend;
+    const color = aimed ? RED : friend ? FRIEND : GREEN;
     if (zoom) {
       c.strokeStyle = ink(0.85, 0.88);
       c.lineWidth = 1.5;
@@ -1186,8 +1235,10 @@ export class Hud {
       this.text('SNIPER', LENS.x * this.w + 6, LENS.y * this.h + 9, 10, GREEN);
       this.text(b.tracking ? 'R3 · AUTO FOLLOW' : 'R3 · MANUAL', LENS.x * this.w + 6, LENS.y * this.h + 22, 8.5, b.followed ? AMBER : b.tracking ? GREEN : DIM);
       if (b.followed) for (const [i, j] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) this.line(AMBER, 1.5, x + i * 44, y + j * 34, x + i * 44, y + j * 44, x + i * 34, y + j * 44);
-      this.crosshair(b, x, y, color);
-    } else this.wheel(b, x, y, color);
+      if (friend) this.crossed(x, y);
+      else this.crosshair(b, x, y, color);
+    } else if (friend) this.crossed(x, y);
+    else this.wheel(b, x, y, color);
     const R = 21;
     // In the sniper mode the distance stands in the corner, where it does not cover the target.
     const far = b.aimDistance >= 1445 ? '---' : `${Math.round(b.aimDistance)} m`;
@@ -1195,7 +1246,12 @@ export class Hud {
     else this.text(far, x, y - R - 13, 9.5, color, 'center');
     const { aimedBuilding: house } = b;
     if (aimed) this.text(aimed.name, x, y + R + (zoom ? 26 : 12), 11, RED, 'center', true);
-    else if (house && !house.dead) this.text(`${t(house.name)} ${Math.ceil((house.hp / house.maxHp) * 100)} %`, x, y + R + 12, 10, house.team === 1 ? AMBER : DIM, 'center');
+    else if (friend) {
+      // Who it is, how it is, and what it has been told
+      const name = friend === 'squad' ? t('INFANTRY') : friend.name;
+      const does = friend === 'squad' || !friend.ai ? '' : ` · ${b.lance.doing(friend).toUpperCase()}`;
+      this.text(friend === 'squad' ? name : `${name} ${Math.round(condition(friend) * 100)} %${does}`, x, y + R + (zoom ? 26 : 12), 11, BLUE, 'center', true);
+    } else if (house && !house.dead) this.text(`${t(house.name)} ${Math.ceil((house.hp / house.maxHp) * 100)} %`, x, y + R + 12, 10, house.team === 1 ? AMBER : DIM, 'center');
 
     // One block for each button of the present set: full when ready, hollow when the target is too far away.
     for (const g of GROUPS) {
@@ -1288,6 +1344,20 @@ export class Hud {
       if (Math.abs(x - w / 2) > 46 || Math.abs(y - h / 2) > 60) this.text(`${Math.round(distance2d(player.mech, o.marker))} m`, x, y - 15, 9, color, 'center');
       if (o.step && !zoom) {
         this.text(`${o.step}/${o.steps}`, x, y - 26, 9, color, 'center', true);
+      }
+    }
+    if (b.structure && !zoom) {
+      // Corners around the marked building, which show through hills
+      const { x, y, z, w: wide, d, h: tall } = b.structure;
+      const r = Math.max(wide, d) / 2;
+      const [mid, top, foot] = [y + tall / 2, y + tall, y].map((at) => project({ x, y: at, z }));
+      const away = distance2d(b.structure, player.mech);
+      if (mid && top && foot && mid.x > 0 && mid.x < 1) {
+        const [px, high, low] = [mid.x * w, top.y * h - 4, foot.y * h + 4];
+        const half = clamp(((low - high) * r) / tall, 9, w * 0.3);
+        const k = Math.min(12, half * 0.5, (low - high) * 0.4);
+        for (const [i, at, j] of [[1, high, 1], [-1, high, 1], [1, low, -1], [-1, low, -1]] as const) this.line(RED, 1.8, px + i * half, at + j * k, px + i * half, at, px + i * (half - k), at);
+        if (Math.abs(px - w / 2) > 60 || Math.abs(high - h / 2) > 60) this.text(`${t(b.structure.name)} ${Math.round(away)} m`, px, Math.max(high - 9, this.inset.top + 44), 9, RED, 'center', true);
       }
     }
     for (const s of b.infantry.squads) {
@@ -1391,7 +1461,7 @@ export class Hud {
           c.stroke();
         }
       } else if (u.team === 0 || !contact?.marked) this.poly(color, x, y - size * 0.6, x - 4, y - size * 0.6 - 6, x + 4, y - size * 0.6 - 6);
-      if (u.team === 0 && !lens) this.text(u.name, x, y - size * 0.6 - 13, 9, BLUE, 'center');
+      if (u.team === 0 && !lens && u !== b.aimedFriend) this.text(u.name, x, y - size * 0.6 - 13, 9, BLUE, 'center');
     }
   }
 

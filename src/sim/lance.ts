@@ -383,7 +383,7 @@ export class Lance {
     const { mech: m } = u;
     for (let step = c.steps[0]; step; step = c.steps[0]) {
       if (step.kind === 'attack') {
-        const over = step.target ? !alive(step.target) : (step.building?.dead ?? true);
+        const over = step.target ? !alive(step.target) : (!step.building || step.building.dead || step.building.open);
         if (!over) {
           // The place was chosen for where the enemy stood then.
           if (step.target && distance2d(step.target.mech, step.was) > 70) step.via = [];
