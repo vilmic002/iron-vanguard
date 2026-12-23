@@ -161,3 +161,41 @@ Návrh, rovnaké pravidlá pre obe strany:
 - Pred útokom sa odkryje a je ho počuť, aby hráč stihol zareagovať.
 
 Riziko: lámanie obrazu môže na iPhone stáť výkon. Náhradou je oveľa slabší obrys vo farbe okolia. Vzhľad patrí do oblasti grafiky (`src/gfx`).
+
+## 9. Hráč sa stráca v tom, čo má robiť: denník misie pri mape
+
+Stav: čaká na pokyn. Hlásené 23. 12. 2026. Želanie používateľa: menu spolu s mapou, v ňom ciele a prejdené body s poznámkami, ku ktorým sa dá vrátiť.
+
+Príčina (`src/ui/Hud.ts`): správa z rádia zmizne po 6,5 s bez ohľadu na dĺžku a zobrazujú sa najviac dve naraz. V Dust Line má najdlhšia 41 slov a kým sa celá vypíše, časť času je preč. Nikde sa neukladá. Mapa (podržať View) hru zastaví a ukáže ciele, ale len ich krátke názvy.
+
+Návrh:
+- Obrazovka mapy sa rozšíri o denník: mapa vpravo, vľavo etapy misie. Hra pri nej stojí ako dnes.
+- Každá etapa má stav (hotová, práve teraz, zmeškaná), celé znenie rozkazu, krátku poznámku „ako na to“ a po skončení výsledok: čas, čo hráč získal, čo sa nepodarilo. Budúce etapy ukážu iba číslo.
+- D-pad hore a dole vyberá etapu a jej miesto sa zvýrazní na mape. LB a RB prepínajú záložky: ciele a všetky správy z rádia s časom.
+- Správa v hre ostane tak dlho, ako sa číta: aspoň 6,5 s, najdlhšie asi 16 s.
+- Pod aktuálnym cieľom je v hre stále jedna krátka veta, čo konkrétne spraviť, napríklad `Get within 80 m, then D-PAD ← sends the team`.
+- Denník sa dá otvoriť aj z pauzy a po skončení misie.
+- Poznámky treba napísať pre každú etapu dlhých misií, najprv pre Dust Line. Rieši to aj veľkú časť hlásenia 3.
+
+## 10. Mierenie: viac zručnosti, menej automatiky, rušenie zamerania
+
+Stav: čaká na pokyn, na širšiu úvahu. Podnet používateľa z 23. 12. 2026, nadväzuje na hlásenie 8. Zásahy častí tela a zásah do hlavy ako takmer isté vyradenie musia ostať.
+
+Dnes (`aimPlayer`, `hitSection`, `fire` v `src/sim`):
+- S pomocou pri mierení (predvolená je `Gentle`) strela nejde tam, kam ukazuje mieridlo. Stačí byť blízko stroja a hra namieri do stredu jeho trupu aj s presným predstihom na pohyb. Časť tela si tak hráč mimo režimu odstreľovača nevyberie.
+- Zásah hlavy mimo režimu odstreľovača je náhoda: 35 %, aj keď strela na hlavu naozaj ide. V režime odstreľovača je presný.
+- Chôdza, otáčanie, skok ani teplo presnosť hráča nezhoršujú. Nepriatelia pritom podľa vzdialenosti a pohybu minú viac.
+- Rušička predĺži len zameranie riadených striel. Na mieridlo hráča nemá vplyv.
+
+Zásada návrhu: o zásahu rozhoduje mierenie a viditeľný stav stroja, nie skrytá kocka.
+
+Návrh:
+1. `Gentle` iba spomalí a jemne pritiahne mieridlo, strela však letí presne tam, kam ukazuje. `Strong` môže ostať ako dnes pre toho, kto chce pomoc.
+2. Pri pohybujúcom sa cieli ukáže displej značku predstihu pre vybranú zbraň. Hráč do nej musí namieriť sám.
+3. Hlava a ostatné časti sa počítajú podľa skutočného miesta zásahu, bez 35 % náhody. Bez priblíženia je ťažké ich trafiť samo osebe.
+4. Kruh rozptylu okolo mieridla: v stoji a v podrepe úzky, pri behu, otáčaní, skoku, po ťažkom zásahu a pri prehriatí širší. Strela dopadne vždy dovnútra kruhu.
+5. Rušenie: maskovanie preruší zameranie aj pomoc (hlásenie 8), rušička na nepriateľovi vypne značku predstihu a spomalí zameranie, dym oboje preruší. To isté platí pre hráčovu výbavu voči nepriateľom.
+6. Štatistika ako informácia: pri cieli môže svietiť, koľko z kruhu rozptylu cieľ zakrýva. Vo výsledku misie presnosť zbraní a zásahy podľa častí tela.
+7. Až neskôr zvážiť: laser rozloží škodu na krátky čas, takže ho treba na cieli udržať.
+
+Riziko: na ovládači bez pomoci môže byť pohyblivý nepriateľ príliš ťažký. Preto body 1 a 2 patria spolu a najprv ich treba vyskúšať na strelnici. Potom treba nanovo vyvážiť obtiažnosť.
