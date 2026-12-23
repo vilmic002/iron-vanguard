@@ -14,17 +14,27 @@ export const load = (b: Battle, door: string) => {
 const fell = (b: Battle) => b.arena.buildings.filter((x) => x.kind === 'derrick').forEach((o) => b.hook.fell(b, o, 0));
 
 /** Codes, cable or claws: somebody who thinks gets through a gate. */
-const unlock = (tag: string) => (b: Battle) => void b.moveDoors(tag, true);
+const unlock = (tag: string) => (b: Battle) => b.arena.buildings.filter((x) => x.tag === tag).forEach((x) => b.damageBuilding(x, 1e5));
 export const dustline: Solve = {
   'gate codes': unlock('listening-gate'),
-  'into the fortress': (b) => b.arena.buildings.filter((x) => x.tag === 'breach' || x.tag === 'fortress-gate').forEach((x) => b.damageBuilding(x, 1e5)),
+  'into the fortress': (b) => ['breach', 'fortress-gate'].forEach((tag) => unlock(tag)(b)),
   'war plans': unlock('citadel-gate'),
   // It never loads breaching rounds, and circles the keep for ever.
-  'the keep': (b) => b.arena.buildings.filter((x) => x.tag === 'keep').forEach((x) => b.damageBuilding(x, 1e5)),
+  'the keep': unlock('keep'),
 };
 
 export const highwater: Solve = {
   'across the river': (b) => move(b, 70, 510),
   'three pumps': (b) => load(b, 'pumps'),
   'up to the dam': fell,
+};
+
+export const crucible: Solve = {
+  'river of lava': (b) => move(b, -150, 352),
+  'into the foundry': unlock('gate'),
+  'casting hall': unlock('foundry'),
+  'four furnaces': (b) => {
+    const s = b.site('quench');
+    Object.assign(s, { worked: s.time, done: true });
+  },
 };

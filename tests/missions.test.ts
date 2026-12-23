@@ -12,6 +12,7 @@ const PLACES: Record<MissionId, { x: number; z: number }[]> = {
   wildfire: [{ x: -60, z: 330 }, { x: 40, z: -580 }],
   vault: [{ x: 0, z: 400 }, { x: 0, z: 200 }, { x: 0, z: -60 }, { x: 0, z: -240 }, { x: 0, z: -468 }, { x: 132, z: -380 }, { x: -132, z: -650 }, { x: 132, z: -630 }],
   highwater: [{ x: 92, z: 430 }, { x: 90, z: 250 }, { x: 0, z: -40 }, { x: -165, z: -195 }, { x: -342, z: -180 }, { x: -330, z: -418 }, { x: -100, z: -420 }, { x: 100, z: -420 }, { x: 640, z: -110 }, { x: 415, z: -420 }],
+  crucible: [{ x: -150, z: 345 }, { x: -15, z: 290 }, { x: -135, z: -45 }, { x: -262, z: -150 }, { x: 228, z: -132 }, { x: 0, z: -195 }, { x: 0, z: -315 }, { x: 0, z: -570 }, { x: 440, z: 300 }],
   dustline: [{ x: -455, z: 718 }, { x: -800, z: 280 }, { x: -290, z: 330 }, { x: 270, z: 420 }, { x: 760, z: 330 }, { x: 640, z: -170 }, { x: 1090, z: -330 }, { x: 0, z: -640 }, { x: 0, z: -738 }, { x: -960, z: -560 }],
   training: [{ x: 0, z: 190 }, { x: 0, z: 60 }],
   valley: [{ x: 0, z: -520 }, { x: -72, z: -590 }, { x: -590, z: -270 }, { x: 430, z: -230 }, { x: -860, z: 640 }, { x: 680, z: -140 }],
@@ -54,8 +55,8 @@ describe('missions', () => {
     const m = MISSIONS[id];
     const arena = createArena(m);
     for (const b of arena.buildings) if (b.kind === 'gate' || b.tag === 'lock' || (m.pools && b.kind === 'door')) b.dead = true;
-    // Rivers can be drained, and cables bring down derricks.
-    for (const p of arena.pools) if (p.kind === 'water') p.level = p.goal = p.dive ? p.level : -99;
+    // Rivers can be drained, lava sinks, and cables bring down derricks.
+    for (const p of arena.pools) p.level = p.goal = p.dive ? p.level : -99;
     for (const b of arena.buildings) if (b.kind === 'derrick') Object.assign(b, { d: b.h, h: 13, x: b.x - Math.sin(b.falls ?? 0) * b.h / 2, z: b.z - Math.cos(b.falls ?? 0) * b.h / 2, yaw: b.falls ?? 0, cos: Math.cos(b.falls ?? 0), sin: Math.sin(b.falls ?? 0), y: b.y - 12.6, bridge: true }), arena.sort(b);
     for (const p of PLACES[id]) expect(arena.pathLength('t', p, m.start, 0), JSON.stringify(p)).not.toBeNull();
     expect(arena.obstacle(m.start.x, m.start.z, arena.terrain.height(m.start.x, m.start.z), 6)).toBeNull();

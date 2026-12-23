@@ -10,13 +10,14 @@ import { Terrain, type BiomeId, type Flat, type Road } from './terrain';
 import { advance, around, at, count, drive, escort, left, near, nearest, staged, variant } from './stages';
 import { distance2d, type Vec2 } from './vec';
 import { BRIDGE, CORE, CROSSING, DATA as RECORDS, DOOR, HALL, VAULT, VAULT_BUILDINGS, YARD } from './vault';
+import { CRUCIBLE } from './crucible';
 import { DUSTLINE } from './dustline';
 import { HIGHWATER } from './highwater';
 import type { WeaponId } from './weapons';
 import type { WoodsSpec } from './woods';
 import type { Works } from './works';
 
-export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber' | 'vault' | 'wildfire' | 'highwater' | 'dustline';
+export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber' | 'vault' | 'wildfire' | 'highwater' | 'dustline' | 'crucible';
 
 export interface MissionDef {
   id: MissionId;
@@ -915,6 +916,7 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   },
   highwater: HIGHWATER,
   dustline: DUSTLINE,
+  crucible: CRUCIBLE,
   arena: {
     id: 'arena', name: 'Crater', place: 'Lunar arena', type: 'Survival', biome: 'moon', threat: 1, pay: 450_000,
     brief: 'Endless waves of opponents in low gravity, where jump jets carry you much further. The pay grows with every mech destroyed. No wingman.',
@@ -924,7 +926,7 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   },
 };
 /** Missions with pay; the training stands apart. */
-export const MISSION_IDS: MissionId[] = ['canyon', 'timber', 'wildfire', 'icefield', 'harbor', 'valley', 'vault', 'highwater', 'dustline', 'arena'];
+export const MISSION_IDS: MissionId[] = ['canyon', 'timber', 'wildfire', 'icefield', 'harbor', 'valley', 'vault', 'highwater', 'crucible', 'dustline', 'arena'];
 
 export const createArena = (m: MissionDef) => new Arena(new Terrain(m.biome, m.seed, m.flats, m.roads, m.size, m.works), m.buildings, m.woods, [m.start, ...m.flats], m.pools);
 
