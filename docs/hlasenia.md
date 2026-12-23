@@ -259,3 +259,30 @@ Návrh, iba vzhľad a zvuk, bez zmeny poškodenia:
 - Guľomety: odrazené strely od pancierov a rad obláčikov prachu na zemi. Ťažký kanón: väčší výbuch a zem, ktorá odletí.
 - Gauss a odstreľovacia zbraň: namiesto ohnivej gule prieraz s dlhou sprškou úlomkov.
 - Výkon treba zmerať na iPhone. Patrí do oblasti grafiky (`src/gfx`).
+
+## 14. Letecký útok na budovy, míny na streche
+
+Stav: čaká na pokyn. Hlásené 23. 12. 2026.
+
+Overené simuláciou, celý útok (8 bômb) priamo cez budovu:
+
+| Budova | Škoda / výdrž |
+| --- | --- |
+| Fuel tank | 44 / 45 |
+| Barracks | 44 / 50 pozdĺž, 0 naprieč |
+| Hangar | 44 / 130 |
+| Bunker (budova) | 88 / 260 pozdĺž, 44 naprieč |
+| Blast door | 44 / 240 pozdĺž, 0 naprieč |
+| Keep | 88 / 620 |
+| Rampart | 88 / 1400 pozdĺž, 0 naprieč |
+
+Príčina (`stepSupport`, `impact`, `blast` v `src/sim/battle.ts`):
+- Bomba zraní len budovu, na ktorú priamo dopadne, za 22 bodov. Tlaková vlna (17 m) pôsobí iba na stroje, vojakov a stromy. Bomby sú od seba 13 m, takže na budovu dopadnú jedna až štyri, niekedy žiadna. To isté platí pre barrage, len s 9 bodmi.
+- Míny sa kladú na najvyšší povrch v danom bode, teda aj na strechu. Vybuchnú, len keď je nepriateľ výškovo do 4 m, takže stroj pod budovou ich nespustí. Na hangári ostalo na streche všetkých 9 z 9, na kasárňach 3.
+
+Návrh:
+- Bomby majú proti budovám päťnásobnú silu a tlaková vlna zraní aj budovy vedľa. Jeden dobre umiestnený útok zničí sklad paliva, kasárne, hangár alebo bránu a hlavnej budove vezme asi polovicu. Hrubé múry a bašty vydržia, na ne je strelivo Breaching a Bunker buster.
+- Barrage slabšie, asi trojnásobok.
+- Zničený sklad paliva poškodí stroje okolo.
+- Pohľad zhora zvýrazní nepriateľské budovy v dosahu útoku a ukáže, či ich zničí.
+- Mína, ktorá by padla na strechu, dopadne na zem vedľa steny. Na mostoch, po ktorých sa chodí, ostáva. Pohľad zhora ukáže skutočné miesta dopadu.
