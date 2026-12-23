@@ -4,7 +4,7 @@ import { SMOOTH, type Measured, type Verdict } from './Benchmark';
 import { DIFFICULTIES, buy, type Save, type Settlement } from '../sim/campaign';
 import { CHASSIS, CHASSIS_IDS, SECTION_NAMES, type ChassisId, type Hardpoint } from '../sim/chassis';
 import {
-  BASE_SINKS, ENGINES, GEAR, GEAR_IDS, MAX_EXTRA_SINKS, MODULES, MODULE_IDS, defaultLoadout, freeTons, mechStats, problems, usedTons, weaponsFor,
+  BASE_SINKS, ENGINES, GEAR, GEAR_IDS, MAX_EXTRA_SINKS, MODULES, MODULE_IDS, freeTons, mechStats, playerLoadout, problems, usedTons, weaponsFor,
   type GearId, type Loadout, type ModuleId,
 } from '../sim/loadout';
 import { t } from '../i18n';
@@ -626,7 +626,7 @@ export class Menus {
     const { save } = this.host;
     const l = this.loadout;
     return `${this.action(Btn.View, 'Default loadout', () => {
-        save.loadouts[this.view] = { ...defaultLoadout(this.view), paint: l.paint };
+        save.loadouts[this.view] = { ...playerLoadout(this.view), paint: l.paint };
         this.host.store();
       })}${this.tab === 2 ? this.action(Btn.X, 'Button', () => this.controls[this.focus]?.extra?.()) : ''}`
       + `${this.action(Btn.Y, 'Test range', () => this.testMech(), bad ? 'bad' : '')}${this.action(Btn.B, owned ? 'Done' : 'Back', () => this.leaveLab())}`;

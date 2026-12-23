@@ -4,7 +4,7 @@ import { Btn } from '../src/input/gamepad';
 import { GROUP_ORDER, groupLabel, setRightBumper } from '../src/input/layout';
 import { newSave, parseSave } from '../src/sim/campaign';
 import { CHASSIS_IDS } from '../src/sim/chassis';
-import { defaultLoadout } from '../src/sim/loadout';
+import { defaultLoadout, playerLoadout } from '../src/sim/loadout';
 import { assign, defaultSets, place, unused } from '../src/sim/sets';
 import { NO_INPUT } from '../src/sim/battle';
 import { pointed, spoke } from '../src/ui/wheel';
@@ -120,7 +120,8 @@ it('a save with weapon groups gets sets and keeps the rest', () => {
   const kept = structuredClone(s.loadouts.kolos.sets);
   const read = parseSave(JSON.stringify(s));
   expect(read.credits).toBe(123);
-  expect(read.loadouts.kondor).toEqual(defaultLoadout('kondor'));
+  const kondor = playerLoadout('kondor');
+  expect(read.loadouts.kondor).toEqual({ ...kondor, sets: defaultSets(kondor.weapons) });
   expect(read.loadouts.kolos.sets).toEqual(kept);
   expect(defaultSets({})).toEqual([{ 1: null, 2: null, 3: null, 4: null }, { 1: null, 2: null, 3: null, 4: null }]);
 });

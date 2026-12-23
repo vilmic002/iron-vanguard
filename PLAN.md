@@ -6,6 +6,7 @@
 - Vývoj a testovanie cez GitHub Pages v Safari; cieľom je natívna appka cez Capacitor.
 - Simulácia (`src/sim`) nesmie importovať Three.js ani DOM, aby sa dala testovať bez grafiky.
 - Vlastné názvy a svet. Žiadne názvy ani assety z existujúcich mech sérií.
+- Kým sa hra testuje, mechy sa nekupujú: všetky sú hneď dostupné a pripravený je Condor s Viliamovou výbavou (`PLAYER_CONDOR` v `src/sim/loadout.ts`). Obchod vráti `ALL_MECHS = false` v `src/sim/campaign.ts`; čo hráč naozaj kúpil, je v uloženej hre v `bought`.
 - Vzhľad a tempo sa riadia mechovými hrami z prelomu tisícročí, funkcie aj novšími.
 - Zatiaľ ostávame v prehliadači; natívna appka je odložená.
 - Slovenčina sa zatiaľ nerobí (22. 12. 2026): nové texty hry sú len po anglicky a voľba jazyka nie je v nastaveniach. Hotové preklady ostávajú v `src/i18n.ts`; na návrat stačí vrátiť riadok `Language` do `Menus.ts` a voľbu `sk` do `settings.ts`.
