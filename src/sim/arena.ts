@@ -114,6 +114,8 @@ export interface Pool {
   rate: number;
   /** The sea: mechs walk on the bottom however deep it is. Rooms below it stay dry. */
   dive?: boolean;
+  /** It fills rooms under the ground, which otherwise stay dry below a sea. */
+  flood?: boolean;
 }
 
 /** Deepest water through which a mech finds its way by itself */
@@ -229,7 +231,7 @@ export class Arena {
   }
 
   pool(x: number, z: number): Pool | null {
-    for (const p of this.pools) if (x >= p.west && x <= p.east && z >= p.north && z <= p.south && !(p.dive && this.terrain.room(x, z))) return p;
+    for (const p of this.pools) if (x >= p.west && x <= p.east && z >= p.north && z <= p.south && !(p.dive && !p.flood && this.terrain.room(x, z)) && !(p.flood && !this.terrain.room(x, z))) return p;
     return null;
   }
 

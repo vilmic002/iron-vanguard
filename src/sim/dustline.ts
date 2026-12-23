@@ -64,8 +64,9 @@ const BUILDINGS: BuildingSpec[] = [
 
 /** Loose sand: away from roads, camps and rock */
 export const loose = (t: Terrain) => (x: number, z: number) => {
-  if (z > 250 || z < -520 || Math.abs(x) > 900) return false;
-  if (FLATS.some((f) => distance2d(f, { x, z }) < f.radius * 1.15)) return false;
+  if (z > 250 || z < -536 || Math.abs(x) > 900) return false;
+  // Up to the walls of the fortress
+  if (FLATS.some((f) => f.x !== FORTRESS.x && distance2d(f, { x, z }) < f.radius * 1.15)) return false;
   const k = Math.round((z + t.size / 2) / 6) * (t.cells + 1) + Math.round((x + t.size / 2) / 6);
   return (t.tracks[k] ?? 0) < 0.05 && t.height(x, z) < 21;
 };
@@ -198,7 +199,7 @@ function dustLine(): MissionScript {
       },
     },
     {
-      text: 'Get into the fortress', say: 'Now the fortress. Panels at the south and west gates, if you have the codes. The eastern wall is cracked. You can climb, pull a wall down with your cable, or lead the thing in the sand to them.', delay: 4,
+      text: 'Get into the fortress', say: 'Now the fortress. Panels at the south and west gates, if you have the codes. The eastern wall is cracked. You can climb, pull a wall down with your cable, or lead the thing in the sand to their southern wall.', delay: 4,
       marker: (b) => (codes || !intact(b, 'breach').length ? { x: FORTRESS.x, z: FORTRESS.z + 100 } : { x: 215, z: -706 }),
       done: (b) => inside(b, FORTRESS),
     },

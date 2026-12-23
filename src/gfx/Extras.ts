@@ -202,7 +202,7 @@ export class Extras {
       u.time!.value = this.time;
       u.near!.value = fog.near;
       u.far!.value = fog.far;
-      if (p.kind === 'water' && eye.y < p.level && eye.x > p.west && eye.x < p.east && eye.z > p.north && eye.z < p.south) this.submerged = 1;
+      if (p.kind === 'water' && eye.y < p.level && b.arena.pool(eye.x, eye.z) === p) this.submerged = 1;
       if (p.kind === 'lava' && dt > 0 && Math.random() < dt * 6) {
         const [x, z] = [eye.x + (Math.random() - 0.5) * 160, eye.z + (Math.random() - 0.5) * 160];
         if (x > p.west && x < p.east && z > p.north && z < p.south && p.level > b.arena.terrain.height(x, z)) this.effects.spit({ x, y: p.level, z });

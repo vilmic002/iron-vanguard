@@ -56,9 +56,9 @@ export const BIOMES: Record<BiomeId, BiomeLook> = {
     fogNear: 60, fogFar: 700, exposure: 0.95, dust: 0x7a7a68, weather: 'rain', night: false,
   },
   volcanic: {
-    zenith: 0x1c1416, horizon: 0x7a3a24, haze: 0x4a2a22, sun: 0xffa070, sunPower: 1.9, sunDir: new Vector3(-0.6, 0.4, -0.5),
-    skyLight: 0x8a6a64, groundLight: 0x6a2a14, ambient: 1.35, environment: 0.5, clouds: 1, cloudColor: 0x3a2826, stars: 0,
-    fogNear: 60, fogFar: 640, exposure: 1.1, dust: 0x6a5a54, weather: 'dust', night: false,
+    zenith: 0x1c1416, horizon: 0xa85a34, haze: 0x7a4a38, sun: 0xffa070, sunPower: 2.9, sunDir: new Vector3(-0.6, 0.4, -0.5),
+    skyLight: 0xb09490, groundLight: 0x8a4a2c, ambient: 2.4, environment: 0.8, clouds: 1, cloudColor: 0x3a2826, stars: 0,
+    fogNear: 60, fogFar: 640, exposure: 1.3, dust: 0x6a5a54, weather: 'dust', night: false,
   },
   abyss: {
     zenith: 0x2a3a50, horizon: 0x8a9cac, haze: 0x6c8094, sun: 0xd8e8f8, sunPower: 1.8, sunDir: new Vector3(0.3, 0.8, -0.3),

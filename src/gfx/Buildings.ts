@@ -182,15 +182,15 @@ const SHAPES: Record<BuildingKind, () => Parts> = {
   },
   rampart() {
     const { w, d, h } = BUILDINGS.rampart;
-    const b = new ShapeBuilder(9).box(w, h + 7, d, [0, h / 2 - 3.5, 0], { color: 0x847c6e, bevel: 0.3 }).box(w, 1, d + 1.4, [0, h - 0.6, 0], { color: 0x6a6458 });
-    for (let i = 0; i < 4; i++) for (const s of [-1, 1]) b.box(3, h + 5, 1.6, [(i - 1.5) * 12, h / 2 - 3, s * (d / 2 + 0.4)], { color: 0x746c60, top: [0.8, 0.3] });
+    const b = new ShapeBuilder(9).box(w, h + 7, d, [0, h / 2 - 3.5, 0], { color: 0xa09e98, bevel: 0.3 }).box(w, 1, d + 1.4, [0, h - 0.6, 0], { color: 0x807e78 });
+    for (let i = 0; i < 4; i++) for (const s of [-1, 1]) b.box(3, h + 5, 1.6, [(i - 1.5) * 12, h / 2 - 3, s * (d / 2 + 0.4)], { color: 0x8e8c86, top: [0.8, 0.3] });
     const g = new ShapeBuilder();
     for (const x of [-12, 12]) for (const s of [-1, 1]) g.box(1.2, 0.5, 0.2, [x, h * 0.72, s * (d / 2 + 0.7)], { color: 0xffd090 });
     return { metal: b.build(), glow: g.build() };
   },
   bastion() {
     const { w, d, h } = BUILDINGS.bastion;
-    const b = new ShapeBuilder(9).box(w, h + 7, d, [0, h / 2 - 3.5, 0], { color: 0x7a7266, top: [0.92, 0.92], bevel: 0.8 }).box(w * 0.98, 1.6, d * 0.98, [0, h - 0.8, 0], { color: 0x5e584e });
+    const b = new ShapeBuilder(9).box(w, h + 7, d, [0, h / 2 - 3.5, 0], { color: 0x969490, top: [0.92, 0.92], bevel: 0.8 }).box(w * 0.98, 1.6, d * 0.98, [0, h - 0.8, 0], { color: 0x74726c });
     for (const s of [-1, 1]) b.box(w * 0.5, 2.4, 0.6, [0, h * 0.7, s * d * 0.48], { color: DARK }).box(0.6, 2.4, d * 0.5, [s * w * 0.48, h * 0.7, 0], { color: DARK });
     const g = new ShapeBuilder();
     for (const s of [-1, 1]) g.box(w * 0.4, 0.4, 0.2, [0, h * 0.7, s * d * 0.495], { color: 0xffb060 }).box(0.2, 0.4, d * 0.4, [s * w * 0.495, h * 0.7, 0], { color: 0xffb060 });

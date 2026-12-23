@@ -74,6 +74,11 @@ export function buildGround(terrain: Terrain, surfaces: ReturnType<typeof ground
             const bare = smoothstep(0.54, 0.66, fbm(x / 62, z / 62, 17, 4) * 0.72 + fbm(x / 13, z / 13, 5, 2) * 0.28) * 0.86;
             color.set([tone * (1 - bare * 0.74), tone * (1 - bare * 0.8), tone * (1 - bare * 0.83)], k);
           }
+          if (biome === 'abyss' && h > 58) {
+            // Snow lies on the shore, down to the line where the waves wash it away.
+            const lies = smoothstep(61, 65, h + fbm(x / 14, z / 14, 7, 2) * 2) * (1 - smoothstep(0.55, 1, Math.hypot(dx, dz)) * 0.8);
+            color.set([tone * (1 + lies * 1.9), tone * (1 + lies * 1.7), tone * (1 + lies * 3)], k);
+          }
           if (biome === 'forest') {
             // Brown needles under the trees, lighter grass in the clearings
             const shade = terrain.wood(x, z);

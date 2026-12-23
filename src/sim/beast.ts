@@ -1,4 +1,5 @@
 import type { Battle } from './battle';
+import { covers } from './arena';
 import { DECOY } from './abilities';
 import { alive } from './unit';
 import { bearing, distance2d, type Vec2 } from './vec';
@@ -86,10 +87,16 @@ export class Beast implements Vec2 {
     b.report({ type: 'beast', at: { x: this.x, y: this.y, z: this.z }, what: 'strike', kind: this.kind });
     b.disturb(this, 300, 0.4);
     b.decoys = b.decoys.filter((d) => distance2d(d, this) > BEAST.reach + 6);
+    // Walls near it break as well.
+    for (const o of b.arena.buildings) if (!o.dead && covers(o, this.x, this.z, BEAST.reach) && o.kind !== 'plate' && o.kind !== 'block') b.damageBuilding(o, 900);
     for (const u of b.units) {
       if (!alive(u) || u.chassis.kind === 'air' || distance2d(u.mech, this) > BEAST.reach + u.chassis.radius || u.mech.y > this.y + 14) continue;
       const damage = u.chassis.kind === 'mech' ? BEAST.damage : 200;
-      b.hurt(u, u.chassis.kind === 'mech' ? (b.random() < 0.5 ? 'll' : 'rl') : 'ct', u.player ? damage * 0.55 : damage, b.player);
+      if (u.player) {
+        // It shakes the whole machine, so that two bites do not cost the same leg.
+        for (const s of ['ll', 'rl', 'lt', 'rt', 'ct'] as const) b.hurt(u, s, damage * (s === 'ct' ? 0.06 : 0.09), b.player);
+        if (b.record.fatal) b.record.fatal = { ...b.record.fatal, by: this.kind === 'sand' ? 'Something in the sand' : 'Something in the deep', weapon: 'Teeth' };
+      } else b.hurt(u, u.chassis.kind === 'mech' ? (b.random() < 0.5 ? 'll' : 'rl') : 'ct', damage, b.player);
       u.stagger = Math.max(u.stagger, 2);
       if (!u.mech.airborne && u.chassis.kind === 'mech') Object.assign(u.mech, { airborne: true, vy: 11, vx: (u.mech.x - this.x) * 0.9, vz: (u.mech.z - this.z) * 0.9 });
     }

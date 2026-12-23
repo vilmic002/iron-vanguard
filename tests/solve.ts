@@ -38,3 +38,8 @@ export const crucible: Solve = {
     Object.assign(s, { worked: s.time, done: true });
   },
 };
+
+export const undertow: Solve = {
+  'into the station': unlock('outer'),
+  'way to the reactor': unlock('heart'),
+};

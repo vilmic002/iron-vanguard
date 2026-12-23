@@ -67,7 +67,7 @@ export function autoplay(b: Battle, limit: number, look?: () => void, solve: Sol
     }
     // On large maps it keeps to the way ahead and does not chase somebody into the next fort.
     if (Object.keys(solve).length && marker) {
-      const r = /crest|charges/.test(aim) ? 40 : 130;
+      const r = /crest|charges/.test(aim) ? 40 : /into the station/.test(aim) ? 260 : 130;
       ai.zone = { west: Math.min(from.x, marker.x) - r, east: Math.max(from.x, marker.x) + r, north: Math.min(from.z, marker.z) - r, south: Math.max(from.z, marker.z) + r };
     }
     const key = Object.keys(solve).find((k) => aim.includes(k) && !solved.has(k));
@@ -100,7 +100,7 @@ export function autoplay(b: Battle, limit: number, look?: () => void, solve: Sol
     if (bay && condition(b.player) < 0.7) b.service(bay);
     else if (service && bay === service) b.panels = b.panels.filter((p) => p !== service);
     ai.post = service?.console ?? marker ?? null;
-    const tag = aim.includes('fuel tanks') ? 'raid' : aim.includes('headquarters') ? 'hq' : aim.includes('blast door') ? 'gate' : aim.includes('three pumps') ? 'pump' : aim.includes('keep') ? 'keep' : aim.includes('furnaces') ? 'furnace' : aim.includes('core') ? (b.arena.buildings.some((x) => x.tag === 'lock' && !x.dead && !x.open) ? 'lock' : 'core') : '-';
+    const tag = aim.includes('fuel tanks') ? 'raid' : aim.includes('headquarters') ? 'hq' : aim.includes('blast door') ? 'gate' : aim.includes('three pumps') ? 'pump' : aim.includes('keep') ? 'keep' : aim.includes('furnaces') ? 'furnace' : aim.includes('junctions') ? 'junction' : aim.includes('the reactor') && /destroy/i.test(aim) ? 'core' : aim.includes('submarine pen') ? 'pen' : aim.includes('core') ? (b.arena.buildings.some((x) => x.tag === 'lock' && !x.dead && !x.open) ? 'lock' : 'core') : '-';
     const goals = service || (tag === 'keep' && marker && distance2d(marker, b.player.mech) > 40) ? [] : b.arena.buildings.filter((x) => x.team === 1 && !x.dead && x.tag === tag);
     // People on foot are only shot at now and then; the pilot does not aim at them himself.
     if ((clock -= DT) <= 0) {
