@@ -1,138 +1,27 @@
 import {
-  AdditiveBlending, CanvasTexture, Color, DirectionalLight, Euler, Group, HemisphereLight, LinearFilter, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  PerspectiveCamera, PlaneGeometry, PointLight, Quaternion, SRGBColorSpace, Scene, Vector3, type Camera, type Texture, type WebGLRenderer,
+  AdditiveBlending, CanvasTexture, Color, DirectionalLight, Group, HemisphereLight, LinearFilter, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  PerspectiveCamera, PlaneGeometry, PointLight, SRGBColorSpace, Scene, Vector3, type Camera, type Texture, type WebGLRenderer,
 } from 'three';
 import type { ChassisId } from '../sim/chassis';
 import { clamp, createRandom } from '../sim/vec';
 import type { WeaponSpec } from '../sim/weapons';
 import type { BiomeLook } from './biomes';
-import { CABINS, type Cabin, type MonitorId, type Screen } from './layouts';
+import { bezel, cabinParts, strut, type Dial } from './cabins';
+import { CABINS, NEAR, type Cabin, type MonitorId, type Screen } from './layouts';
+import type { Paint } from './mechShapes';
 import { ShapeBuilder } from './shapes';
 import { armorSurface } from './textures';
 import { swingAngle, type Swing } from './UnitModel';
 
-type V3 = readonly [number, number, number];
-
-/** The upper screens hang nearer to the pilot, in front of the canopy frame. */
-const NEAR = 0.9;
+const BLACK = 0x15171a;
+const DARK = 0x33363a;
+const STEEL = 0x7a7e80;
+const GLOVE = 0x2a2622;
+const SLEEVE = 0x5a5f42;
 
 /** Half of the visible width and height at one metre, before scaling to the real screen. */
 const HALF_W = 1;
 const HALF_H = 0.5;
-
-/** Paint of the frame and of the panels; every cabin sets its own */
-let STEEL = 0x7a7e80;
-let DARK = 0x33363a;
-const BLACK = 0x15171a;
-const GLOVE = 0x2a2622;
-const SLEEVE = 0x5a5f42;
-
-/** A beam between two points. */
-function strut(b: ShapeBuilder, from: V3, to: V3, width: number, depth: number, color: number): void {
-  const a = new Vector3(...from);
-  const d = new Vector3(...to).sub(a);
-  const length = d.length();
-  const e = new Euler().setFromQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), d.clone().normalize()));
-  const m = a.addScaledVector(d, 0.5);
-  b.box(width, length, depth, [m.x, m.y, m.z], { color, rot: [e.x, e.y, e.z], bevel: Math.min(width, depth) * 0.22 });
-}
-
-function canopy(b: ShapeBuilder, chassis: ChassisId): void {
-  const pair = (from: V3, to: V3, w: number, d: number, color: number) => {
-    for (const s of [-1, 1]) strut(b, [from[0] * s, from[1], from[2]], [to[0] * s, to[1], to[2]], w, d, color);
-  };
-  switch (chassis) {
-    case 'lelek': // Armoured slit: a low brow and slanted sides.
-      pair([1.08, -0.52, -1], [0.86, 0.36, -1.08], 0.08, 0.1, DARK);
-      strut(b, [-1, 0.46, -1.06], [1, 0.46, -1.06], 0.2, 0.14, STEEL);
-      strut(b, [-0.9, 0.35, -1.04], [0.9, 0.35, -1.04], 0.03, 0.16, DARK);
-      break;
-    case 'rys': // Narrow nose: pillars lean in to a short roof.
-      pair([1.06, -0.52, -1], [0.62, 0.56, -1.18], 0.07, 0.09, STEEL);
-      pair([1.0, -0.52, -0.98], [0.57, 0.56, -1.17], 0.025, 0.12, DARK);
-      strut(b, [-0.8, 0.52, -1.1], [0.8, 0.52, -1.1], 0.1, 0.12, DARK);
-      break;
-    case 'sakal': // Head turret: a wide visor with heavy cheeks.
-      pair([1.02, -0.52, -1], [0.93, 0.32, -1.02], 0.1, 0.1, STEEL);
-      pair([0.95, 0.3, -1.02], [0.72, 0.52, -1.06], 0.1, 0.1, STEEL);
-      strut(b, [-0.8, 0.51, -1.05], [0.8, 0.51, -1.05], 0.12, 0.14, STEEL);
-      strut(b, [-0.8, 0.445, -1.03], [0.8, 0.445, -1.03], 0.025, 0.16, DARK);
-      break;
-    case 'kondor': // Glasshouse: thin crossing frames.
-      pair([1.04, -0.5, -1], [0.7, 0.56, -1.2], 0.055, 0.08, STEEL);
-      pair([0.84, 0.13, -1.1], [0.36, 0.56, -1.25], 0.035, 0.05, STEEL);
-      pair([0.86, 0.12, -1.09], [1.1, 0.2, -0.95], 0.035, 0.05, DARK);
-      strut(b, [-0.8, 0.545, -1.12], [0.8, 0.545, -1.12], 0.06, 0.1, DARK);
-      break;
-    case 'kolos': // Bunker: thick plates all around.
-      pair([1.0, -0.52, -1], [0.95, 0.55, -1], 0.15, 0.16, STEEL);
-      pair([0.9, 0.38, -1], [0.72, 0.5, -1.02], 0.09, 0.12, STEEL);
-      strut(b, [-1, 0.5, -1.04], [1, 0.5, -1.04], 0.15, 0.2, STEEL);
-      strut(b, [-1, 0.415, -1.0], [1, 0.415, -1.0], 0.025, 0.2, DARK);
-  }
-}
-
-/** A round gauge with a needle, facing the pilot. */
-function gauge(b: ShapeBuilder, lamps: ShapeBuilder, x: number, y: number, z: number, r: number, needle: number, glow: number): void {
-  b.cylinder(r, 0.03, [x, y, z], { color: STEEL, sides: 14, rot: [Math.PI / 2, 0, 0] }).cylinder(r * 0.82, 0.034, [x, y, z + 0.002], { color: BLACK, sides: 14, rot: [Math.PI / 2, 0, 0] });
-  lamps.box(r * 0.09, r * 0.7, 0.002, [x + Math.sin(needle) * r * 0.3, y + Math.cos(needle) * r * 0.3, z + 0.021], { color: 0xff6030, rot: [0, 0, -needle] });
-  for (let i = -3; i <= 3; i++) lamps.box(r * 0.07, r * 0.16, 0.002, [x + Math.sin(i * 0.7) * r * 0.66, y + Math.cos(i * 0.7) * r * 0.66, z + 0.02], { color: glow, rot: [0, 0, -i * 0.7] });
-}
-
-/** What makes each cabin a place of its own, apart from frame and screens. */
-function fittings(b: ShapeBuilder, lamps: ShapeBuilder, chassis: ChassisId, { accent, glow }: Cabin): void {
-  switch (chassis) {
-    case 'lelek':
-      // Padded brow with a periscope rail and small red lights, for a pilot who works in the dark
-      for (let i = -4; i <= 4; i++) b.box(0.19, 0.05, 0.07, [i * 0.2, 0.345, -0.97], { color: 0x201c1a, bevel: 0.022 });
-      strut(b, [-0.75, 0.385, -0.95], [0.75, 0.385, -0.95], 0.018, 0.018, STEEL);
-      for (const s of [-1, 1]) {
-        b.box(0.09, 0.07, 0.08, [s * 0.4, 0.385, -0.95], { color: BLACK, bevel: 0.012 });
-        lamps.box(0.03, 0.008, 0.004, [s * 0.4, 0.375, -0.908], { color: 0xff2818 });
-        for (let i = 0; i < 4; i++) lamps.box(0.008, 0.02, 0.004, [s * (0.93 - i * 0.02), 0.05 + i * 0.05, -1.0], { color: 0xff2818 });
-      }
-      break;
-    case 'rys':
-      // Bare tubes of a racing machine, gauges beside the console, and a tape on the frame
-      for (const s of [-1, 1]) {
-        strut(b, [s * 0.98, -0.5, -0.95], [s * 0.5, -0.2, -1.12], 0.035, 0.035, accent);
-        strut(b, [s * 0.5, -0.2, -1.12], [s * 0.22, -0.18, -1.12], 0.03, 0.03, accent);
-        gauge(b, lamps, s * 0.86, -0.36, -0.98, 0.05, s * 0.9, glow);
-        for (let i = 0; i < 3; i++) b.box(0.05, 0.02, 0.02, [s * (0.955 - i * 0.055), -0.18 + i * 0.13, -1.02], { color: accent, rot: [0, 0, s * 0.35], bevel: 0.004 });
-      }
-      break;
-    case 'sakal':
-      // Field-worn: a grab handle, a canteen of cables and a strip of notes
-      strut(b, [0.36, 0.41, -0.98], [0.52, 0.41, -0.98], 0.016, 0.016, accent);
-      b.box(0.1, 0.06, 0.004, [-0.43, 0.405, -0.955], { color: 0xc8c0a0, rot: [0, 0, 0.05], bevel: 0.001 });
-      b.box(0.62, 0.045, 0.3, [0, -0.475, -1.13], { color: BLACK, rot: [0.2, 0, 0], bevel: 0.015 });
-      break;
-    case 'kondor':
-      // An airliner: light panels, a rail along the sill, reading lights at the pillars
-      strut(b, [-0.52, -0.205, -1.02], [0.52, -0.205, -1.02], 0.024, 0.05, STEEL);
-      for (let i = -5; i <= 5; i++) {
-        b.box(0.05, 0.018, 0.02, [i * 0.085, -0.222, -0.99], { color: BLACK, bevel: 0.003 });
-        lamps.box(0.03, 0.005, 0.004, [i * 0.085, -0.222, -0.978], { color: i % 4 === 0 ? 0xffb040 : glow });
-      }
-      for (const s of [-1, 1]) {
-        b.cylinder(0.02, 0.06, [s * 0.66, 0.3, -1.0], { color: STEEL, sides: 10, rot: [0.7, 0, s * 0.5] });
-        lamps.cylinder(0.013, 0.004, [s * 0.655, 0.275, -0.98], { color: 0xfff0d0, sides: 10, rot: [0.7, 0, s * 0.5] });
-        b.box(0.05, 0.5, 0.03, [s * 0.9, 0.12, -1.02], { color: accent, rot: [0, 0, s * 0.12], bevel: 0.008 });
-      }
-      break;
-    case 'kolos':
-      // A bunker: rivets, warning stripes, pipes with a valve, and pressure gauges
-      for (let i = -9; i <= 9; i++) b.cylinder(0.011, 0.014, [i * 0.1, 0.455, -0.93], { color: 0x9a8c70, sides: 6, rot: [Math.PI / 2, 0, 0] });
-      for (let i = 0; i < 9; i++) for (const s of [-1, 1]) b.cylinder(0.012, 0.014, [s * 0.955, -0.3 + i * 0.09, -0.915], { color: 0x9a8c70, sides: 6, rot: [Math.PI / 2, 0, 0] });
-      for (let i = -7; i <= 7; i++) b.box(0.036, 0.022, 0.004, [i * 0.06, 0.402, -0.898], { color: i % 2 ? BLACK : accent, rot: [0, 0, 0.5], bevel: 0.001 });
-      for (const s of [-1, 1]) {
-        strut(b, [s * 0.84, 0.5, -0.94], [s * 0.86, -0.4, -0.94], 0.034, 0.034, 0x6a3a24);
-        gauge(b, lamps, s * 0.33, -0.245, -0.99, 0.045, s * 0.7, glow);
-      }
-      b.cylinder(0.05, 0.014, [0.85, 0.1, -0.91], { color: 0xa02818, sides: 12, rot: [Math.PI / 2, 0, 0] }).cylinder(0.034, 0.018, [0.85, 0.1, -0.91], { color: BLACK, sides: 12, rot: [Math.PI / 2, 0, 0] });
-      b.box(0.09, 0.012, 0.014, [0.85, 0.1, -0.905], { color: 0xa02818, bevel: 0.002 }).box(0.012, 0.09, 0.014, [0.85, 0.1, -0.905], { color: 0xa02818, bevel: 0.002 });
-  }
-}
 
 /** One arm of the pilot on a stick, modelled around the pivot of the stick. */
 function hand(side: number): ShapeBuilder {
@@ -198,7 +87,7 @@ function crackTexture(): Texture {
 const depthOnly = new MeshBasicMaterial({ colorWrite: false });
 
 /**
- * The pilot's place: canopy frame, dashboard with three monitors, and hands on the controls. Drawn in
+ * The pilot's place: the cabin of the mech (`cabins.ts`), its screens, and hands on the controls. Drawn in
  * a pass of its own over the world. Modelled for a 2:1 screen and stretched to the real one. The
  * instruments are pictures on the screens, so they move with the cabin.
  */
@@ -219,30 +108,27 @@ export class Cockpit {
   private readonly sun: DirectionalLight;
   private readonly sunDir: Vector3;
   private time = 0;
+  /** Needles that turn, warning lights (heat, damage, missiles), and what goes dark with the power */
+  private readonly dials: { hand: Mesh; shows: Dial['shows'] }[] = [];
+  private readonly signals: MeshBasicMaterial[] = [];
+  private readonly glowing: MeshBasicMaterial[] = [];
   private readonly steel: MeshStandardMaterial;
   readonly cabin: Cabin;
   private readonly fighters = new Map<string, { group: Group; side: number; swing: Swing | null; sawing: number; out: number }>();
 
-  constructor(chassis: ChassisId, look: BiomeLook, environment: Texture, pictures: Record<MonitorId, HTMLCanvasElement>, portrait: Texture) {
+  constructor(chassis: ChassisId, paint: Paint, look: BiomeLook, environment: Texture, pictures: Record<MonitorId, HTMLCanvasElement>, portrait: Texture) {
     const cabin = (this.cabin = CABINS[chassis]);
-    [STEEL, DARK] = [cabin.frame, cabin.panel];
-    const b = new ShapeBuilder(0.8);
-    const lamps = new ShapeBuilder();
+    const { room, hull, lamps, dials, signals } = cabinParts(chassis, cabin, paint);
     const { map, normal } = armorSurface('plain');
     const metal = new MeshStandardMaterial({ map, normalMap: normal, vertexColors: true, roughness: 0.62, metalness: 0.35 });
     this.steel = metal;
-    canopy(b, chassis);
-    fittings(b, lamps, chassis, cabin);
-
-    // Dashboard: a long sill that rises to the consoles at the sides.
-    b.box(2.6, 0.2, 0.5, [0, -0.61, -1.06], { color: DARK, top: [1, 0.6], bevel: 0.03 });
     for (const [id, m] of Object.entries(cabin.layout) as [MonitorId, Screen][]) {
       const upper = m.y < 0.4;
       const near = upper ? NEAR : 1;
       const x = ((m.x + m.w / 2) * 2 - 1) * HALF_W * near;
       const y = (1 - (m.y + m.h / 2) * 2) * HALF_H * near;
       const [w, h] = [m.w * 2 * HALF_W * near, m.h * 2 * HALF_H * near];
-      const [t, z] = [cabin.rim * (upper ? 0.7 : 1), -near];
+      const z = -near;
       const texture = new CanvasTexture(pictures[id]);
       texture.colorSpace = SRGBColorSpace;
       texture.generateMipmaps = false;
@@ -255,45 +141,38 @@ export class Cockpit {
       stand.position.set(x, y, z);
       stand.rotation.set(m.pitch ?? 0, m.yaw ?? 0, m.roll ?? 0);
       this.stands[id] = stand;
-      const f = new ShapeBuilder(0.8);
-      f.box(w + t * 2, t, 0.07, [0, h / 2 + t / 2, 0], { color: STEEL, bevel: 0.006 }).box(w + t * 2, t, 0.07, [0, -h / 2 - t / 2, 0], { color: STEEL, bevel: 0.006 })
-        .box(t, h, 0.07, [w / 2 + t / 2, 0, 0], { color: STEEL, bevel: 0.006 }).box(t, h, 0.07, [-w / 2 - t / 2, 0, 0], { color: STEEL, bevel: 0.006 })
-        .box(w + 0.02, h + 0.02, 0.12, [0, 0, -0.09], { color: DARK, bevel: 0.01 });
-      for (const [cx, cy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
-        f.cylinder(0.007, 0.01, [cx * (w / 2 + t / 2), cy * (h / 2 + t / 2), 0.036], { color: 0xb0b0a8, sides: 6, rot: [Math.PI / 2, 0, 0] });
-      }
+      const f = bezel(w, h, upper ? NEAR * 0.85 : 1, chassis, cabin);
       // Arms that carry the upper screens
-      if (upper) for (const s of [-0.3, 0.3]) strut(b, [x + s * w, y, z - 0.07], [x + s * w + Math.sign(x) * 0.03, 0.62, z - 0.11], 0.022, 0.03, DARK);
-      else {
-        // Hood against the light, with switches on it
-        f.box(w + t * 2 + 0.03, 0.02, chassis === 'lelek' ? 0.1 : 0.15, [0, h / 2 + t + 0.012, chassis === 'lelek' ? -0.045 : -0.02], { color: DARK, bevel: 0.006 });
-        if (chassis === 'kolos') for (let i = 0; i * 0.05 < w; i++) f.box(0.022, 0.006, 0.07, [-w / 2 + 0.02 + i * 0.05, h / 2 + t + 0.025, 0.02], { color: i % 2 ? BLACK : cabin.accent, rot: [0, 0.6, 0], bevel: 0.001 });
-        if (id !== 'centre' && chassis !== 'kondor') {
-          const g = new ShapeBuilder();
-          for (let i = 0; i < 6; i++) {
-            const sx = (i - 2.5) * w * 0.145;
-            const sy = h / 2 + t + 0.028;
-            f.box(0.026, 0.012, 0.03, [sx, sy, -0.045], { color: BLACK, bevel: 0.003 });
-            if (i % 3 === 1) g.box(0.02, 0.006, 0.014, [sx, sy + 0.009, -0.043], { color: i === 1 ? cabin.glow : 0xffa030, bevel: 0.001 });
-            else f.cylinder(0.0045, 0.03, [sx, sy + 0.017, -0.045], { color: 0xc8c8c0, sides: 6, rot: [i % 2 ? 0.4 : -0.4, 0, 0] });
-          }
-          stand.add(new Mesh(g.build(), this.lamps));
-        }
-      }
+      if (upper) for (const s of [-0.3, 0.3]) strut(room, [x + s * w, y, z - 0.07], [x + s * w + Math.sign(x) * 0.03, 0.62, z - 0.05], 0.022, 0.03, cabin.panel);
       stand.add(glass, new Mesh(f.build(), metal));
       this.shell.add(stand);
     }
-    // Cables down the sides
-    for (const side of [-1, 1]) for (let i = 0; i < 3; i++) strut(b, [side * (1.04 + i * 0.02), -0.5, -1.0], [side * (0.985 - i * 0.012), 0.5, -1.12], 0.013, 0.013, i === 1 ? cabin.accent : BLACK);
-    // Overhead panel
-    if (chassis !== 'kondor') b.box(0.5, 0.05, 0.12, [0, 0.475, -0.98], { color: DARK, bevel: 0.012 });
-    if (chassis !== 'kondor') for (let i = -3; i <= 3; i++) lamps.box(0.026, 0.01, 0.008, [i * 0.055, 0.466, -0.919], { color: i === 0 ? 0xff5030 : cabin.glow, bevel: 0.001 });
+    // Cables along the walls
+    for (const side of [-1, 1]) for (let i = 0; i < 3; i++) strut(room, [side * (0.99 + i * 0.02), -0.5, -0.86], [side * (0.985 + i * 0.015), 0.5, -0.8], 0.012, 0.012, i === 1 ? cabin.accent : BLACK);
+
+    const needle = new MeshBasicMaterial({ color: 0xff6030, toneMapped: false });
+    this.glowing.push(needle);
+    for (const d of dials) {
+      const hand = new Mesh(new PlaneGeometry(d.r * 0.09, d.r * 0.75).translate(0, d.r * 0.28, 0), needle);
+      hand.position.set(...d.at);
+      this.dials.push({ hand, shows: d.shows });
+      this.shell.add(hand);
+    }
+    for (const [i, [sx, sy, sz]] of signals.entries()) {
+      room.box(0.024, 0.017, 0.012, [sx, sy, sz - 0.007], { color: BLACK, bevel: 0.002 });
+      const lamp = new Mesh(new PlaneGeometry(0.017, 0.01), new MeshBasicMaterial({ toneMapped: false }));
+      lamp.position.set(sx, sy, sz + 0.001);
+      this.signals[i] = lamp.material;
+      this.shell.add(lamp);
+    }
 
     const cloth = new MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
     this.portrait = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: portrait }));
     this.portrait.visible = false;
     this.stands.left.add(this.portrait);
-    this.shell.add(new Mesh(b.build(), metal), new Mesh(lamps.build(), this.lamps));
+    const plates = armorSurface();
+    const outside = new MeshStandardMaterial({ map: plates.map, normalMap: plates.normal, vertexColors: true, roughness: 0.62, metalness: 0.35 });
+    this.shell.add(new Mesh(room.build(), metal), new Mesh(hull.build(), outside), new Mesh(lamps.build(), this.lamps));
     for (const side of [-1, 1]) {
       const stick = new Group();
       stick.position.set(side * cabin.hands[0], cabin.hands[1], -0.86);
@@ -354,10 +233,13 @@ export class Cockpit {
 
   set aspect(a: number) {
     this.shell.scale.x = a / 2;
+    // The cabins are adjusted to an iPhone; other screens show the same part of them.
+    this.camera.aspect = (a / (874 / 402)) * 2;
+    this.camera.updateProjectionMatrix();
   }
 
-  /** `power` from 0 to 1 lights the instruments; `damage` from 0 to 1 cracks the glass. */
-  update(world: Camera, s: { sway: number; shift: number; bump: number; jitter: number; turn: number; pitch: number; throttle: number; hot: boolean; power: number; damage: number; flash: number }, dt: number): void {
+  /** `heat` and `pace` are shares of what the mech bears; `power` from 0 to 1 lights the instruments; `damage` from 0 to 1 cracks the glass. */
+  update(world: Camera, s: { sway: number; shift: number; bump: number; jitter: number; turn: number; pitch: number; throttle: number; hot: boolean; heat: number; pace: number; hurt: boolean; missiles: boolean; power: number; damage: number; flash: number }, dt: number): void {
     this.time += dt;
     this.strike(dt);
     this.shell.position.set(s.shift - s.sway * 1.1 + s.jitter, s.bump + s.jitter, 0);
@@ -368,6 +250,13 @@ export class Cockpit {
     const blink = Math.sin(this.time * 9) > 0 ? 1 : 0.15;
     this.alarm.intensity = s.hot ? blink * 1.6 : 0;
     this.flash.intensity += (s.flash * 9 - this.flash.intensity) * Math.min(1, dt * 24);
+    // Needles need a moment, like real ones
+    for (const { hand, shows } of this.dials) {
+      const goal = 2.2 - clamp(shows === 'heat' ? s.heat : s.pace, 0, 1) * 4.4 * Math.min(1, s.power * 1.5);
+      hand.rotation.z += (goal - hand.rotation.z) * Math.min(1, dt * 6);
+    }
+    [s.hot, s.hurt, s.missiles].forEach((on, i) => this.signals[i]!.color.setHex(i === 1 ? 0xffb030 : 0xff3018).multiplyScalar(on && s.power > 0.2 ? (i === 1 ? 1 : blink) * 1.5 : 0.1));
+    for (const m of this.glowing) m.color.setHex(0xff6030).multiplyScalar(0.15 + s.power * 0.85);
     this.panel.intensity = s.power * 0.4;
     for (const m of Object.values(this.screens)) m.color.setScalar(0.12 + s.power * 0.98);
     this.lamps.color = new Color(1.3, 1.3, 1.3).multiplyScalar(0.08 + s.power * 0.92);

@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { PerspectiveCamera, Object3D, Vector3 } from 'three';
-import { CABINS, type MonitorId, type Screen } from '../src/gfx/layouts';
+import { Mesh, Object3D, PerspectiveCamera, Raycaster, Vector3 } from 'three';
+import { cabinParts } from '../src/gfx/cabins';
+import { CABINS, NEAR, type MonitorId, type Screen } from '../src/gfx/layouts';
+import { PAINTS } from '../src/gfx/mechShapes';
 import { Arena, covers } from '../src/sim/arena';
 import { Battle, NO_INPUT, type BattleEvent } from '../src/sim/battle';
+import type { ChassisId } from '../src/sim/chassis';
 import { standing } from '../src/sim/infantry';
 import { defaultLoadout } from '../src/sim/loadout';
 import { MISSIONS } from '../src/sim/missions';
@@ -74,10 +77,10 @@ it('stages of every mission are numbered without a gap and name a place or a num
   }
 });
 
-describe.each(Object.entries(CABINS))('cabin of %s', (_, cabin) => {
+describe.each(Object.entries(CABINS))('cabin of %s', (id, cabin) => {
   const camera = new PerspectiveCamera(50, 874 / 402, 0.01, 10);
   const boxes = (Object.entries(cabin.layout) as [MonitorId, Screen][]).map(([id, m]) => {
-    const near = m.y < 0.4 ? 0.9 : 1;
+    const near = m.y < 0.4 ? NEAR : 1;
     const shell = new Object3D();
     shell.scale.x = 874 / 402 / 2;
     const s = new Object3D();
@@ -88,6 +91,16 @@ describe.each(Object.entries(CABINS))('cabin of %s', (_, cabin) => {
     const p = ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([i, j]) => new Vector3(i * m.w * near, (j * m.h * near) / 2, 0).applyMatrix4(s.matrixWorld).project(camera));
     const [xs, ys] = [p.map((v) => (v.x + 1) * 437), p.map((v) => (1 - v.y) * 201)];
     return { id, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+  });
+  it('leaves the view around the reticle free', () => {
+    const { room, hull, signals } = cabinParts(id as ChassisId, cabin, PAINTS[0]!);
+    const solid = new Object3D().add(new Mesh(room.build()), new Mesh(hull.build()));
+    solid.updateMatrixWorld(true);
+    expect(signals).toHaveLength(3);
+    for (let x = -0.4; x <= 0.4; x += 0.05) for (let y = -0.1; y <= 0.25; y += 0.05) {
+      const hits = new Raycaster(new Vector3(), new Vector3(x, y, -1).normalize()).intersectObject(solid);
+      expect(hits, `${x.toFixed(2)} ${y.toFixed(2)}`).toHaveLength(0);
+    }
   });
   it('shows every screen whole on an iPhone, none over another or over the reticle', () => {
     for (const a of boxes) {

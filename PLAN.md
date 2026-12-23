@@ -24,6 +24,7 @@
 - Voda, láva, ľad, víry a počasie: `src/sim/hazards.ts`; tvor v piesku a v mori: `BEAST` v `beast.ts`; zvieratá: `fauna.ts`; noví nepriatelia: `foes.ts`
 - Živý les (krytie, padanie stromov, požiar): `WOODS` v `src/sim/woods.ts`; na novej mape sa zapína poľom `woods`, návod je v `docs/zivy-les.md`
 - Velenie čate: rozkazy a ich vykonávanie `LANCE` v `src/sim/lance.ts` (do hlavy stroja vkladajú plán, `ai.ts` a `tactics.ts` o nich nevedia); ovládanie pohľadu a spomalenie času `src/ui/command.ts`, kresba `src/ui/CommandView.ts`, spoločná s podporou zhora `src/ui/Drone.ts`. Kameru oboch pohľadov vedie `glide` v `command.ts`: ľavá páčka posúva, pravá otáča alebo približuje. Misia, ktorá ho potrebuje: `src/sim/divided.ts`; vlastnú čatu má misia v poli `lance`
+- Kabíny: tvar okna, stien, palubovky a trupu `src/gfx/cabins.ts`; miesta obrazoviek, farby a štýl HUD (`trim`) `CABINS` v `src/gfx/layouts.ts`; kresba podľa štýlu `panel`, `compass` a `sight` v `src/ui/Hud.ts`. Čo je v pohľade ďalej než 0,92 od stredu, na iPhone nevidno
 - Farby a svetlo prostredí: `src/gfx/biomes.ts`; zvuk zbraní: `src/audio/Sound.ts` (`shot`)
 
 ## Vetvy
@@ -56,6 +57,7 @@ Hotové, na iPhone ešte neskúšané:
   - voda a láva, ktoré stúpajú a klesajú, ľadové kryhy, búrky, pohyb pod vodou, relé, nášľapné dosky a panely
 - velenie čate zhora (D-pad ←): presun, tlak, útok, smer alebo strana útoku ťahaním, poradie rozkazov, zákaz streľby; misia Divided Front. Automatický pilot na Normal s jednoduchým plánom rozkazov vyhral 6 z 12 behov (2 nestihol do 15 minút) a pozície udržal vo všetkých; keď ho čata iba nasledovala, prehral všetkých 6; keď robila, čo chcela, vyhral 3 zo 6 a vždy stratil aspoň jednu pozíciu
 - označenie budovy podržaním X (`src/sim/landmark.ts`): pohľad velenia sa potom otvorí nad ňou a jeden rozkaz na ňu pošle čatu; modrý kríž v mieridle na vlastných (`crossed` v `src/ui/Hud.ts`)
+- kabíny podľa tvaru mechov: okno, steny a palubovka každého stroja, vlastný trup pred sklom vo farbe náteru, budíky tepla a rýchlosti, tri kontrolky (teplo, prerazený pancier, rakety), rámy obrazoviek, kompas a mieridlo podľa kabíny
 - živý les a skúšobná misia Wildfire (kópia Timberline, tá ostáva nezmenená); zmerať treba hlavne dym a oheň
 
 ## Čo hra ešte nemá

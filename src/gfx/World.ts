@@ -6,8 +6,8 @@ import { SUPPORT } from '../sim/abilities';
 import type { Arena } from '../sim/arena';
 import type { Battle, BattleEvent, Projectile } from '../sim/battle';
 import { CHASE, cameraPose, type CameraMode } from '../sim/camera';
-import { CHASSIS, CHASSIS_IDS, VEHICLES, type ChassisId } from '../sim/chassis';
-import { defaultLoadout } from '../sim/loadout';
+import { CHASSIS, CHASSIS_IDS, VEHICLES } from '../sim/chassis';
+import { defaultLoadout, type Loadout } from '../sim/loadout';
 import { Headlight } from './Headlight';
 import type { MechState } from '../sim/mech';
 import type { MissionDef } from '../sim/missions';
@@ -41,6 +41,8 @@ export interface CockpitState {
   turn: number;
   pitch: number;
   hot: boolean;
+  /** Missiles are on their way to the player. */
+  missiles: boolean;
   /** Instruments fade in from 0 to 1. */
   power: number;
   /** Seconds since the power came on after the drop, negative before that; null once the mech is awake. */
@@ -151,7 +153,7 @@ export class World {
   /** Aircraft that bring support: where they pass, and when they are above the place. */
   private readonly planes: { mesh: Group; at: Vec3; yaw: number; time: number }[] = [];
 
-  constructor(private readonly renderer: WebGLRenderer, private readonly arena: Arena, mission: MissionDef, chassis: ChassisId, private readonly filter: Filter, pictures: Record<MonitorId, HTMLCanvasElement>) {
+  constructor(private readonly renderer: WebGLRenderer, private readonly arena: Arena, mission: MissionDef, { chassis, paint }: Loadout, private readonly filter: Filter, pictures: Record<MonitorId, HTMLCanvasElement>) {
     const look = (this.look = BIOMES[arena.terrain.biome]);
     clouds ??= cloudTexture();
     sprites ??= spriteTexture();
@@ -182,7 +184,7 @@ export class World {
     this.interior = arena.terrain.works?.rooms.length ? new Interior(arena, armorSurface('plain'), surfaces.rock) : null;
     if (this.interior) this.scene.add(this.interior.group);
     this.scenery = new Scenery(arena, look, surfaces.rock, [mission.start, ...mission.flats]);
-    this.cockpit = new Cockpit(chassis, look, this.environment.texture, pictures, this.screen.texture);
+    this.cockpit = new Cockpit(chassis, PAINTS[paint]!, look, this.environment.texture, pictures, this.screen.texture);
     // Open at both ends and fading upwards
     const column = new CylinderGeometry(1.6, 1.6, 90, 20, 1, true).translate(0, 45, 0);
     const fade = (g: BufferGeometry, top: number) => g.setAttribute('color', new BufferAttribute(new Float32Array(Array.from({ length: g.getAttribute('position').count }, (_, i) => (g.getAttribute('position').getY(i) > 1 ? top : 1)).flatMap((v) => [v, v * 0.72, v * 0.25])), 3));
@@ -630,7 +632,7 @@ export class World {
       const { head, ct } = unit.sections;
       const left = Math.min((head!.armor + head!.core) / (head!.maxArmor + head!.maxCore), (ct!.armor + ct!.core) / (ct!.maxArmor + ct!.maxCore) + 0.15);
       this.cockpit.update(this.camera, {
-        ...state, sway: sway + joltRoll * 0.5, shift: lagX + push * 0.35, bump: beat * 0.014 * stride * weight + lagY - joltPitch * 0.5, jitter: jitter() * 0.025, damage: Math.max(0, 0.8 - left) * 1.1, flash: this.flash,
+        ...state, heat: unit.heat / unit.heatCap, pace: Math.abs(mech.speed) / (unit.mobility.maxSpeed || 1), hurt: Object.values(unit.sections).some((p) => p.maxArmor > 0 && p.armor <= 0), sway: sway + joltRoll * 0.5, shift: lagX + push * 0.35, bump: beat * 0.014 * stride * weight + lagY - joltPitch * 0.5, jitter: jitter() * 0.025, damage: Math.max(0, 0.8 - left) * 1.1, flash: this.flash,
       }, dt);
     }
     this.flash = Math.max(0, this.flash - dt * 7);

@@ -200,7 +200,7 @@ async function launch(id: MissionId, trial?: Loadout, test: Benchmark | null = n
   }
   battle.bumper = settings.rightBumper;
   hud.equip(loadout.chassis);
-  const world = new World(renderer, arena, mission, loadout.chassis, filter, hud.screens);
+  const world = new World(renderer, arena, mission, loadout, filter, hud.screens);
   session = { battle, world, mission: id, stage: settings.intro && id !== 'range' && !test ? 'intro' : 'fight', paused: false, map: false, aim: null, command: null, wheel: null, hush: false, clock: 0, test, burden: null, before: new Map() };
   world.resize(renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight));
   hud.reset();
@@ -773,7 +773,7 @@ function play(s: Session, pad: PlayerInput, look: readonly [number, number], dt:
   const power = booted * (player.shutdown ? 0.25 : 1);
   world.render(battle, views, projectiles, battle.cameraMode, {
     throttle: control.controls.throttle, turn: control.controls.turn + control.controls.torsoYaw, pitch: control.controls.torsoPitch,
-    hot: player.heat > player.heatCap * 0.8 || player.shutdown, power, waking: intro ? s.clock - FLYOVER - DROP : null,
+    hot: player.heat > player.heatCap * 0.8 || player.shutdown, missiles: battle.incoming !== null, power, waking: intro ? s.clock - FLYOVER - DROP : null,
   }, shot, step);
   const inside = !shot && battle.cameraMode === 'cockpit';
   world.picture(!shot && player.target && alive(player.target) ? player.target : null, player, hud.picture, inside);

@@ -2,7 +2,7 @@ import { t } from '../i18n';
 import type { Vision } from '../gfx/Filter';
 import { LENS } from '../gfx/World';
 import { FLYOVER, INTRO, DROP, BOOT, REPORTS } from '../gfx/cinema';
-import { CABINS, MONITORS, type Layout, type MonitorId } from '../gfx/layouts';
+import { CABINS, MONITORS, type Layout, type MonitorId, type Trim } from '../gfx/layouts';
 import { dyed, type Shape } from '../gfx/silhouette';
 import type { Building } from '../sim/arena';
 import { BARRAGE, BOMBS, DECOY, MINES, SPECIALS, SUPPORT, SUPPORT_CHARGES, type SupportId } from '../sim/abilities';
@@ -122,6 +122,11 @@ export class Hud {
   private layout: Layout = MONITORS;
   private glass = '#031009';
   private inside = false;
+  /** Shape of the instruments, which follows the cabin */
+  private trim: Trim = 'block';
+  private cut = 0;
+  /** Room that the frame takes at the corners of the screen that is being painted */
+  private nook = 0;
   private shape: HudState['shape'] = () => null;
   private turn = 0;
   /** The whole monitor that is being painted, in the units of drawing */
@@ -159,7 +164,10 @@ export class Hud {
 
   /** Take over the arrangement and the colours of the cabin of a mech. */
   equip(chassis: ChassisId): void {
-    const { layout, ink: color, glass } = CABINS[chassis];
+    const { layout, ink: color, glass, trim, cut } = CABINS[chassis];
+    this.trim = trim;
+    // Half of the view is 437 points wide on an iPhone
+    this.cut = cut * 437;
     this.layout = layout;
     this.glass = glass;
     dye(color);
@@ -374,17 +382,30 @@ export class Hud {
     c.fill();
   }
 
-  /** Dark green glass with a bright title bar. */
+  /** Dark glass with a title bar; each cabin has its own kind. */
   private panel(r: Rect, title = '', color = PALE): void {
-    const { c } = this;
+    const { c, trim } = this;
     c.fillStyle = GLASS;
     c.fillRect(r.x, r.y, r.w, r.h);
-    c.fillStyle = BAR;
-    c.fillRect(r.x, r.y, r.w, 12);
-    c.strokeStyle = ink(0.55, 0.88);
-    c.lineWidth = 1;
-    c.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
-    if (title) this.text(title, r.x + r.w - 5, r.y + 6.5, 9, color, 'right', true);
+    c.fillStyle = trim === 'glass' ? ink(0.2) : BAR;
+    if (trim === 'facet') {
+      // Steps down towards the title like the plates of the hull
+      const mid = r.x + r.w * 0.42;
+      this.poly(BAR, r.x, r.y, r.x + r.w, r.y, r.x + r.w, r.y + 13, mid + 5, r.y + 13, mid, r.y + 11, r.x, r.y + 11);
+      this.line(GREEN, 1, r.x, r.y + 11, mid, r.y + 11, mid + 5, r.y + 13, r.x + r.w, r.y + 13);
+    } else c.fillRect(r.x, r.y, r.w, 12);
+    if (trim === 'glass') this.line(GREEN, 1.2, r.x, r.y + 12.5, r.x + r.w, r.y + 12.5);
+    else {
+      // The outline keeps clear of the corners that the frame cuts off
+      const [x, y, x1, y1, k] = [r.x + 0.5, r.y + 0.5, r.x + r.w - 0.5, r.y + r.h - 0.5, this.nook];
+      this.line(ink(0.55, 0.88), 1, x + k, y, x1 - k, y, x1, y + k, x1, y1 - k, x1 - k, y1, x + k, y1, x, y1 - k, x, y + k, x + k, y);
+    }
+    if (!title) return;
+    this.text(title, r.x + r.w - 5 - this.nook, r.y + 6.5, 9, color, 'right', true);
+    if (trim !== 'arch') return;
+    // Racing stripes before the title, where there is room for them
+    const start = r.x + r.w - 5 - this.nook - c.measureText(t(title)).width - 28;
+    if (start > r.x + 32) for (let i = 0; i < 3; i++) this.poly(ink(0.55), start + i * 6, r.y + 12, start + i * 6 + 3, r.y + 12, start + i * 6 + 7, r.y, start + i * 6 + 4, r.y);
   }
 
   /** Vertical bar made of blocks that fills from the bottom. */
@@ -413,6 +434,7 @@ export class Hud {
   private paint(id: MonitorId, inside: boolean, every: number, phase: number, draw: (r: Rect) => void): void {
     const m = (inside ? this.layout : MONITORS)[id];
     const pad = 3;
+    this.nook = inside ? this.cut * 0.7 : 0;
     if (!inside) {
       this.place = { x: m.x * this.w, y: m.y * this.h, w: m.w * this.w, h: m.h * this.h };
       draw({ x: this.place.x + pad, y: this.place.y + pad, w: this.place.w - pad * 2, h: this.place.h - pad * 2 });
@@ -430,6 +452,16 @@ export class Hud {
     c.fillRect(0, 0, w, h);
     this.place = { x: 0, y: 0, w, h };
     draw({ x: pad, y: pad, w: w - pad * 2, h: h - pad * 2 });
+    if (this.trim === 'tube') {
+      // Lines of an old picture tube, darker towards the edges
+      c.fillStyle = 'rgba(0,0,0,.13)';
+      for (let y = 0; y < h; y += 2.5) c.fillRect(0, y, w, 1);
+      const g = c.createRadialGradient(w / 2, h / 2, h * 0.45, w / 2, h / 2, w * 0.62);
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(1, 'rgba(0,0,0,.28)');
+      c.fillStyle = g;
+      c.fillRect(0, 0, w, h);
+    }
     this.c = over;
     this.fresh.add(id);
   }
@@ -582,7 +614,9 @@ export class Hud {
       c.arc(cx, cy, R * wave, 0, 7);
       c.stroke();
     }
-    this.text(`${range}`, cx + R * 0.74, cy + R * 0.86, 8, GREEN);
+    // On a narrow screen the numbers move in from the edge, and the range makes room for the speed.
+    const tight = r.w < 150;
+    this.text(`${range}`, cx + R * 0.74, cy + R * (tight ? -0.86 : 0.86), 8, GREEN);
 
     // Heat and jump jets to the left, speed to the right
     const heat = player.heat / player.heatCap;
@@ -590,12 +624,12 @@ export class Hud {
     const x = cx - R - 13;
     const hot = heat > 0.8 ? RED : heat > 0.55 ? AMBER : GREEN;
     this.column(x, top, 8, tall, heat, (k) => (k > 0.8 ? RED : k > 0.55 ? AMBER : GREEN));
-    this.text(`${Math.round(40 + heat * 160)}°`, x + 8, r.y + r.h - 8, 10, hot, 'right', heat > 0.8);
+    this.text(`${Math.round(40 + heat * 160)}°`, Math.max(x + 8, r.x + this.nook + 25), r.y + r.h - 8, 10, hot, 'right', heat > 0.8);
     if (player.mobility.jetTime > 0) this.column(x - 12, top, 6, tall, player.mech.fuel, () => '#3f7dff');
     const { speed } = player.mech;
     const pace = speed / (player.mobility.maxSpeed || 1);
     this.column(cx + R + 6, top, 8, tall, Math.abs(pace), () => (pace < 0 ? AMBER : GREEN));
-    this.text(`${Math.round(Math.abs(speed) * 3.6)}`, cx + R + 6, r.y + r.h - 8, 12, pace < -0.02 ? AMBER : GREEN, 'left', true);
+    this.text(`${Math.round(Math.abs(speed) * 3.6)}`, tight ? r.x + r.w - this.nook - 22 : cx + R + 6, r.y + r.h - 8, 12, pace < -0.02 ? AMBER : GREEN, 'left', true);
     if (cx + R + 44 < r.x + r.w) this.text('km/h', cx + R + 19, top + tall - 5, 8, DIM);
   }
 
@@ -653,7 +687,7 @@ export class Hud {
       }
       const wide = Math.min(62, r.w * 0.37);
       this.doll(u, { x: r.x + 4, y: r.y + 15, w: wide + 2, h: r.h - 33 });
-      this.bar(r.x + 5, r.y + r.h - 7, wide, 4, coolant, '#7fe4ff');
+      this.bar(r.x + 5 + this.nook, r.y + r.h - 7, wide - this.nook, 4, coolant, '#7fe4ff');
       this.text('COOL.', r.x + 5 + wide / 2, r.y + r.h - 13, 7.5, '#a8ecff', 'center');
       this.directions({ x: r.x + wide + 12, y: r.y + 14, w: r.w - wide - 14, h: r.h - 15 }, b);
       return;
@@ -675,9 +709,9 @@ export class Hud {
     const step = Math.min(14, (r.h - 15) / (u.mounts.length + (device ? 1 : 0)));
     const size = Math.min(10, step - 1);
     this.panel(r);
-    this.text(SET_NAMES[b.set]!, r.x + 42, r.y + 6.5, 8.5, AMBER, 'left', true);
-    this.text(setLabel(), r.x + 13, r.y + 6.5, 8.5, AMBER, 'center', true);
-    this.text('RANGE', r.x + w - 5, r.y + 6.5, 8.5, PALE, 'right');
+    this.text(SET_NAMES[b.set]!, r.x + 42 + this.nook * 0.5, r.y + 6.5, 8.5, AMBER, 'left', true);
+    this.text(setLabel(), r.x + 13 + this.nook * 0.5, r.y + 6.5, 8.5, AMBER, 'center', true);
+    this.text('RANGE', r.x + w - 5 - this.nook, r.y + 6.5, 8.5, PALE, 'right');
     const distance = b.aimed ? b.aimDistance : u.target && alive(u.target) ? distance2d(u.target.mech, u.mech) : null;
     const inSet = GROUPS.flatMap((g) => b.mountOn(g) ?? []);
     const rest = u.mounts.filter((m) => !inSet.includes(m));
@@ -748,15 +782,17 @@ export class Hud {
     this.panel(r, 'OBJECTIVES');
     const wing = b.crew || b.wingmen[0] || b.record.wingmenLost > 0;
     const row = { x: r.x + 1, y: r.y + r.h - 15, w: r.w - 2, h: 14 };
-    if (b.crew) this.team(row, b.crew);
-    else if (wing) this.wingman(row, b);
+    // Flashes when an order has just been given
+    this.c.fillStyle = !b.crew && this.ordered < 1.4 && Math.sin(this.ordered * 18) > 0 ? 'rgba(180,140,20,.9)' : BAR;
+    if (b.crew || wing) this.c.fillRect(row.x, row.y, row.w, row.h);
+    const text = { ...row, x: row.x + this.nook, w: row.w - this.nook * 2 };
+    if (b.crew) this.team(text, b.crew);
+    else if (wing) this.wingman(text, b);
     this.objectives({ x: r.x, y: r.y + 13, w: r.w, h: r.h - (wing ? 29 : 14) }, b);
   }
 
   /** How many of the engineers can work, and what they are doing. */
   private team(r: Rect, crew: Crew): void {
-    this.c.fillStyle = BAR;
-    this.c.fillRect(r.x, r.y, r.w, r.h);
     const { count, size, site } = crew;
     const share = count / size;
     const doing = { aboard: 'ABOARD', come: 'COMING', work: 'WORKING', wait: 'WAITING' }[crew.order];
@@ -775,9 +811,6 @@ export class Hud {
 
   /** Name, condition and present order of the wingman, or of every mech of the lance in a cell of its own. */
   private wingman(r: Rect, b: Battle): void {
-    const { c } = this;
-    c.fillStyle = this.ordered < 1.4 && Math.sin(this.ordered * 18) > 0 ? 'rgba(180,140,20,.9)' : BAR;
-    c.fillRect(r.x, r.y, r.w, r.h);
     const y = r.y + 8;
     const list = b.wingmen;
     const [u] = list;
@@ -806,26 +839,36 @@ export class Hud {
   }
 
   private compass(b: Battle): void {
-    const { c, w } = this;
+    const { w } = this;
     const { mech, target } = b.player;
     const yaw = mech.heading + mech.torsoYaw;
     const y = this.inset.top + 13;
     const half = this.compassHalf(b);
     const scale = half / 0.95;
-    c.fillStyle = 'rgba(2,14,9,.45)';
-    c.fillRect(w / 2 - half - 6, y - 10, half * 2 + 12, 24);
+    const { trim } = this;
+    // The tape follows the brow of the cabin: a point, an arch or a straight beam
+    const bend = (x: number) => {
+      const k = Math.abs(x - w / 2) / half;
+      return !this.inside ? 0 : trim === 'facet' ? k * 7 : trim === 'arch' ? k * k * 8 : 0;
+    };
+    const steps = Array.from({ length: 13 }, (_, i) => w / 2 + (half + 6) * (i / 6 - 1));
+    const slant = trim === 'block' || trim === 'facet' ? 8 : 0;
+    this.poly('rgba(2,14,9,.45)', ...steps.flatMap((x) => [x, y - 10 + bend(x)]), ...[...steps].reverse().flatMap((x, i) => [x + (i === 0 ? -slant : i === 12 ? slant : 0), y + 14 + bend(x)]));
+    if (trim === 'glass') this.line(ink(0.6), 1, w / 2 - half - 6, y + 14, w / 2 + half + 6, y + 14);
+    if (trim === 'tube') for (const i of [-1, 1]) this.line(ink(0.6), 2, w / 2 + i * (half - 2), y - 10, w / 2 + i * (half + 6), y - 10, w / 2 + i * (half + 6), y + 14, w / 2 + i * (half - 2), y + 14);
     const view = ((-yaw * 180) / Math.PI + 3600) % 360;
     for (let d = Math.ceil((view - 55) / 5) * 5; d <= view + 55; d += 5) {
       const x = w / 2 + ((d - view) * Math.PI * scale) / 180;
       if (Math.abs(x - w / 2) > half) continue;
       const deg = (d + 360) % 360;
-      if (deg % 45 === 0) this.text(['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][deg / 45]!, x, y - 2, 11, GREEN, 'center', true);
-      else if (deg % 15 === 0) this.text(String(deg), x, y - 2, 8, DIM, 'center');
-      this.line(DIM, 1, x, y + 7, x, y + (deg % 15 === 0 ? 12 : 10));
+      if (deg % 45 === 0) this.text(['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][deg / 45]!, x, y - 2 + bend(x), 11, GREEN, 'center', true);
+      else if (deg % 15 === 0) this.text(String(deg), x, y - 2 + bend(x), 8, DIM, 'center');
+      this.line(DIM, 1, x, y + 7 + bend(x), x, y + bend(x) + (deg % 15 === 0 ? 12 : 10));
     }
     const mark = (angle: number, color: string) => {
       const x = w / 2 - clamp(wrapAngle(angle - yaw) * scale, -half, half);
-      this.poly(color, x, y + 13, x - 4.5, y + 20, x + 4.5, y + 20);
+      const low = y + bend(x);
+      this.poly(color, x, low + 13, x - 4.5, low + 20, x + 4.5, low + 20);
     };
     mark(mech.heading, AMBER);
     for (const o of b.objectives) if (o.state === 'active' && o.marker) mark(bearing(mech, o.marker), o.bonus ? BLUE : '#fff');
@@ -1116,8 +1159,8 @@ export class Hud {
     const contact = b.contacts.get(target);
     const { cycled } = b;
     this.panel(r, t(target.name).toUpperCase(), RED);
-    if (cycled) this.text(`${cycled.index}/${cycled.count}`, r.x + 5, r.y + 6.5, 9, PALE, 'left', true);
-    else if (contact?.marked) this.text('◇', r.x + 5, r.y + 6.5, 10, '#fff', 'left', true);
+    if (cycled) this.text(`${cycled.index}/${cycled.count}`, r.x + 5 + this.nook, r.y + 6.5, 9, PALE, 'left', true);
+    else if (contact?.marked) this.text('◇', r.x + 5 + this.nook, r.y + 6.5, 10, '#fff', 'left', true);
     if (contact && !b.contacts.live(target)) {
       this.text('CONTACT LOST', r.x + r.w / 2, r.y + r.h / 2, 11, Math.sin(this.time * 6) > 0 ? AMBER : DIM, 'center', true);
       this.text(t('last seen {0} m away', Math.round(distance2d(b.player.mech, contact))), r.x + r.w / 2, r.y + r.h / 2 + 15, 8.5, AMBER, 'center');
@@ -1137,8 +1180,8 @@ export class Hud {
     this.doll(target, upright ? { x: r.x + 6, y: box.y + box.h + 4, w: r.w - 12, h: r.y + r.h - 18 - box.y - box.h } : { x: box.x + box.w + 3, y: r.y + 15, w: r.w * 0.5 - 10, h: r.h - 31 }, this.struck);
     const y = r.y + r.h - 7;
     const left = condition(target);
-    this.text(`${Math.round(distance2d(b.player.mech, target.mech))} m`, box.x, y, 9.5, GREEN);
-    this.text(target.shutdown ? 'SHUT DOWN' : target.fallen !== null ? 'IMMOBILE' : `${Math.round(left * 100)} %`, r.x + r.w - 5, y, 9.5, target.shutdown || target.fallen !== null ? AMBER : this.health(left), 'right', true);
+    this.text(`${Math.round(distance2d(b.player.mech, target.mech))} m`, box.x + this.nook, y, 9.5, GREEN);
+    this.text(target.shutdown ? 'SHUT DOWN' : target.fallen !== null ? 'IMMOBILE' : `${Math.round(left * 100)} %`, r.x + r.w - 5 - this.nook, y, 9.5, target.shutdown || target.fallen !== null ? AMBER : this.health(left), 'right', true);
     if (b.player.mounts.some((m) => m.spec.shot === 'guided' && mountAlive(b.player, m))) {
       const locked = b.player.lock >= 1;
       this.bar(box.x + 46, y - 2, r.w - 96, 4, b.player.lock, locked ? RED : AMBER);
@@ -1161,8 +1204,8 @@ export class Hud {
     const low = r.y + r.h - 7;
     if (!b.crew?.count && !b.sparring && b.lance.roster(b).length) this.text('D-PAD ←: SEND YOUR UNITS', mid, low - 26, Math.min(9, r.w / 15.5), AMBER, 'center', true);
     this.bar(r.x + 6, low - 14, r.w - 12, 4, left, this.health(left));
-    this.text(`${Math.round(distance2d(b.player.mech, s))} m`, r.x + 5, low, 9.5, GREEN);
-    this.text(`${Math.ceil(left * 100)} %`, r.x + r.w - 5, low, 9.5, this.health(left), 'right', true);
+    this.text(`${Math.round(distance2d(b.player.mech, s))} m`, r.x + 5 + this.nook, low, 9.5, GREEN);
+    this.text(`${Math.ceil(left * 100)} %`, r.x + r.w - 5 - this.nook, low, 9.5, this.health(left), 'right', true);
   }
 
   /** Do not shoot: a circle and a slanting cross that reaches beyond it. */
@@ -1183,6 +1226,11 @@ export class Hud {
     const { c } = this;
     const { aimed } = b;
     const R = 21;
+    if (!aimed && this.trim !== 'block') {
+      this.sight(x, y, R, color);
+      if (b.assisted) this.holding(x, y);
+      return;
+    }
     c.strokeStyle = color;
     c.lineWidth = aimed ? 2.6 : 1.7;
     c.beginPath();
@@ -1199,9 +1247,49 @@ export class Hud {
     }
     c.fillStyle = color;
     c.fillRect(x - 1, y - 1, 2, 2);
-    if (b.assisted) {
-      // The assist is holding on: shots go to the marked unit.
-      for (const [i, j] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) this.line(AMBER, 1.5, x + i * 27, y + j * 19, x + i * 27, y + j * 27, x + i * 19, y + j * 27);
+    if (b.assisted) this.holding(x, y);
+  }
+
+  /** The assist is holding on: shots go to the marked unit. */
+  private holding(x: number, y: number): void {
+    for (const [i, j] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) this.line(AMBER, 1.5, x + i * 27, y + j * 19, x + i * 27, y + j * 27, x + i * 19, y + j * 27);
+  }
+
+  /** The reticle of a cabin while nothing is under it. All of them are of the same size, and over an enemy they give way to the red wheel. */
+  private sight(x: number, y: number, R: number, color: string): void {
+    const { c, trim } = this;
+    c.fillStyle = color;
+    c.fillRect(x - 1, y - 1, 2, 2);
+    const arc = (from: number, to: number, r = R, width = 1.7) => {
+      c.strokeStyle = color;
+      c.lineWidth = width;
+      c.beginPath();
+      c.arc(x, y, r, from, to);
+      c.stroke();
+    };
+    if (trim === 'facet') {
+      // Two halves of a cut stone, open where the horizon runs
+      const k = R * 0.45;
+      for (const j of [-1, 1]) {
+        this.line(color, 1.7, x - R, y + j * 4, x - R, y + j * k, x - k, y + j * R, x + k, y + j * R, x + R, y + j * k, x + R, y + j * 4);
+        this.line(color, 1.3, x, y + j * 5, x, y + j * 13);
+      }
+      for (const i of [-1, 1]) this.line(color, 1.3, x + i * 5, y, x + i * 13, y);
+    } else if (trim === 'arch') {
+      // An open ring with wings
+      arc(-0.35, Math.PI + 0.35);
+      arc(-Math.PI / 2 - 0.55, -Math.PI / 2 + 0.55);
+      for (const i of [-1, 1]) this.line(color, 1.5, x + i * R, y, x + i * (R + 9), y, x + i * (R + 12), y + 4);
+      this.line(color, 1.3, x - 7, y + 7, x, y + 3, x + 7, y + 7);
+    } else if (trim === 'glass') {
+      // Thin, as projected on the glass of an aircraft
+      arc(0, 7, R, 1.2);
+      arc(0, 7, 4, 1);
+      for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) this.line(color, 1.5, x + i * (R - 5), y + j * (R - 5), x + i * (R + 4), y + j * (R + 4));
+    } else {
+      // Heavy corners and a cross
+      for (const [i, j] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) this.line(color, 2.4, x + i * R, y + j * 10, x + i * R, y + j * R, x + i * 10, y + j * R);
+      for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) this.line(color, 1.5, x + i * 5, y + j * 5, x + i * 15, y + j * 15);
     }
   }
 
