@@ -6,17 +6,19 @@ import { BUILDINGS, type Arena, type Building, type BuildingKind } from '../sim/
 import { FALL } from '../sim/hook';
 import { createRandom } from '../sim/vec';
 import { Detail, type Item, type Watcher } from './Detail';
+import { GIANTS } from './giants';
 import { ShapeBuilder, coarsely } from './shapes';
 import { armorSurface, facadeSurface } from './textures';
 
-type Finish = 'office' | 'flat' | 'metal' | 'glow';
-type Parts = Partial<Record<Finish, BufferGeometry>>;
+export type Finish = 'office' | 'flat' | 'metal' | 'glow';
+export type Parts = Partial<Record<Finish, BufferGeometry>>;
 
 const CONCRETE = 0xa8a49a;
 const DARK = 0x45474a;
 
 /** Models stand on y = 0 and reach a little below ground, for slopes. */
 const SHAPES: Record<BuildingKind, () => Parts> = {
+  ...GIANTS,
   towerA() {
     const { w, d, h } = BUILDINGS.towerA;
     return {
@@ -450,7 +452,8 @@ export class Buildings {
 
   private pose(b: Building, scale: number): Matrix4 {
     if (b.lying) return this.lying(b, { ...b.lying, y: b.lying.y - (1 - scale) * 4 }, b.lying.yaw, 1, this.turns.get(b.id) ?? 0);
-    const tilt = (1 - scale) * 0.12;
+    // What is tall leans before it goes down.
+    const tilt = (1 - scale) * (b.h > 60 ? 0.7 : 0.12);
     return new Matrix4().compose(
       new Vector3(b.x, b.y - (1 - scale) * b.h * 0.25 + (this.raised.get(b.id) ?? (b.open ? 1 : 0)) * b.h * 0.94, b.z),
       new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), b.yaw + (b.turned ? Math.PI / 2 : 0))
@@ -465,7 +468,8 @@ export class Buildings {
   }
 
   collapse(b: Building): void {
-    if (b.kind === 'floe') return;
+    // What turned on top of a mast falls by itself; see Machines.
+    if (b.kind === 'floe' || b.kind === 'wheel') return;
     this.falling.push({ b, age: 0 });
     const random = createRandom(b.id + 1);
     const o = new Matrix4();
@@ -501,8 +505,9 @@ export class Buildings {
     for (let i = this.falling.length - 1; i >= 0; i--) {
       const f = this.falling[i]!;
       f.age += dt;
-      this.place(f.b, Math.max(0, 1 - (f.age / FALL_TIME) ** 2));
-      if (f.age > FALL_TIME) this.falling.splice(i, 1);
+      const time = f.b.h > 60 ? FALL_TIME * 2 : FALL_TIME;
+      this.place(f.b, Math.max(0, 1 - (f.age / time) ** 2));
+      if (f.age > time) this.falling.splice(i, 1);
     }
   }
 }

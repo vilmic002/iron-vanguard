@@ -1,6 +1,6 @@
-# Kampaň (návrh, 24. 12. 2026)
+# Kampaň (24. 12. 2026)
 
-Zatiaľ len návrh na schválenie, nič z neho nie je naprogramované. Každá oblasť má vlastnú session, v ktorej sa preberie jej svet. Tu je rámec a prvá oblasť.
+Návrh je schválený. Hotová je prvá misia Dead Air a stránka kampane v menu; ostatné tri a následky volieb ešte nie sú. Každá oblasť má vlastnú session, v ktorej sa preberie jej svet. Tu je rámec a prvá oblasť.
 
 ## Rámec
 
@@ -35,7 +35,7 @@ Verdigris je mesiac planéty Maren. Meď v prachu a riedka hmla s chlórom mu d�
 
 ### Prečo tam niečo je
 
-Maren nemá vlastné prístavy pre veľké lode, všetko ide cez Verdigris. Kto drží mesiac, drží planétu. Stavby preto majú účel: taniere na spojenie, soľ a meď na vývoz, plošiny na lode, nádrže a potrubia medzi nimi.
+Maren nemá vlastné prístavy pre veľké lode, všetko ide cez Verdigris. Kto drží mesiac, drží planétu. Stavby preto majú účel: vysielače na spojenie, soľ a meď na vývoz, plošiny na lode, nádrže a potrubia medzi nimi.
 
 ### Kto
 
@@ -50,10 +50,10 @@ Všetci čakajú, že Direktoriát na Maren niečo vozí. Lode však letia dole 
 
 ### Misie
 
-**1. Dead Air** (prienik, 2016 m, asi 12 minút)
-Pole tanierov v kráteri, najväčší má 200 m a otáča sa. Hráč príde cez okraj krátera a vyberie si cestu: po servisnom moste, dnom medzi piliermi, alebo potichu cez tieň taniera. Treba vypnúť tri napájacie vetvy a dostať ženistov do riadiacej veže.
-*Navyše:* tanier sa dá natočiť a jeho tieň a hrana kryjú postup.
-*Voľba:* zničiť ho, alebo nechať bežať a počúvať.
+**1. Dead Air** (prienik, 2880 m, hotová)
+Tri vysielače v starom kráteri, každý s vlastným elektrickým vedením. Štart je asi 1,5 km južne na vyvýšenine: vysielače sú odtiaľ siluety s lúčmi do neba. Cesta klesne do opusteného osídlenia, kde vidno len lúče, prejde cez hrebeň popri odpočúvacom stanovisku a otvorenou pláňou až na okraj krátera. Každé prerušené vedenie (stožiar, stanica, alebo potichu ženisti) uspí jeden vysielač aj svetlá a vežu, ktoré z neho žijú. V riadiacej veži ženisti skopírujú kódy, potom sa zapne reaktor pod vežou.
+*Navyše:* svetlomety hľadajú po zemi, a kým vysielač vysiela, poplach privolá vrtuľník.
+*Voľba:* zhodiť všetky tri, alebo ich nechať vysielať a počúvať.
 
 **2. Long Haul** (prenasledovanie, 3456 m, asi 15 minút)
 Po soľnej pláni ide k bani pojazdný závod, 90 m dlhý, s delami na palube. Za jedenásť minút bude mať baňu na dostrel. Dá sa zastaviť pásmi, zvnútra po vystúpení lanom na palubu, alebo zhodením mosta pred ním. Okolo jazdí sprievod.
@@ -74,8 +74,8 @@ Pri bani stojí stará nákladná loď, jediná cesta preč. Potrebuje palivo, n
 
 | Rozhodnutie | Čo zmení |
 | --- | --- |
-| Tanier zničený | v misii 2 nepríde letecká podpora nepriateľa |
-| Tanier beží | v misii 2 je na mape celá trasa a sprievod, v misii 3 je od začiatku známe, čo je v ktorej lodi |
+| Vysielače zničené | v misii 2 nepríde letecká podpora nepriateľa |
+| Vysielače bežia | v misii 2 je na mape celá trasa a sprievod, v misii 3 je od začiatku známe, čo je v ktorej lodi |
 | Závod zničený | v misii 4 chýba nepriateľovi delostrelectvo |
 | Palivo zo závodu | v misii 4 je štart o dve minúty skôr |
 | Korrová zadržaná | ďalšia oblasť začne bez jej prípravy, ľudia z tretej lode sú preč |
@@ -85,13 +85,13 @@ Pri bani stojí stará nákladná loď, jediná cesta preč. Potrebuje palivo, n
 
 Už je v hre: etapy, ženisti, lano a lezenie, panely, veže s dvoma časťami, čata, výsadková loď, nízka gravitácia (len pre `moon`), plošina, ktorá vozí stroje na sebe (`Platform` v `src/sim/hazards.ts`).
 
+Odvtedy pribudlo prostredie `verdigris`, obloha, vysielače a stránka kampane v menu.
+
 Chýba:
 
-- prostredie `verdigris`: tvar krajiny, farby, gravitácia (`terrain.ts`, `biomes.ts`, `arena.ts`)
-- obloha s planétou, hmlovinou a kruhom okolo slnka (`Sky.ts`)
-- veľké stavby: tanier, plošina so zvislou loďou, pojazdný závod, stožiare. Kolízia len pri zemi a na plošinách, zvyšok je obraz
+- veľké stavby ďalších misií: plošina so zvislou loďou, pojazdný závod, nákladná loď. Kolízia len pri zemi a na plošinách, zvyšok je obraz
 - pohyb závodu po trase so zákrutami (plošina dnes ide medzi zastávkami rovno a neotáča sa) a jeho časti, ktoré sa dajú zničiť zvlášť
-- kampaň: oblasti, poradie misií, uložené voľby (`campaign.ts`), obrazovka v menu
+- uložené voľby a ich následky (`campaign.ts`)
 
 Výkon: dlhá bitka so 60 strojmi v lese klesla na iPhone na 27 fps (`docs/vykon.md`). Naraz preto najviac asi 25 strojov. Opar pomáha: čo je ďaleko, stačí ako obrys.
 
@@ -102,8 +102,13 @@ Výkon: dlhá bitka so 60 strojmi v lese klesla na iPhone na 27 fps (`docs/vykon
 3. Základ kampane s jednou voľbou, ktorá niečo zmení.
 4. Three Candles, Last Light, nakoniec Long Haul (najviac nových vecí).
 
+### Rozhodnuté
+
+- Do ďalšej misie prechádzajú len voľby, škody nie.
+- Náklad ľudí na tretej lodi ostáva.
+- Vzhľad: rozmazaná zem a mesiac s nízkym rozlíšením, ako v starých hrách, ale bez viditeľnej mriežky; tlmená hmlovina. Ostrá zem aj planéta boli príliš.
+- K veľkým stavbám sa prichádza zďaleka a postupne.
+
 ### Otvorené
 
-- čo zo škôd prechádza do ďalšej misie (návrh: v prvej oblasti nič, len voľby)
-- či smie byť na lodi náklad ľudí, alebo má byť tón ľahší
 - mená Verdigris, Maren, Korrová, Direktoriát (rýchle hľadanie nenašlo zhodu v známych mechových sériách, dôkladne overené nie sú)

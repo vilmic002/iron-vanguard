@@ -5,7 +5,10 @@ const { execFileSync } = require('node:child_process');
 const { unlinkSync } = require('node:fs');
 
 /** Second of the flight that shows the most of the place */
-const MOMENTS = { canyon: 2.3, icefield: 0.6, harbor: 2.3, valley: 2.3, timber: 2.3, wildfire: 0.6, divided: 2.3, vault: 0.6, highwater: 2.3, crucible: 0.6, undertow: 2.3, dustline: 0.6, arena: 2.3, training: 2.3 };
+const MOMENTS = { canyon: 2.3, icefield: 0.6, harbor: 2.3, valley: 2.3, timber: 2.3, wildfire: 0.6, divided: 2.3, vault: 0.6, highwater: 2.3, crucible: 0.6, undertow: 2.3, dustline: 0.6, arena: 2.3, training: 2.3, deadair: 3.1 };
+
+/** Places that no flight shows well: eye, look, field of view */
+const VIEWS = { deadair: [[-70, 66, -190], [6, 84, -590], 54] };
 
 (async () => {
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -31,6 +34,15 @@ const MOMENTS = { canyon: 2.3, icefield: 0.6, harbor: 2.3, valley: 2.3, timber: 
     for (let i = 0; i < (id === 'wildfire' ? 40 : 12); i++) {
       await page.evaluate((at) => (game().session.clock = at), MOMENTS[id]);
       await page.waitForTimeout(id === 'wildfire' ? 350 : 80);
+    }
+    if (VIEWS[id]) {
+      await page.evaluate(([eye, look, fov]) => {
+        const v = ([x, y, z]) => ({ x, y, z });
+        const { world } = game().session;
+        const render = world.render.bind(world);
+        world.render = (b, view, p, m, st, shot, dt) => render(b, view, p, m, st, { eye: v(eye), look: v(look), fov }, dt);
+      }, VIEWS[id]);
+      await page.waitForTimeout(2500);
     }
     const [from, to] = [`/tmp/mission-${id}.png`, `src/ui/missions/${id}.jpg`];
     await page.screenshot({ path: from });

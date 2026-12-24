@@ -11,6 +11,7 @@ import { distance2d, type Vec2 } from './vec';
 import { BRIDGE, CORE, CROSSING, DATA as RECORDS, DOOR, HALL, VAULT, VAULT_BUILDINGS, YARD } from './vault';
 import { CRUCIBLE } from './crucible';
 import { divided } from './divided';
+import { DEADAIR } from './deadair';
 import { DUSTLINE } from './dustline';
 import { UNDERTOW } from './undertow';
 import { HIGHWATER } from './highwater';
@@ -18,7 +19,7 @@ import type { WeaponId } from './weapons';
 import type { WoodsSpec } from './woods';
 import type { Works } from './works';
 
-export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber' | 'vault' | 'wildfire' | 'highwater' | 'dustline' | 'crucible' | 'undertow' | 'divided';
+export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber' | 'vault' | 'wildfire' | 'highwater' | 'dustline' | 'crucible' | 'undertow' | 'divided' | 'deadair';
 
 export interface MissionDef {
   id: MissionId;
@@ -927,6 +928,7 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   dustline: DUSTLINE,
   crucible: CRUCIBLE,
   undertow: UNDERTOW,
+  deadair: DEADAIR,
   arena: {
     id: 'arena', name: 'Crater', place: 'Lunar arena', type: 'Survival', biome: 'moon', threat: 1, pay: 450_000,
     brief: 'Endless waves of opponents in low gravity, where jump jets carry you much further. The pay grows with every mech destroyed.',
@@ -939,5 +941,11 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
 /** The scale of `threat` */
 export const THREATS = 5;
 export const MISSION_IDS: MissionId[] = ['canyon', 'timber', 'divided', 'wildfire', 'icefield', 'harbor', 'valley', 'vault', 'highwater', 'crucible', 'dustline', 'undertow', 'arena'];
+
+/** The campaign goes from one area to the next, and each has a few missions of its own. `ahead` names those that are not made yet. */
+export const AREAS: readonly { name: string; text: string; missions: readonly MissionId[]; ahead: readonly string[] }[] = [
+  { name: 'Verdigris', text: 'A green moon of salt and sulphur below a dead world', missions: ['deadair'], ahead: ['Three Candles', 'Last Light', 'Long Haul'] },
+];
+export const CAMPAIGN_IDS: readonly MissionId[] = AREAS.flatMap((a) => a.missions);
 
 export const createArena = (m: MissionDef) => new Arena(new Terrain(m.biome, m.seed, m.flats, m.roads, m.size, m.works), m.buildings, m.woods, [m.start, ...m.flats], m.pools);

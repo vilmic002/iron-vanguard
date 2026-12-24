@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultLoadout } from '../src/sim/loadout';
-import { MISSION_IDS, MISSIONS, THREATS, createArena, type MissionId } from '../src/sim/missions';
+import { CAMPAIGN_IDS, MISSION_IDS, MISSIONS, THREATS, createArena, type MissionId } from '../src/sim/missions';
 import { NO_INPUT, type PlayerInput } from '../src/sim/battle';
 import { missionBattle, run } from './helpers';
 
@@ -16,6 +16,7 @@ const PLACES: Record<MissionId, { x: number; z: number }[]> = {
   crucible: [{ x: -150, z: 345 }, { x: -15, z: 290 }, { x: -135, z: -45 }, { x: -262, z: -150 }, { x: 228, z: -132 }, { x: 0, z: -195 }, { x: 0, z: -315 }, { x: 0, z: -570 }, { x: 440, z: 300 }],
   undertow: [{ x: 0, z: 540 }, { x: 0, z: 90 }, { x: -190, z: 0 }, { x: -450, z: -235 }, { x: -320, z: -445 }, { x: -15, z: -330 }, { x: 0, z: -450 }, { x: 90, z: -585 }, { x: -140, z: -600 }, { x: 0, z: -712 }, { x: 460, z: -330 }, { x: 560, z: 560 }],
   dustline: [{ x: -455, z: 718 }, { x: -800, z: 280 }, { x: -290, z: 330 }, { x: 270, z: 420 }, { x: 760, z: 330 }, { x: 640, z: -170 }, { x: 1090, z: -330 }, { x: 0, z: -640 }, { x: 0, z: -738 }, { x: -960, z: -560 }],
+  deadair: [{ x: 90, z: 610 }, { x: -40, z: 330 }, { x: -96, z: -160 }, { x: -650, z: -319 }, { x: 650, z: -469 }, { x: 110, z: -1219 }, { x: 26, z: -628 }, { x: -700, z: -1150 }],
   training: [{ x: 0, z: 190 }, { x: 0, z: 60 }],
   valley: [{ x: 0, z: -520 }, { x: -72, z: -590 }, { x: -590, z: -270 }, { x: 430, z: -230 }, { x: -860, z: 640 }, { x: 680, z: -140 }],
   range: [{ x: 0, z: 300 }, { x: 0, z: -400 }],
@@ -24,7 +25,7 @@ const PLACES: Record<MissionId, { x: number; z: number }[]> = {
 
 describe('missions', () => {
   it('the menu can show the threat of each mission', () => {
-    for (const id of MISSION_IDS) expect(MISSIONS[id].threat).toBeLessThanOrEqual(THREATS);
+    for (const id of [...MISSION_IDS, ...CAMPAIGN_IDS]) expect(MISSIONS[id].threat).toBeLessThanOrEqual(THREATS);
   });
 
   it('training can be finished step by step', () => {
@@ -57,7 +58,7 @@ describe('missions', () => {
     expect(reached.length).toBe(15);
   });
 
-  it.each([...MISSION_IDS, 'training'] as const)('%s: every important place can be reached', (id) => {
+  it.each([...MISSION_IDS, ...CAMPAIGN_IDS, 'training'] as const)('%s: every important place can be reached', (id) => {
     const m = MISSIONS[id];
     const arena = createArena(m);
     for (const b of arena.buildings) if (b.kind === 'gate' || b.tag === 'lock' || (m.pools && b.kind === 'door')) b.dead = true;

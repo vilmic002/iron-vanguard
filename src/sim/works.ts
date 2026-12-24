@@ -4,6 +4,8 @@ import { clamp, type Vec2 } from './vec';
 export interface Works {
   /** Changes the height of the land; runs after flats and roads. */
   shape?(x: number, z: number, h: number): number;
+  /** Holes in the ground from which yellow steam rises */
+  vents?: readonly (Vec2 & { radius: number })[];
   /** Rooms under the ground; those that touch are open to each other. Their sides lie on the grid of the terrain (6 m). */
   rooms: readonly Room[];
   /** Height of the ground at the way in. Daylight fades below it. */

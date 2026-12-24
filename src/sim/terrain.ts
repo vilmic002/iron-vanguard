@@ -2,7 +2,7 @@ import { cityHeight } from './streets';
 import { clamp, type Vec2 } from './vec';
 import { floorOf, roofOf, roomAt, type Room, type Works } from './works';
 
-export type BiomeId = 'desert' | 'arctic' | 'city' | 'moon' | 'mesa' | 'forest' | 'highland' | 'volcanic' | 'abyss';
+export type BiomeId = 'desert' | 'arctic' | 'city' | 'moon' | 'mesa' | 'forest' | 'highland' | 'volcanic' | 'abyss' | 'verdigris';
 
 export interface Flat extends Vec2 {
   radius: number;
@@ -101,6 +101,26 @@ const SHAPES: Record<BiomeId, Shape> = {
     const sand = fbm(x / 180, z / 180, s, 3) * 20 + noise(x / 26, z / 26, s + 1) * 1.2;
     const field = fbm(x / 140 + 6, z / 140, s + 5, 3) + (noise(x / 20, z / 20, s + 9) - 0.5) * 0.07;
     return sand - ditch(x, z, s, 8) + wall(field, 0.57, 14) + wall(field, 0.61, 18) + wall(field, 0.66, 16);
+  },
+  // Broad round shoulders without a single wall, old craters worn soft, and pans of salt between them
+  verdigris: (x, z, s) => {
+    const swell = fbm(x / 420, z / 420, s, 3);
+    const hills = smoothstep(0.42, 0.86, swell) * 54 + fbm(x / 170 + 4, z / 170, s + 3, 3) * 9;
+    const dent = fbm(x / 260 + 9, z / 260, s + 8, 2);
+    // Old bowls of all sizes, some half filled again
+    let bowls = 0;
+    for (const [size, deep] of [[150, 0.2], [64, 0.16]] as const) {
+      const [cx, cz] = [Math.floor(x / size), Math.floor(z / size)];
+      for (let j = cz - 1; j <= cz + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
+        if (hash(i, j, s + size) > 0.42) continue;
+        const r = size * (0.13 + hash(i, j, s + 15) * 0.2);
+        const d = Math.hypot(x - (i + 0.25 + hash(i, j, s + 16) * 0.5) * size, z - (j + 0.25 + hash(i, j, s + 17) * 0.5) * size) / r;
+        if (d < 1.7) bowls += (d < 1 ? d * d * 1.25 - 1 : 0.25 * (1 - smoothstep(1, 1.7, d))) * r * deep;
+      }
+    }
+    // Low folds, all in the direction of the wind
+    const folds = (1 - Math.abs(fbm((x * 0.83 + z * 0.55) / 62, (z * 0.83 - x * 0.55) / 190, s + 12, 3) * 2 - 1)) ** 3 * 5;
+    return hills - (1 - smoothstep(0.24, 0.4, dent)) * 9 + bowls + folds + noise(x / 46, z / 46, s + 1) * 1.4;
   },
   city: (x, z, s) => cityHeight(x, z, fbm(x / 150, z / 150, s, 4)),
   moon: (x, z, s) => {

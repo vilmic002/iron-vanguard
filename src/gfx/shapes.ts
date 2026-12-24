@@ -6,6 +6,9 @@ export interface ShapeOptions {
   color: number;
   /** Rotation in radians. */
   rot?: V3;
+  /** Turns around its own Z and X axis before `rot`: braces in a wall that looks in any direction, and what leans towards the middle of a ring */
+  lie?: number;
+  nod?: number;
   /** Width of the bevelled edges. */
   bevel?: number;
   /** Scale of the top face in x and z. */
@@ -147,6 +150,25 @@ export class ShapeBuilder {
     return this.push(list, at, o);
   }
 
+  /**
+   * A body of rotation around Y from a side view given as points [radius, height], from the bottom to the top.
+   * Listed from the top to the bottom it is seen from the inside. `paint` colours single plates.
+   */
+  lathe(profile: readonly (readonly [number, number])[], at: V3, o: { color: number; sides?: number; rot?: V3; paint?: (ring: number, side: number) => number }): this {
+    const n = coarse ? Math.max(8, Math.round((o.sides ?? 24) / 3)) : (o.sides ?? 24);
+    const point = ([r, y]: readonly [number, number], k: number) => new Vector3(Math.sin((k / n) * Math.PI * 2) * r, y, Math.cos((k / n) * Math.PI * 2) * r);
+    for (let i = 0; i < profile.length - 1; i++) {
+      const [a, b] = [profile[i]!, profile[i + 1]!];
+      for (let k = 0; k < n; k++) {
+        const list: Vector3[] = [];
+        if (a[0] > 0) list.push(point(a, k), point(a, k + 1), point(b, k + 1));
+        if (b[0] > 0) list.push(point(a, k), point(b, k + 1), point(b, k));
+        this.push(list, at, { color: o.paint && !coarse ? o.paint(i, k) : o.color, ...(o.rot && { rot: o.rot }) });
+      }
+    }
+    return this;
+  }
+
   /** Cylinder pointing forward (-Z), starting at `at`. */
   barrel(radius: number, length: number, at: V3, o: ShapeOptions): this {
     return this.cylinder(radius, length, [at[0], at[1], at[2] - length / 2], { ...o, rot: [-Math.PI / 2, 0, 0] });
@@ -169,7 +191,10 @@ export class ShapeBuilder {
 
   private push(points: Vector3[], at: V3, o: ShapeOptions): this {
     const [rx, ry, rz] = o.rot ?? [0, 0, 0];
-    this.m.makeRotationFromEuler(new Euler(rx, ry, rz)).setPosition(...at);
+    this.m.makeRotationFromEuler(new Euler(rx, ry, rz));
+    if (o.nod) this.m.multiply(new Matrix4().makeRotationX(o.nod));
+    if (o.lie) this.m.multiply(new Matrix4().makeRotationZ(o.lie));
+    this.m.setPosition(...at);
     const c = new Color(o.color);
     const q = new Vector3();
     for (const p of points) {

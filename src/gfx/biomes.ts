@@ -22,6 +22,8 @@ export interface BiomeLook {
   dust: number;
   weather: 'none' | 'snow' | 'dust' | 'rain';
   night: boolean;
+  /** What hangs in the sky of a moon: a planet with cities on its dark side, clouds of dust among the stars, and a ring of light around the sun */
+  space?: { planet: Vector3; /** Half of its angle in radians */ size: number; day: number; nebula: number; ring: number };
 }
 
 export const BIOMES: Record<BiomeId, BiomeLook> = {
@@ -64,6 +66,12 @@ export const BIOMES: Record<BiomeId, BiomeLook> = {
     zenith: 0x2a3a50, horizon: 0x8a9cac, haze: 0x6c8094, sun: 0xd8e8f8, sunPower: 1.8, sunDir: new Vector3(0.3, 0.8, -0.3),
     skyLight: 0x9ab4cc, groundLight: 0x3a5058, ambient: 1.4, environment: 0.5, clouds: 1, cloudColor: 0x5c6c7c, stars: 0,
     fogNear: 60, fogFar: 620, exposure: 1, dust: 0x8a9a94, weather: 'snow', night: false,
+  },
+  verdigris: {
+    zenith: 0x0b100d, horizon: 0x858b57, haze: 0x54593c, sun: 0xfff0d2, sunPower: 2.7, sunDir: new Vector3(-0.72, 0.27, -0.5),
+    skyLight: 0x98a394, groundLight: 0x3c4348, ambient: 1.05, environment: 0.6, clouds: 0.7, cloudColor: 0x444f36, stars: 1,
+    fogNear: 120, fogFar: 1690, exposure: 1.02, dust: 0x8f9488, weather: 'none', night: false,
+    space: { planet: new Vector3(0.62, 0.56, -0.62), size: 0.33, day: 0xc8c8b4, nebula: 0x9a3414, ring: 0.105 },
   },
   moon: {
     zenith: 0x010103, horizon: 0x07080c, haze: 0x07080c, sun: 0xffffff, sunPower: 4.2, sunDir: new Vector3(0.6, 0.45, -0.6),

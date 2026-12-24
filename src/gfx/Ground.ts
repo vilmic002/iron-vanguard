@@ -3,19 +3,11 @@ import type { Terrain } from '../sim/terrain';
 import { fbm, smoothstep } from '../sim/terrain';
 import type { Vec2 } from '../sim/vec';
 import { PLAN, QUAY, cityPlan } from '../sim/streets';
+import { roughLight } from './light';
+import { regolith } from './Regolith';
 import type { groundSurfaces } from './textures';
 
 const CHUNK = 24;
-
-/** Rough surfaces reflect the sky almost evenly, so they reuse the diffuse light instead of a costly second lookup. */
-export function roughLight(shader: { fragmentShader: string }): void {
-  shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', `
-    #ifdef USE_ENVMAP
-      vec3 skyLight = getIBLIrradiance(geometryNormal);
-      irradiance += skyLight;
-      radiance += skyLight * RECIPROCAL_PI;
-    #endif`);
-}
 
 /** Terrain mesh in chunks, so that only the visible part is drawn. */
 export function buildGround(terrain: Terrain, surfaces: ReturnType<typeof groundSurfaces>): Group {
@@ -24,7 +16,7 @@ export function buildGround(terrain: Terrain, surfaces: ReturnType<typeof ground
   const cell = size / cells;
   const at = (i: number, j: number) => heights[Math.max(0, Math.min(cells, j)) * n + Math.max(0, Math.min(cells, i))]!;
   const track = biome === 'forest' ? [1.5, 1.22, 0.95] : biome === 'arctic' ? [0.62, 0.56, 0.52] : [0.82, 0.78, 0.76];
-  const material = groundMaterial(surfaces, biome === 'city', biome === 'arctic');
+  const material = biome === 'verdigris' ? regolith() : groundMaterial(surfaces, biome === 'city', biome === 'arctic');
   const group = new Group();
 
   const index: number[] = [];
@@ -83,6 +75,20 @@ export function buildGround(terrain: Terrain, surfaces: ReturnType<typeof ground
             // Brown needles under the trees, lighter grass in the clearings
             const shade = terrain.wood(x, z);
             color.set([tone * (1 - shade * 0.38), tone * (1 - shade * 0.5), tone * (1 - shade * 0.42)], k);
+          }
+          if (biome === 'verdigris') {
+            // Not colours, but what its material wants to know: how much salt, how much sulphur, how dark
+            const flat = 1 - smoothstep(0.12, 0.4, Math.hypot(dx, dz));
+            const salt = Math.max(smoothstep(0.44, 0.66, fbm(x / 150, z / 150, 33, 3)), smoothstep(0, 5, hollow * -1)) * flat;
+            let sulphur = 0;
+            for (const v of terrain.works?.vents ?? []) {
+              const r = Math.hypot(x - v.x, z - v.z) / v.radius;
+              if (r > 3.4) continue;
+              const vein = 1 - smoothstep(0.03, 0.12, Math.abs(fbm(x / 30, z / 30, 77, 2) - 0.5));
+              sulphur = Math.max(sulphur, 1 - smoothstep(0.3, 1.05, r), vein * (1 - smoothstep(0.7, 3.4, r)) * 0.8);
+            }
+            color.set([salt * (1 - terrain.track(x, z)), sulphur, tone * (1 - terrain.track(x, z) * 0.3)], k);
+            continue;
           }
           // Wheels and tracks have worn the roads down.
           const worn = terrain.track(x, z) * 0.85;

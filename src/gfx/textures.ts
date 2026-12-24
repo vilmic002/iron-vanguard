@@ -184,6 +184,7 @@ const GROUND: Record<BiomeId, GroundLook> = {
   forest: { soil: [[58, 66, 34], [112, 116, 62]], rock: [[62, 60, 56], [138, 134, 124]], ripple: 0, layers: 0.6 },
   arctic: { soil: [[186, 202, 220], [246, 250, 255]], rock: [[52, 58, 68], [128, 136, 148]], ripple: 0.4, layers: 0.4 },
   city: { soil: [[70, 70, 68], [118, 116, 110]], rock: [[58, 54, 48], [112, 104, 92]], ripple: 0, layers: 0.3 },
+  verdigris: { soil: [[60, 66, 78], [132, 136, 142]], rock: [[40, 46, 56], [104, 110, 118]], ripple: 0.12, layers: 0.35 },
   moon: { soil: [[92, 92, 96], [150, 149, 150]], rock: [[66, 66, 70], [138, 138, 142]], ripple: 0, layers: 0.15 },
 };
 

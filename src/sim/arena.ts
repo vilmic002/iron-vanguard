@@ -39,6 +39,18 @@ export const BUILDINGS = {
   keep: { name: 'Keep', w: 52, d: 40, h: 34, hp: 620 },
   relay: { name: 'Power relay', w: 4, d: 4, h: 13, hp: 9000 },
   lift: { name: 'Platform', w: 22, d: 22, h: 2, hp: 9000 },
+  // The giants of Verdigris
+  dais: { name: 'Array platform', w: 84, d: 84, h: 6, hp: 9000 },
+  transmitter: { name: 'Transmitter', w: 12, d: 12, h: 66, hp: 620 },
+  wheel: { name: 'Transmitter wheel', w: 68, d: 68, h: 9, hp: 420 },
+  spire: { name: 'Control tower', w: 16, d: 16, h: 74, hp: 420 },
+  watch: { name: 'Guard tower', w: 9, d: 9, h: 19, hp: 80 },
+  dome: { name: 'Radar dome', w: 40, d: 40, h: 24, hp: 260 },
+  cooler: { name: 'Cooling tower', w: 17, d: 17, h: 27, hp: 160 },
+  shelter: { name: 'Shelter', w: 44, d: 34, h: 19, hp: 220 },
+  sweeper: { name: 'Searchlight tower', w: 7, d: 7, h: 46, hp: 60 },
+  pylon: { name: 'Power line', w: 6, d: 6, h: 42, hp: 45 },
+  feeder: { name: 'Power feeder', w: 26, d: 20, h: 22, hp: 190 },
   floe: { name: 'Ice', w: 13, d: 13, h: 1.6, hp: 60 },
 } as const;
 export type BuildingKind = keyof typeof BUILDINGS;
@@ -98,6 +110,8 @@ export interface Building extends Vec3 {
   lying: (Vec3 & { yaw: number }) | null;
   /** Mechs walk over it as if it were land. */
   bridge: boolean;
+  /** Without power: whatever turns or shines on it runs down. */
+  idle: boolean;
 }
 
 /** Water or molten rock in a part of the map. Its level can change during a battle. */
@@ -169,7 +183,7 @@ export class Arena {
   /** `keepClear` are places where no living trees grow: the start and the flats of a mission. */
   constructor(readonly terrain: Terrain, specs: readonly BuildingSpec[] = [], woods: WoodsSpec | null = null, keepClear: readonly Vec2[] = [], pools: readonly Pool[] = []) {
     this.pools = pools.map((p) => ({ ...p }));
-    this.gravity = terrain.biome === 'moon' ? 5.5 : 14;
+    this.gravity = terrain.biome === 'moon' ? 5.5 : terrain.biome === 'verdigris' ? 7.5 : 14;
     this.edge = terrain.size / 2 - 84;
     this.nav = terrain.biome === 'city' || terrain.works ? 8 : 12;
     this.navSize = terrain.size / this.nav;
@@ -184,8 +198,8 @@ export class Arena {
       const corners = [-1, 1].flatMap((i) => [-1, 1].map((j) => terrain.height(s.x + (i * w * cos + j * d * sin) / 2, s.z + (j * d * cos - i * w * sin) / 2)));
       const h = b.h * tall;
       return {
-        id, kind: s.kind, name: b.name, turned, yaw, cos, sin, hangs: s.kind === 'deck', x: s.x, y: s.top === undefined ? Math.min(...corners) : s.top - h, z: s.z, w, d, h, wide, tall, deep,
-        hp, maxHp: hp, team: s.team ?? null, tag: s.tag ?? '', dead: false, open: s.open ?? false, falls: s.falls ?? null, lying: null, bridge: s.bridge ?? false,
+        id, kind: s.kind, name: b.name, turned, yaw, cos, sin, hangs: s.kind === 'deck' || s.kind === 'wheel', x: s.x, y: s.top === undefined ? Math.min(...corners) : s.top - h, z: s.z, w, d, h, wide, tall, deep,
+        hp, maxHp: hp, team: s.team ?? null, tag: s.tag ?? '', dead: false, open: s.open ?? false, falls: s.falls ?? null, lying: null, bridge: s.bridge ?? false, idle: false,
       };
     });
     this.seen = new Uint32Array(this.buildings.length + SPARE);
@@ -210,7 +224,7 @@ export class Arena {
     const { w, d, h, hp } = BUILDINGS[kind];
     const b: Building = {
       kind, name: BUILDINGS[kind].name, x, z, team: null, id: this.buildings.length, w, d, h, y, hp, maxHp: hp, dead: false, open: false, falls: null, lying: null, bridge: kind === 'floe' || kind === 'lift',
-      yaw: 0, cos: 1, sin: 0, turned: false, hangs: false, wide: 1, tall: 1, deep: 1, tag,
+      yaw: 0, cos: 1, sin: 0, turned: false, hangs: false, wide: 1, tall: 1, deep: 1, tag, idle: false,
     };
     (this.buildings as Building[]).push(b);
     this.sort(b);

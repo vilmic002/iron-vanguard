@@ -16,11 +16,12 @@ import { alive, type Unit } from '../sim/unit';
 import { clamp, distance2d, towards, wrapAngle, type Vec2, type Vec3 } from '../sim/vec';
 import { BIOMES, type BiomeLook } from './biomes';
 import { Buildings } from './Buildings';
+import { Machines } from './Machines';
 import type { Filter, Vision } from './Filter';
 import { Cockpit } from './Cockpit';
 import { MONITORS, type MonitorId } from './layouts';
 import type { Shape } from './silhouette';
-import { limp, type Shot } from './cinema';
+import { limp, type Craft, type Shot } from './cinema';
 import { Dropship } from './Dropship';
 import { Effects } from './Effects';
 import { Extras } from './Extras';
@@ -130,6 +131,7 @@ export class World {
   private sunk = 0;
   private readonly extras: Extras;
   private readonly buildings: Buildings;
+  private readonly machines: Machines;
   private readonly effects: Effects;
   private readonly scenery: Scenery;
   private readonly ground: Group;
@@ -157,7 +159,7 @@ export class World {
     const look = (this.look = BIOMES[arena.terrain.biome]);
     clouds ??= cloudTexture();
     sprites ??= spriteTexture();
-    this.sky = new Sky(look, clouds);
+    this.sky = new Sky(look, clouds, renderer);
     const generator = new PMREMGenerator(renderer);
     this.environment = this.sky.environment(generator);
     generator.dispose();
@@ -179,6 +181,7 @@ export class World {
 
     const surfaces = groundSurfaces(arena.terrain.biome);
     this.buildings = new Buildings(arena, look.night);
+    this.machines = new Machines(arena, look.fogFar);
     this.effects = new Effects(sprites, { near: look.fogNear, far: look.fogFar }, look.dust, arena.woods !== null);
     this.ground = buildGround(arena.terrain, surfaces);
     this.interior = arena.terrain.works?.rooms.length ? new Interior(arena, armorSurface('plain'), surfaces.rock) : null;
@@ -202,7 +205,7 @@ export class World {
     }
     this.extras = new Extras(arena, this.effects, (this.scene.fog as Fog).color, this.look.weather === 'rain');
     this.scene.add(this.extras.group);
-    this.scene.add(this.troops.group, this.beacon, this.sky.mesh, this.ground, this.buildings.group, this.scenery.group, this.effects.group, this.headlight.group, this.camera);
+    this.scene.add(this.troops.group, this.beacon, this.sky.mesh, this.ground, this.buildings.group, this.machines.group, this.scenery.group, this.effects.group, this.headlight.group, this.camera);
   }
 
   /** Change what there is to draw, to measure what the device can do. */
@@ -276,6 +279,7 @@ export class World {
       else if (e.type === 'beast') this.kick((e.what === 'strike' ? 60 : 24) / (50 + distance2d(e.at, player.mech)));
       else if (e.type === 'collapse') {
         this.buildings.collapse(e.building);
+        this.machines.collapse(e.building, this.effects);
         this.kick(40 / (40 + distance2d(e.building, player.mech)));
       }
     }
@@ -349,6 +353,7 @@ export class World {
     this.effects.inside = mode === 'cockpit' && !shot;
     this.effects.units(battle.units, dt);
     this.effects.buildings(this.arena.buildings, dt);
+    this.effects.vents(this.arena.terrain.works?.vents ?? [], this.arena.terrain, this.camera.position, dt);
     if (this.arena.woods) this.effects.wildfire(this.arena.woods, this.camera.position, dt);
     this.moveParts(dt);
     this.effects.mines(battle.mines, battle.decoys);
@@ -365,6 +370,7 @@ export class World {
     while (this.planes[0] && this.planes[0].time > 4) this.planes.shift();
     this.effects.update(projectiles, dt);
     this.buildings.update(dt);
+    this.machines.update(battle.time, dt, this.renderer.domElement.height * 0.9, this.effects);
     this.extras.update(battle, this.camera.position, this.scene.fog as Fog, dt);
 
     const player = views.find((v) => v.unit.player)!;
@@ -646,20 +652,30 @@ export class World {
     this.fit(fov);
   }
 
+  /** Whether the dropship is in the picture */
+  get flying(): boolean {
+    return this.dropship?.root.parent != null;
+  }
+
   /** Show the dropship at a place, or remove it. */
-  setDropship(at: (Vec3 & { tilt: number }) | null, heading = 0, dt = 0): void {
+  setDropship(at: Craft | null, dt = 0): void {
     if (!at) {
       if (this.dropship) this.scene.remove(this.dropship.root);
       return;
     }
     this.dropship ??= new Dropship();
     this.scene.add(this.dropship.root);
-    this.dropship.root.position.set(at.x, at.y, at.z);
-    this.dropship.root.rotation.set(at.tilt, heading, 0, 'YXZ');
+    this.dropship.pose(at);
     if (dt <= 0) return;
-    for (const n of this.dropship.nozzles()) this.effects.thrust(n, 1.5);
+    for (const n of this.dropship.nozzles()) this.effects.exhaust(n.at, n.dir, 1.5);
     const ground = this.arena.terrain.height(at.x, at.z);
-    if (at.y - ground < 45) this.effects.dustCloud({ x: at.x, y: ground + 0.6, z: at.z }, 2, 3);
+    const near = 1 - (at.y - ground) / 48;
+    if (near <= 0) return;
+    // Its engines blow the dust away in a ring.
+    this.effects.dustCloud({ x: at.x, y: ground + 0.6, z: at.z }, 2, 3);
+    const a = this.time * 7;
+    const r = 13 + (this.time * 31) % 16;
+    this.effects.dustCloud({ x: at.x + Math.sin(a) * r, y: ground + 0.8, z: at.z + Math.cos(a) * r }, near > 0.35 ? 2 : 1, 2.6);
   }
 
   /** The reactor starts, or a heavy part locks. */
@@ -707,6 +723,7 @@ export class World {
     for (const m of this.models.values()) this.scene.remove(m.root);
     dispose(this.scene);
     this.environment.dispose();
+    this.sky.dispose();
     this.screen.dispose();
     this.sun.shadow.map?.dispose();
   }

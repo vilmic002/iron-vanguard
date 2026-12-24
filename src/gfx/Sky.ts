@@ -1,5 +1,6 @@
-import { BackSide, Color, Mesh, Scene, ShaderMaterial, SphereGeometry, Vector3, type PMREMGenerator, type Texture, WebGLRenderTarget } from 'three';
+import { BackSide, Color, Mesh, Scene, ShaderMaterial, SphereGeometry, Vector3, type PMREMGenerator, type Texture, type WebGLRenderer, WebGLRenderTarget } from 'three';
 import type { BiomeLook } from './biomes';
+import { RANGE, Space } from './Space';
 
 const VERTEX = /* glsl */ `
 varying vec3 vDir;
@@ -48,14 +49,47 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+/** Where the sky has been painted beforehand, only what moves and what is too bright for the painting is added. */
+const PAINTED = /* glsl */ `
+uniform samplerCube painting;
+uniform vec3 sunColor, sunDir, cloudColor;
+uniform float time, ring;
+uniform sampler2D noiseMap;
+varying vec3 vDir;
+void main() {
+  vec3 d = normalize(vDir);
+  vec3 c = textureCube(painting, d).rgb;
+  c *= c * ${RANGE.toFixed(1)};
+  float toSun = max(dot(d, sunDir), 0.0);
+  if (d.y > 0.01) {
+    // Shreds of vapour drift below the clouds.
+    vec2 uv = d.xz / (d.y + 0.16);
+    float n = texture2D(noiseMap, uv * 0.11 + time * 0.0022).r * 0.6 + texture2D(noiseMap, uv * 0.31 + vec2(time * 0.0031, 0.4)).r * 0.4;
+    c = mix(c, cloudColor * (0.55 + 0.9 * pow(toSun, 3.0)), smoothstep(0.54, 0.8, n) * smoothstep(0.02, 0.14, d.y) * (1.0 - smoothstep(0.2, 0.6, d.y)) * 0.45);
+  }
+  float away = acos(clamp(dot(d, sunDir), -1.0, 1.0));
+  float above = smoothstep(-0.01, 0.05, d.y);
+  c += sunColor * above * (smoothstep(0.034, 0.031, away) * 5.0 + exp(-away * 26.0) * 0.55);
+  // Ice in the air bends the light into a ring.
+  float bow = (away - ring) / 0.012;
+  c += mix(vec3(1.0, 0.62, 0.36), vec3(0.8, 0.95, 0.8), smoothstep(-1.0, 1.4, bow)) * exp(-bow * bow) * 0.2 * above + sunColor * exp(-pow((away - ring * 0.52) / 0.02, 2.0)) * 0.05 * above;
+  gl_FragColor = vec4(c, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
 export class Sky {
+  private readonly space: Space | null;
   readonly mesh: Mesh<SphereGeometry, ShaderMaterial>;
 
-  constructor(look: BiomeLook, noise: Texture) {
+  constructor(look: BiomeLook, noise: Texture, private readonly renderer: WebGLRenderer) {
+    this.space = look.space ? new Space(look) : null;
+    this.space?.paint(renderer);
     const u = (v: unknown) => ({ value: v });
     this.mesh = new Mesh(new SphereGeometry(500, 40, 24), new ShaderMaterial({
-      vertexShader: VERTEX, fragmentShader: FRAGMENT, side: BackSide, depthWrite: false,
+      vertexShader: VERTEX, fragmentShader: this.space ? PAINTED : FRAGMENT, side: BackSide, depthWrite: false,
       uniforms: {
+        ...(this.space && { painting: u(this.space.texture), ring: u(look.space!.ring) }),
         zenith: u(new Color(look.zenith)), horizon: u(new Color(look.horizon)), haze: u(new Color(look.haze)),
         sunColor: u(new Color(look.sun)), sunDir: u(new Vector3().copy(look.sunDir).normalize()), cloudColor: u(new Color(look.cloudColor)),
         clouds: u(look.clouds), stars: u(look.stars), night: u(look.night ? 1 : 0), time: u(0), noiseMap: u(noise),
@@ -69,16 +103,27 @@ export class Sky {
     this.mesh.material.uniforms.time!.value = t;
   }
 
+  /** Share of the cities on the planet that still have light */
+  set cities(share: number) {
+    if (!this.space) return;
+    this.space.cities = share;
+    this.space.paint(this.renderer);
+  }
+
   /** Reflections and ambient light that match the sky. */
   environment(generator: PMREMGenerator): WebGLRenderTarget {
     const scene = new Scene();
     const copy = this.mesh.clone();
     copy.material = this.mesh.material.clone();
     copy.material.toneMapped = false;
-    copy.material.uniforms.noiseMap = this.mesh.material.uniforms.noiseMap!;
+    Object.assign(copy.material.uniforms, { noiseMap: this.mesh.material.uniforms.noiseMap!, ...(this.space && { painting: this.mesh.material.uniforms.painting! }) });
     scene.add(copy);
     const target = generator.fromScene(scene, 0.03, 1, 1000);
     copy.material.dispose();
     return target;
+  }
+
+  dispose(): void {
+    this.space?.dispose();
   }
 }

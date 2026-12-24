@@ -12,7 +12,7 @@ import { t } from '../i18n';
 import { NOTES, figures, icon } from './arsenal';
 import { controllerPicture } from './controller';
 import { block } from './pictograms';
-import { MISSIONS, MISSION_IDS, THREATS, createArena, type MissionId } from '../sim/missions';
+import { AREAS, CAMPAIGN_IDS, MISSIONS, MISSION_IDS, THREATS, createArena, type MissionId } from '../sim/missions';
 import { MAX_PRESETS, NAME_LENGTH, cleanName, freeName, fromPreset, presetNamed, presetsOf, storePreset } from '../sim/presets';
 import { SEATS, SQUAD_GEAR, SQUAD_MODULES, companions, going, loadoutOf, memberLoadout, pressure, resize, seats, type Member } from '../sim/squad';
 import { Btn } from '../input/gamepad';
@@ -25,7 +25,7 @@ import type { Direction } from '../input/InputManager';
 import { ASSISTS, COMPUTERS, QUALITIES, SENSITIVITIES, type Settings } from './settings';
 import { VERSION } from '../version';
 
-export type Page = 'title' | 'missions' | 'brief' | 'squad' | 'arms' | 'systems' | 'settings' | 'controls' | 'pause' | 'result' | 'loading' | 'test' | 'none';
+export type Page = 'title' | 'campaign' | 'missions' | 'brief' | 'squad' | 'arms' | 'systems' | 'settings' | 'controls' | 'pause' | 'result' | 'loading' | 'test' | 'none';
 
 export interface MenuHost {
   save: Save;
@@ -355,19 +355,19 @@ export class Menus {
       this.confirming = null;
     } else if (this.picking) this.cancel();
     else if (this.choosing) this.open('squad', this.who);
-    else if (page === 'brief') this.open('missions', this.tiles.indexOf(this.mission));
-    else if (page === 'missions') this.open('title');
+    else if (page === 'brief') this.atlas();
+    else if (page === 'missions' || page === 'campaign') this.open('title');
     else if (page === 'squad' || page === 'arms' || page === 'systems') this.open(this.home);
     else if (page === 'settings') this.open(this.parent.settings === 'pause' ? 'pause' : this.home);
     else if (page === 'controls') this.open(this.parent.controls);
-    else if (page === 'result') this.open('missions', this.tiles.indexOf(this.mission));
+    else if (page === 'result') this.atlas();
     else if (page === 'test') this.openSettings('title');
   }
 
   /** The shoulder buttons always switch between the menus at the top. */
   shoulder(by: number): void {
     if (this.naming !== null) return;
-    const now = TABS.findIndex(([page]) => page === (this.page === 'brief' ? 'missions' : this.page));
+    const now = TABS.findIndex(([page]) => page === (this.page === 'brief' || this.page === 'campaign' ? 'missions' : this.page));
     if (now >= 0 && !(this.page === 'settings' && this.parent.settings === 'pause')) this.go(cycle(now, by, TABS.length));
   }
 
@@ -377,7 +377,7 @@ export class Menus {
     if (this.page === 'brief') this.home = 'brief';
     const [page] = TABS[tab]!;
     if (page === 'settings') this.openSettings('title');
-    else if (page === 'missions') this.open('missions', Math.max(0, this.tiles.indexOf(this.mission)));
+    else if (page === 'missions') this.atlas();
     else this.open(page, page === 'squad' ? this.who : 0);
   }
 
@@ -471,7 +471,9 @@ export class Menus {
   private title(): string {
     const { save } = this.host;
     const along = save.squad.filter((m) => m.on);
-    const items = this.button('Missions', () => this.open('missions', Math.max(0, this.tiles.indexOf(this.mission))), 'main', t('{0} battlefields', MISSION_IDS.length))
+    const next = CAMPAIGN_IDS.find((id) => !save.completed[id]) ?? CAMPAIGN_IDS[0]!;
+    const items = this.button('Campaign', () => this.atlas(next), 'main', t(AREAS.find((a) => a.missions.includes(next))!.name))
+      + this.button('Missions', () => this.atlas(CAMPAIGN_IDS.includes(this.mission) ? MISSION_IDS[0]! : this.mission), '', t('{0} battlefields', MISSION_IDS.length))
       + this.button('Squad', () => this.open('squad', (this.who = 0)), '', along.length ? t('you and {0}', along.map((m) => m.name).join(', ')) : t('you go alone'))
       + this.button('Weapons', () => ((this.who = 0), this.open('arms')), '', t(CHASSIS[save.current].name))
       + this.button('Settings', () => this.openSettings('title')) + this.button('Controls', () => this.openControls('title'));
@@ -481,16 +483,29 @@ export class Menus {
 
   private readonly tiles: readonly MissionId[] = [...MISSION_IDS, 'training', 'range'];
 
-  private missions(): string {
+  /** Open the page on which a mission stands. */
+  private atlas(id = this.mission): void {
+    this.mission = id;
+    const part = CAMPAIGN_IDS.indexOf(id);
+    this.open(part < 0 ? 'missions' : 'campaign', Math.max(0, part < 0 ? this.tiles.indexOf(id) : part));
+  }
+
+  private campaign(): string {
+    return this.missions(CAMPAIGN_IDS);
+  }
+
+  private missions(tiles = this.tiles): string {
     const { save } = this.host;
-    const cards = this.tiles.map((id) => {
+    let cards = tiles.map((id) => {
       const m = MISSIONS[id];
       const done = save.completed[id] ?? 0;
       const control = this.add({ gentle: true, does: 'Briefing', enter: () => (this.mission = id), press: () => ((this.mission = id), this.open('brief')) });
       return `<button class="tile" data-c="${control}" style="background-image:url(${photo(id)})"><b>${t(m.name)}</b>${m.threat ? `<span class="threat">${'▮'.repeat(m.threat)}</span>` : ''}${done ? '<u>✓</u>' : ''}</button>`;
     }).join('');
+    const area = AREAS.find((a) => a.missions.includes(tiles[Math.max(0, Math.min(this.focus, tiles.length - 1))]!));
+    if (area) cards = `<h3>${t(area.name)}<small>${t(area.text)}</small></h3>${cards}${area.ahead.map((name) => `<div class="tile ahead"><b>${t(name)}</b><small>${t('in preparation')}</small></div>`).join('')}`;
     // The highlight decides what is shown at the side.
-    this.mission = this.tiles[Math.max(0, Math.min(this.focus, this.tiles.length - 1))]!;
+    this.mission = tiles[Math.max(0, Math.min(this.focus, tiles.length - 1))]!;
     const m = MISSIONS[this.mission];
     const done = save.completed[this.mission] ?? 0;
     const { min, max } = seats(m);
@@ -500,7 +515,7 @@ export class Menus {
       ['Squad', this.mission === 'training' ? t('one wingman') : max === 0 ? t('you go alone') : min ? t('all {0}', min) : t('up to {0}', max)],
       ['Won', done ? `${done}×` : t('not yet')],
     ].map(([k, v]) => `<span><small>${t(k!)}</small>${v}</span>`).join('');
-    return `${this.tabs('missions')}<div class="atlas"><div class="tiles">${cards}</div><article><div class="photo" style="background-image:url(${photo(this.mission)})"><small>${t(m.type)}</small><h2>${t(m.name)}</h2><span>${t(m.place)}</span></div>`
+    return `${this.tabs('missions')}<div class="atlas"><div class="tiles${area ? ' area' : ''}">${cards}</div><article><div class="photo" style="background-image:url(${photo(this.mission)})"><small>${t(m.type)}</small><h2>${t(m.name)}</h2><span>${t(m.place)}</span></div>`
       + `<div class="facts">${facts}</div><p>${t(m.brief)}</p></article></div>${this.keys([[Btn.B, 'Back', () => this.back()]])}`;
   }
 
@@ -1066,7 +1081,7 @@ export class Menus {
     return `<header><h2 class="${s.won ? 'won' : 'lost'}">${t(s.won ? 'Mission complete' : 'Mission failed')}</h2><span>${t(MISSIONS[this.mission].name)}</span></header><div class="sheet"><div class="two"><table class="pay">`
       + this.showLine('Pay', s.pay) + this.showLine('Bonus objectives', s.bonus) + this.showLine('Enemies destroyed', s.kills)
       + this.showLine('Repairs', -s.repair) + this.showLine('Total', s.total) + `</table>${list}</div><p class="small">${stats}</p></div>`
-      + `<div class="choices">${this.button('Continue', () => this.open('missions', this.tiles.indexOf(this.mission)), 'main')}${this.button('Play again', () => this.host.launch(this.mission))}${this.button('Briefing', () => this.open('brief'))}${this.button(this.copied || 'Copy report', () => this.copy())}</div>`
+      + `<div class="choices">${this.button('Continue', () => this.atlas(), 'main')}${this.button('Play again', () => this.host.launch(this.mission))}${this.button('Briefing', () => this.open('brief'))}${this.button(this.copied || 'Copy report', () => this.copy())}</div>`
       + this.keys([[Btn.B, 'Missions', () => this.back()]]);
   }
 }

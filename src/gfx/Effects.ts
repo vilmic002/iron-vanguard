@@ -8,6 +8,7 @@ import type { Building } from '../sim/arena';
 import type { BattleEvent, Projectile } from '../sim/battle';
 import { alive, condition, sectionAlive, torsoPoint, type Unit } from '../sim/unit';
 import { along, distance2d, towards, type Vec2, type Vec3 } from '../sim/vec';
+import type { Terrain } from '../sim/terrain';
 import type { WeaponSpec } from '../sim/weapons';
 import { PLOT, strength, type Woods } from '../sim/woods';
 
@@ -658,6 +659,24 @@ export class Effects {
     this.emit(this.fire, { ...at, y: at.y - 2 * scale }, 2, { color: 0xff8a38, power: 1.3, size: 2 * scale, speed: 1.6, life: 0.36, lift: -26 * scale, scatter: 0.4 });
   }
 
+  /** Flame of a large engine that points in any direction */
+  exhaust(at: Vec3, dir: Vec3, scale: number): void {
+    const push = 26 * scale;
+    for (const [color, power, size, life, back] of [[0x9cc4ff, 2, 2.2, 0.16, 0], [0xff8a38, 1.2, 1.9, 0.32, 1.6]] as const) {
+      const from = { x: at.x + dir.x * back * scale, y: at.y + dir.y * back * scale, z: at.z + dir.z * back * scale };
+      this.emit(this.fire, from, 2, { color, power, size: size * scale, speed: 1.4, life, lift: dir.y * push, scatter: 0.3 }, { x: dir.x * push, z: dir.z * push });
+    }
+  }
+
+  /** An explosion or a light that no weapon has made */
+  burst(at: Vec3, scale: number): void {
+    this.explosion(at, scale);
+  }
+
+  shine(at: Vec3, color: number, power: number, life: number): void {
+    this.flash(at, color, power, life);
+  }
+
   dustCloud(at: Vec3, count: number, size: number): void {
     this.emit(this.smoke, at, count, { color: this.dust, size, speed: size * 4, life: 1.8, growth: 3, lift: 1, alpha: 0.4, scatter: size });
   }
@@ -780,6 +799,15 @@ export class Effects {
     b.core.material.color.set(color).lerp(this.color.set(0xffffff), 0.75);
   }
 
+  /** Columns of yellow steam; the far ones are drawn with fewer and larger clouds. */
+  vents(list: readonly (Vec2 & { radius: number })[], terrain: Terrain, eye: Vec2, dt: number): void {
+    for (const v of list) {
+      const far = Math.hypot(v.x - eye.x, v.z - eye.z);
+      if (far > 900 || Math.random() > dt * (far < 260 ? 3.2 : 1.3)) continue;
+      this.emit(this.smoke, { x: v.x, y: terrain.height(v.x, v.z) + 0.5, z: v.z }, 1, { color: 0xb2bd6a, size: far < 260 ? 2.4 : 4, speed: 0.6, life: 6.5, growth: 2.8, lift: 6.5, drag: 0.1, alpha: 0.4, scatter: 0.8 });
+    }
+  }
+
   /** Smoke and fire from buildings that are badly damaged. */
   buildings(list: readonly Building[], dt: number): void {
     for (const b of list) {
@@ -787,6 +815,7 @@ export class Effects {
       if (b.kind === 'stack' && !b.dead && Math.random() < dt * 2.2) {
         this.emit(this.smoke, { x: b.x, y: b.y + b.h + 1.5, z: b.z }, 1, { color: 0x8d8a88, size: 4.5, speed: 0.6, life: 8, growth: 2.4, lift: 3.4, drag: 0.12, alpha: 0.34, scatter: 0.6 });
       }
+      if (b.kind === 'cooler' && !b.dead && !b.idle && Math.random() < dt * 1.5) this.emit(this.smoke, { x: b.x, y: b.y + b.h + 2, z: b.z }, 1, { color: 0xb4bfa4, size: 6, speed: 0.7, life: 9, growth: 2.6, lift: 4.2, drag: 0.1, alpha: 0.24, scatter: 2 });
       const left = b.hp / b.maxHp;
       if (left > 0.65 || (b.dead && b.kind !== 'fuel')) continue;
       if (Math.random() > dt * (b.dead ? 5 : 12 * (1 - left))) continue;

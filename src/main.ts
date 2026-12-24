@@ -5,7 +5,7 @@ import { TOOLS, isSupport, supportsOf, toolsOf, type ToolId } from './sim/tools'
 import { pointed } from './ui/wheel';
 import { WebGLRenderer } from 'three';
 import { Sound } from './audio/Sound';
-import { BOOT, DROP, FLYOVER, INTRO, LOCKED, REPORTS, TOUCHDOWN, drop, flyover, orbit, rise, type Shot, overhead } from './gfx/cinema';
+import { BOOT, DROP, FLYOVER, INTRO, LOCKED, REPORTS, TOUCHDOWN, arrival, orbit, rise, type Shot, overhead } from './gfx/cinema';
 import { Filter, type Vision } from './gfx/Filter';
 import { Gallery } from './gfx/Gallery';
 import { Hangar } from './gfx/Hangar';
@@ -588,29 +588,26 @@ function direct(s: Session, dt: number): Shot | null {
   const { mech, chassis } = battle.player;
   const time = s.clock;
   mech.torsoPitch = rise(time - FLYOVER - DROP);
-  if (time < FLYOVER) {
-    landed = false;
-    // Out of sight until the dropship brings it.
-    mech.y = -500;
-    return flyover(battle.arena, mission, battle.objectives[0]?.marker ?? null, time);
-  }
   const ground = battle.arena.terrain.height(mission.start.x, mission.start.z);
   if (time < FLYOVER + DROP) {
-    const shot = drop(battle.arena, mission, chassis.height, time - FLYOVER);
-    Object.assign(mech, { x: shot.mech.x, y: ground + shot.mech.y, z: shot.mech.z });
-    mech.airborne = shot.mech.y > 0.05;
+    if (time < FLYOVER) landed = false;
+    const scene = arrival(battle.arena, mission, chassis.height, battle.objectives[0]?.marker ?? null, time);
+    // Out of sight until the dropship brings it
+    Object.assign(mech, scene.mech ? { x: scene.mech.x, y: ground + scene.mech.y, z: scene.mech.z } : { y: -500 });
+    mech.airborne = !scene.mech || scene.mech.y > 0.05;
     mech.vy = mech.airborne ? -9 : 0;
-    world.setDropship(shot.ship, mission.heading, dt);
+    mech.thrusting = scene.burn;
+    world.setDropship(scene.ship, dt);
     if (!landed && time - FLYOVER > TOUCHDOWN) {
       landed = true;
       world.touchdown({ x: mission.start.x, y: ground + 0.5, z: mission.start.z });
       sound.impact();
     }
-    return shot;
+    return scene;
   }
   world.setDropship(null);
   Object.assign(mech, { x: mission.start.x, y: ground, z: mission.start.z });
-  mech.airborne = false;
+  mech.airborne = mech.thrusting = false;
   return null;
 }
 
@@ -785,7 +782,7 @@ function play(s: Session, pad: PlayerInput, look: readonly [number, number], dt:
 
   sound.handle(events, player.mech);
   if (running) shake(events, battle);
-  const engines = intro && s.clock > FLYOVER && s.clock < FLYOVER + DROP ? Math.max(0.15, 1 - Math.max(0, s.clock - FLYOVER - TOUCHDOWN) / 3.5) : 0;
+  const engines = intro && world.flying && s.clock < FLYOVER + DROP ? Math.max(0.15, 1 - Math.max(0, s.clock - FLYOVER - TOUCHDOWN) / 3.5) : 0;
   sound.update(battle, running && s.stage === 'fight', running ? engines : 0, dt);
   hud.handle(events, player);
   hud.draw({

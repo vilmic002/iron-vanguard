@@ -23,6 +23,11 @@ export const dustline: Solve = {
   'the keep': unlock('keep'),
 };
 
+/** The pilot cuts the lines and copies the codes by itself; the rest of the way it only has to walk. */
+export const deadair: Solve = {
+  'control tower': () => undefined,
+};
+
 export const highwater: Solve = {
   'across the river': (b) => move(b, 70, 510),
   'three pumps': (b) => load(b, 'pumps'),

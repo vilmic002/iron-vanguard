@@ -77,7 +77,7 @@ kbd.kA { background: #8ad36a; } kbd.kB { background: #ec7a62; } kbd.kX { backgro
 q { quotes: none; font-style: normal; } q.energy { color: var(--energy); } q.ballistic { color: var(--ballistic); } q.missile { color: var(--missile); }
 
 .hero { position: absolute; inset: 6px auto 36px 0; display: flex; flex-direction: column; justify-content: space-between; }
-.hero nav { width: 236px; display: flex; flex-direction: column; gap: 5px; } .hero nav .b { width: 100%; min-height: 38px; }
+.hero nav { width: 236px; display: flex; flex-direction: column; gap: 4px; } .hero nav .b { width: 100%; min-height: 32px; }
 .version { position: absolute; top: 4px; right: 0; text-align: right; font-size: 12px; color: #cfe8d6; text-shadow: 0 1px 4px #000; pointer-events: none; }
 .tip { position: absolute; right: 130px; bottom: 6px; color: var(--dim); font-size: 13px; text-shadow: 0 1px 3px #000; }
 
@@ -87,6 +87,8 @@ q { quotes: none; font-style: normal; } q.energy { color: var(--energy); } q.bal
 .tile { position: relative; min-height: 0; border: 1px solid var(--line); background: #1a2620 center / cover; }
 .tile::before { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 20%, rgba(3,8,5,.88)); }
 .tile b { position: absolute; left: 7px; bottom: 3px; font: 600 15px/1.1 var(--font); color: #fff; } .tile .threat { position: absolute; right: 6px; bottom: 5px; font-size: 9px; letter-spacing: 0; } .tile u { position: absolute; top: 2px; right: 6px; text-decoration: none; color: #7dff9a; font-weight: 700; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.tiles.area { grid-template-columns: repeat(2, 1fr); grid-template-rows: auto repeat(2, 1fr); } .area h3 { grid-column: 1 / -1; margin: 0; font: 600 20px/1.1 var(--font); color: #fff; } .area h3 small { display: block; margin-top: 3px; color: var(--dim); font-size: 13px; font-weight: 400; }
+.tile.ahead { opacity: .45; } .tile.ahead small { position: absolute; left: 7px; top: 5px; color: var(--dim); font-size: 12px; }
 .tile.on { outline: 3px solid var(--amber); outline-offset: 0; z-index: 1; }
 .atlas article { display: flex; flex-direction: column; min-height: 0; background: var(--plate); border: 1px solid var(--line); }
 .photo { position: relative; flex: 1; min-height: 60px; background: #1a2620 center / cover; padding: 8px 12px; display: flex; flex-direction: column; justify-content: flex-end; }

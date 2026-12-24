@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshBasicMaterial,
 import type { Arena } from '../sim/arena';
 import { smoothstep } from '../sim/terrain';
 import { roofOf } from '../sim/works';
-import { roughLight } from './Ground';
+import { roughLight } from './light';
 import { ShapeBuilder } from './shapes';
 import type { Surface } from './textures';
 

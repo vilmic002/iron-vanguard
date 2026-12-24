@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, MeshStandardMaterial, SRGBColorSpace, Vector3 } from 'three';
-import { roughLight } from './Ground';
+import { roughLight } from './light';
 import { createRandom } from '../sim/vec';
 
 /** Quarters of the picture that all plants share. */

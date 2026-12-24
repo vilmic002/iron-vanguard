@@ -168,7 +168,7 @@ const GIVE_UP = { alone: 20, unarmed: 3 } as const;
 const ABANDONED = 6;
 /** Heat that weapons bring to the wood where they hit; fires begin at 1. Flames are counted along their whole way. */
 const KINDLING: Partial<Record<ShotKind, number>> = { flame: 0.09, plasma: 0.4, arc: 0.4, mortar: 0.35, rocket: 0.1, guided: 0.07, swarm: 0.05, beam: 0.04, laser: 0.12, prism: 0.05 };
-const COOLING: Record<string, number> = { desert: 0.85, arctic: 1.3, city: 1, moon: 0.8, mesa: 1, forest: 1.05, highland: 1.1, volcanic: 0.8, abyss: 1.1 };
+const COOLING: Record<string, number> = { desert: 0.85, arctic: 1.3, city: 1, moon: 0.8, mesa: 1, forest: 1.05, highland: 1.1, volcanic: 0.8, abyss: 1.1, verdigris: 1 };
 
 export class Battle {
   readonly arena: Arena;
@@ -1794,6 +1794,8 @@ export class Battle {
     if (b.team !== 0) this.disturb(b, 300, 0.5);
     // Burning fuel sets the wood around it on fire.
     if (b.kind === 'fuel') for (const [x, z] of [[0, 0], [16, 0], [-16, 0], [0, 16], [0, -16]] as const) this.arena.woods?.heat(b.x + x, b.z + z, 1.5);
+    // A transmitter is nothing without its wheel, and the other way round.
+    if (b.kind === 'transmitter' || b.kind === 'wheel') for (const o of this.arena.buildings) if ((o.kind === 'wheel' || o.kind === 'transmitter') && !o.dead && distance2d(o, b) < 5) this.damageBuilding(o, o.hp);
     // A bridge falls with its pier.
     if (b.kind === 'pier') for (const o of this.arena.buildings) if (o.kind === 'deck' && !o.dead && distance2d(o, b) < 20) this.damageBuilding(o, o.hp);
   }

@@ -97,8 +97,9 @@ export function autoplay(b: Battle, limit: number, look?: () => void, solve: Sol
     if (bay && condition(b.player) < 0.7) b.service(bay);
     else if (service && bay === service) b.panels = b.panels.filter((p) => p !== service);
     ai.post = service?.console ?? marker ?? null;
-    const tag = aim.includes('fuel tanks') ? 'raid' : aim.includes('headquarters') ? 'hq' : aim.includes('blast door') ? 'gate' : aim.includes('three pumps') ? 'pump' : aim.includes('keep') ? 'keep' : aim.includes('furnaces') ? 'furnace' : aim.includes('junctions') ? 'junction' : aim.includes('the reactor') && /destroy/i.test(aim) ? 'core' : aim.includes('submarine pen') ? 'pen' : aim.includes('core') ? (b.arena.buildings.some((x) => x.tag === 'lock' && !x.dead && !x.open) ? 'lock' : 'core') : '-';
-    const goals = service || (tag === 'keep' && marker && distance2d(marker, b.player.mech) > 40) ? [] : b.arena.buildings.filter((x) => x.team === 1 && !x.dead && x.tag === tag);
+    const dark = aim.includes('Cut the power') && marker ? b.arena.buildings.find((x) => x.kind === 'feeder' && distance2d(x, marker) < 5)?.tag : undefined;
+    const tag = dark ?? (aim.includes('fuel tanks') ? 'raid' : aim.includes('headquarters') ? 'hq' : aim.includes('blast door') ? 'gate' : aim.includes('three pumps') ? 'pump' : aim.includes('keep') ? 'keep' : aim.includes('furnaces') ? 'furnace' : aim.includes('junctions') ? 'junction' : aim.includes('the reactor') && /destroy/i.test(aim) ? 'core' : aim.includes('submarine pen') ? 'pen' : aim.includes('core') ? (b.arena.buildings.some((x) => x.tag === 'lock' && !x.dead && !x.open) ? 'lock' : 'core') : '-');
+    const goals = service || (tag === 'keep' && marker && distance2d(marker, b.player.mech) > 40) ? [] : b.arena.buildings.filter((x) => x.team === 1 && !x.dead && x.tag === tag && (!dark || x.kind === 'feeder'));
     // People on foot are only shot at now and then; the pilot does not aim at them himself.
     if ((clock -= DT) <= 0) {
       clock = 1.2;
@@ -112,7 +113,8 @@ export function autoplay(b: Battle, limit: number, look?: () => void, solve: Sol
     ai.siege = goals.sort((p, q) => distance2d(p, b.player.mech) - distance2d(q, b.player.mech))[0] ?? null;
     const all = b.units;
     const { zone } = ai;
-    if (zone) b.units = all.filter((u) => u.team === 0 || ((!/^fort|^citadel/.test(u.tag ?? '') || /fort|plans|keep/i.test(aim)) && u.mech.x > zone.west && u.mech.x < zone.east && u.mech.z > zone.north && u.mech.z < zone.south));
+    // A gun without power on a roof is no danger, and from below it cannot be hit.
+    if (zone) b.units = all.filter((u) => u.team === 0 || (!(u.chassis.id === 'turret' && u.ai?.sight === 0) && (!/^fort|^citadel/.test(u.tag ?? '') || /fort|plans|keep/i.test(aim)) && u.mech.x > zone.west && u.mech.x < zone.east && u.mech.z > zone.north && u.mech.z < zone.south));
     if (b.player.target && !b.units.includes(b.player.target)) b.player.target = null;
     const orders = think(b.player, b, DT);
     b.units = all;
