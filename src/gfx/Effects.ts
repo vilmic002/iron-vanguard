@@ -356,6 +356,12 @@ export class Effects {
           if (e.what === 'hit') this.sparks(e.at, 9);
           else if (e.what === 'fire') this.emit(this.smoke, e.at, 3, { color: 0xb8bcc0, size: 1, speed: 2, life: 0.6, growth: 2, alpha: 0.4 });
           else if (e.what === 'drag') this.emit(this.smoke, e.at, 5, { color: this.dust, size: 2, speed: 3, life: 1.2, growth: 2, lift: 0.6, alpha: 0.45, scatter: 4 });
+          else if (e.what === 'tight') this.emit(this.smoke, e.at, Math.ceil(e.force * 14), { color: this.dust, size: 2.2, speed: 7, life: 1.1, growth: 2.4, alpha: 0.5, scatter: 2 });
+          else if (e.what === 'slam') {
+            this.dustCloud(e.at, 6 + Math.ceil(e.force * 10), 1.4 + e.force * 1.6);
+            this.scatter(e.at, 6 + Math.ceil(e.force * 12), 0.5, 9);
+            this.sparks(e.at, 10);
+          }
           else if (e.what === 'ice') this.emit(this.smoke, e.at, 10, { color: 0xe8f6ff, size: 2.4, speed: 5, life: 1.2, growth: 2, alpha: 0.6, scatter: 4 });
           break;
         case 'vortex':
@@ -641,29 +647,25 @@ export class Effects {
     }
   }
 
-  /** Mines on the ground, each with a blinking light, and decoys. */
-  mines(all: readonly Mine[], decoys: readonly (Vec3 & { age: number })[], eye: Vec2, seen: number): void {
+  /** Mines and decoys. Those of the player blink; those of the enemy are buried, and only `glow` above 0 makes them stand out, in night vision and in the thermal view. */
+  mines(all: readonly Mine[], decoys: readonly (Vec3 & { age: number })[], eye: Vec2, seen: number, glow: number): void {
     const { o } = this;
     // From farther away they are too small to be seen.
-    const list = all.filter((m) => m.team === 0 || Math.hypot(m.x - eye.x, m.z - eye.z) < seen * 1.6);
+    const list = all.filter((m) => m.team === 0 || Math.hypot(m.x - eye.x, m.z - eye.z) < seen);
     const n = Math.min(MINED - 8, list.length);
     for (let i = 0; i < n; i++) {
       const m = list[i]!;
       const fall = Math.max(0, 1 - m.age * 2.5) ** 2 * 20;
-      o.position.set(m.x, m.y + (m.team === 0 ? 0.25 : 0.12) + fall, m.z);
+      const buried = m.team === 1;
+      o.position.set(m.x, m.y + (!buried ? 0.25 : glow ? 0.35 : -0.02) + fall, m.z);
       o.rotation.set(0, i, 0);
-      o.scale.setScalar(1);
+      // Only the loose earth above it, a little darker than the ground around
+      if (buried && !glow) o.scale.set(1.5, 0.3, 1.3);
+      else o.scale.setScalar(buried ? 1.25 : 1);
       o.updateMatrix();
       this.mined.setMatrixAt(i, o.matrix);
-      this.mined.setColorAt(i, this.color.set(0x4a4c40));
-      if (m.age <= 1.2) continue;
-      if (m.team === 0) {
-        if ((m.age + i * 0.13) % 1 < 0.06) this.emit(this.fire, { x: m.x, y: m.y + 0.8, z: m.z }, 1, { color: 0xff3020, power: 1.8, size: 1.3, speed: 0, life: 0.22, scatter: 0 });
-        continue;
-      }
-      // Those of the enemy give only a faint sign now and then.
-      const d = Math.hypot(m.x - eye.x, m.z - eye.z);
-      if (d < seen && (m.age + m.x * 0.37) % 1.6 < 0.05) this.emit(this.fire, { x: m.x, y: m.y + 0.7, z: m.z }, 1, { color: 0xff3828, power: 1.1 * (1 - (d / seen) * 0.6), size: 0.7 + d * 0.006, speed: 0, life: 0.3, scatter: 0 });
+      this.mined.setColorAt(i, buried ? (glow ? this.color.setRGB(glow, glow, glow) : this.color.set(this.dust).multiplyScalar(0.62)) : this.color.set(0x4a4c40));
+      if (!buried && m.age > 1.2 && (m.age + i * 0.13) % 1 < 0.06) this.emit(this.fire, { x: m.x, y: m.y + 0.8, z: m.z }, 1, { color: 0xff3020, power: 1.8, size: 1.3, speed: 0, life: 0.22, scatter: 0 });
     }
     const boxes = Math.min(MINED - n, decoys.length);
     for (let i = 0; i < boxes; i++) {

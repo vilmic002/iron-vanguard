@@ -481,7 +481,16 @@ export class Sound {
           if (e.what === 'fire') this.hiss(2600, 0.35, 0.3, HERE, 'bandpass');
           else if (e.what === 'hit') this.effect('land', 0.45 * Math.max(0.3, p.gain), p, 1.7);
           else if (e.what === 'back') this.hiss(1900, 0.5, 0.14, HERE, 'bandpass');
-          else if (e.what === 'drag') this.hiss(260, 0.4, 0.3 * p.gain, p, 'lowpass');
+          else if (e.what === 'tight') {
+            // The cable cracks like a whip, and the winch howls.
+            this.effect('land', 0.2 + e.force * 0.3, HERE, 1.5);
+            this.tone('sawtooth', 210, 70, 0.28, 0.05 + e.force * 0.11);
+            this.tone('sawtooth', 120, 220 + e.force * 240, 0.5 + e.force, 0.05, 0, 0.05);
+            this.hiss(900, 0.6 + e.force, 0.22, HERE, 'bandpass', 0.05);
+          } else if (e.what === 'slam') {
+            this.effect('land', 0.6 + e.force * 0.6, HERE, 0.8);
+            this.hiss(420, 0.7, 0.2 + e.force * 0.25, HERE, 'lowpass');
+          } else if (e.what === 'drag') this.hiss(260, 0.4, 0.3 * p.gain, p, 'lowpass');
           else this.tone('sine', 2100, 1500, 0.16, 0.05 * p.gain, p.pan);
           break;
         }

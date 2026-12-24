@@ -3,7 +3,7 @@ import { witness } from './alert';
 import type { Building } from './arena';
 import type { Battle } from './battle';
 import { alive, createVehicle, hitSection, sectionAlive, type Team, type Unit } from './unit';
-import { bearing, clamp, distance2d, towards, wrapAngle, type Vec2, type Vec3 } from './vec';
+import { bearing, clamp, createRandom, distance2d, towards, wrapAngle, type Vec2, type Vec3 } from './vec';
 import type { WeaponSpec } from './weapons';
 
 export interface Mine extends Vec3 {
@@ -30,13 +30,17 @@ export interface Field extends Vec2 {
  */
 export const FIELD = {
   struck: 1.5, spacing: 9.5, step: 1.6, heard: 350,
-  /** How far one can see them blink, and how far with the zoom or in the thermal view */
-  seen: 60, scoped: 250,
+  /** They lie under loose earth among dry scrub: how far the bare eye sees the earth, and how far night vision and the thermal view see the mines, also with the zoom */
+  bare: 26, night: 100, thermal: 140, scoped: 260,
+  /** While a scan runs, they are marked in the view this far. They never come onto the map or the radar. */
+  scan: 220,
   /** A second blast at about the same place within so many seconds makes guards less curious. */
   same: 45, bored: 180,
   /** Seconds that guards take to get there and look around */
   patience: 50,
 } as const;
+/** Damage of a buried mine right under the feet. Heavy machines set it off with all of their weight: for each of them one takes most of the armor of a leg, and the second one the leg. */
+const bite = (u: Unit) => 6 + u.chassis.tons * 0.75;
 /** Fuel that blows up hurts whoever stands beside it. */
 export const FUEL = { radius: 16, damage: 26 } as const;
 
@@ -50,6 +54,9 @@ export class Minefields {
   /** Blasts that guards have heard */
   private heard: (Vec2 & { at: number })[] = [];
   private warned = false;
+  /** Dry plants over the fields, and how often they have changed */
+  readonly scrub: (Vec3 & { size: number; turn: number })[] = [];
+  changes = 0;
   /** Stands for whoever has laid the mines of the enemy */
   private sapper: Unit | null = null;
 
@@ -69,6 +76,30 @@ export class Minefields {
         b.mines.push({ x, y, z, age: 99, team: 1 });
       }
     }
+    // Laid anew in the same place, it is the same scrub.
+    if (this.scrub.some((p) => distance2d(p, f) < 14)) return;
+    this.grow(b, f);
+    // The same grows where no mines are, or the scrub itself would give them away.
+    const turn = f.x * 0.7 + f.z;
+    for (const k of [0, 1]) this.grow(b, { ...f, x: f.x + Math.sin(turn + k * 2.5) * 105, z: f.z + Math.cos(turn + k * 2.5) * 105, long: f.long * 0.5, wide: f.wide * 0.6 });
+  }
+
+  /** Scrub grows over the field and thins out around it, so that it does not show where each mine lies. */
+  private grow(b: Battle, f: Field): void {
+    const { arena } = b;
+    const random = createRandom(Math.round(f.x * 7 + f.z * 13));
+    const [sin, cos] = [Math.sin(f.yaw), Math.cos(f.yaw)];
+    const [l, w] = [f.long / 2 + 20, f.wide / 2 + 20];
+    for (let i = 0; i < (l * w * 4) / 13; i++) {
+      const [along, side] = [(random() * 2 - 1) * l, (random() * 2 - 1) * w];
+      const edge = Math.hypot(along / l, side / w);
+      if (random() < edge ** 3) continue;
+      const [x, z] = [f.x - sin * along + cos * side, f.z - cos * along - sin * side];
+      const y = arena.terrain.height(x, z);
+      if (!arena.inside(x, z) || arena.terrain.track(x, z) > 0.3 || arena.obstacle(x, z, y, 1.5) || arena.pool(x, z)) continue;
+      this.scrub.push({ x, y, z, size: 0.8 + random() ** 2 * 1.3, turn: random() * 6.28 });
+    }
+    this.changes++;
   }
 
   /** A shot passes or lands: mines that it strikes go off in a moment. */
@@ -100,19 +131,28 @@ export class Minefields {
       // Friends of the player follow in his tracks. Only he has to watch his step.
       const steps = (u: Unit) => u.team !== m.team && (m.team === 0 || u.player) && alive(u) && u.hologram === null && u.chassis.kind !== 'air' && !u.mech.airborne
         && Math.abs(u.mech.y - m.y) < 4 && distance2d(u.mech, m) < (m.team === 0 ? MINES.trigger : FIELD.step) + u.chassis.radius;
-      if (b.units.some(steps)) this.blow(b, m);
+      const victim = b.units.find(steps);
+      if (!victim) continue;
+      // It stops whoever runs over it.
+      if (m.team === 1) victim.mech.speed *= 0.2;
+      this.blow(b, m);
     }
     b.mines = b.mines.filter((m) => m.age < (m.team === 0 ? MINES.time : Infinity));
     if (this.warned || !b.mines.some((m) => m.team === 1 && distance2d(m, player.mech) < 85)) return;
     this.warned = true;
-    b.radio('Mines on the ground ahead, look for the red lights. Go round them, or set them off with a shot. Every guard around will hear that and come to look.');
+    b.radio('Mines ahead, buried under the scrub. Thermal and night vision show them, and so does a scan. Go round them, or set them off with a shot. Every guard around will hear that and come to look.');
   }
 
   private blow(b: Battle, m: Mine): void {
     m.age = Infinity;
     const by = m.team === 0 || m.by?.player ? b.player : (this.sapper ??= Object.assign(createVehicle(b.newId(), 1, 'scout', b.arena, m, 0), { name: 'Mine' }));
     b.report({ type: 'mine', at: { x: m.x, y: m.y, z: m.z } });
-    burst(b, { x: m.x, y: m.y + 0.5, z: m.z }, MINES.blast, MINES.damage, by, 'mines');
+    burst(b, { x: m.x, y: m.y + 0.5, z: m.z }, MINES.blast, m.team === 1 ? bite : MINES.damage, by, 'mines');
+    const left = this.scrub.filter((p) => distance2d(p, m) > 4.5);
+    if (left.length < this.scrub.length) {
+      this.scrub.splice(0, this.scrub.length, ...left);
+      this.changes++;
+    }
     // Guards go to the mine. Nobody learns from it where the player is.
     const again = this.heard.some((h) => b.time - h.at < FIELD.bored && distance2d(h, m) < FIELD.same);
     this.heard.push({ x: m.x, z: m.z, at: b.time });
@@ -122,15 +162,15 @@ export class Minefields {
 }
 
 /** An explosion on the ground that spares nobody, neither friend nor foe. It tears mostly at the legs. */
-export function burst(b: Battle, at: Vec3, radius: number, damage: number, by: Unit, source: 'mines' | null): void {
+export function burst(b: Battle, at: Vec3, radius: number, damage: number | ((u: Unit) => number), by: Unit, source: 'mines' | null): void {
   const spec = { shot: 'mortar', blast: radius } as WeaponSpec;
   b.infantry.hit(b, at, spec, by, true);
-  b.arena.woods?.blast(at, radius, damage, by, null);
+  b.arena.woods?.blast(at, radius, typeof damage === 'number' ? damage : MINES.damage, by, null);
   for (const u of b.units) {
     if (!alive(u) || u.hologram !== null) continue;
     const gap = Math.max(0, towards(at, { x: u.mech.x, y: clamp(at.y, u.mech.y, u.mech.y + u.chassis.height), z: u.mech.z }).distance - u.chassis.radius);
     if (gap >= radius) continue;
-    const share = damage * (1 - gap / radius);
+    const share = (typeof damage === 'number' ? damage : damage(u)) * (1 - gap / radius);
     if (source && by.player && u.team === 1) {
       b.record.damage[source] = (b.record.damage[source] ?? 0) + share;
       b.record.hits[source] = (b.record.hits[source] ?? 0) + 1;

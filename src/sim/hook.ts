@@ -1,25 +1,38 @@
 import type { Building, BuildingKind } from './arena';
 import type { Battle } from './battle';
 import { cling, gripOf, rough, sideOf } from './climb';
-import type { MechControls } from './mech';
+import type { MechControls, MechState } from './mech';
 import { alive, centre, type Unit } from './unit';
-import { approach, bearing, clamp, distance2d, towards, type Vec3 } from './vec';
+import { approach, bearing, clamp, distance2d, towards, wrapAngle, type Vec3 } from './vec';
 import { WEAPONS } from './weapons';
 
 /** The cable: how far and how fast it flies, how it pulls, and how long it takes to be ready again. */
 export const HOOK = {
   reach: 130, speed: 190, reload: 3.5, heat: 4, pull: 32,
-  /** A block stops this far from the mech; the cable slips when it is this much too long. */
-  near: 15, slack: 14,
+  /** The shortest cable with a block on it; it slips when it is this much too long. */
+  near: 9, slack: 14,
+  /** Tall things are pulled over only by a hit this high: a share of their height, and at most so many metres */
+  high: 0.35, top: 14,
   /** A hit this close below an edge takes the mech over it; anywhere else it hangs on the wall. */
   edge: 6,
   /** Seconds a head of a tower or a tall structure withstands the pull */
   tear: 0.9, topple: 1.1,
 } as const;
-/** Metres per second at which the winch lifts a mech, and at which it lowers and raises one that hangs: the heavier, the slower, and the heaviest not at all */
-const LIFT = (tons: number): { reel: number; hang: number } | null => (tons <= 30 ? { reel: 30, hang: 8 } : tons <= 50 ? { reel: 20, hang: 6 } : tons <= 70 ? { reel: 9, hang: 3 } : null);
+/**
+ * The winch by weight: how many times the weight of the mech it can pull, metres per second at which it takes the cable in,
+ * and at which the mech runs up a wall on it or is let down. The heaviest cannot be lifted at all.
+ */
+const WINCH = (tons: number): { force: number; reel: number; climb: number; down: number } | null =>
+  tons <= 30 ? { force: 2.8, reel: 32, climb: 16, down: 10 } : tons <= 50 ? { force: 2.1, reel: 26, climb: 12, down: 7 } : tons <= 70 ? { force: 1.6, reel: 21, climb: 9, down: 5 } : null;
+/** Speeds at which loose cable is taken in, and from which on hitting a wall hurts the legs */
+const SLACK = 45;
+const CRASH = 13;
+/** Whoever pulls himself in with the legs ahead takes a harder blow without harm. */
+const BRACED = 50;
+/** How long the cable is when nobody pulls: it lies loose on the ground and hangs through. */
+const loose = (far: number) => far * 1.035 + 0.6;
 /** Metres per second at which a mech drags a block: here the heaviest is the best */
-const TOW = (tons: number) => 4 + tons * 0.14;
+const TOW = (tons: number) => 2 + tons * 0.065;
 /** Seconds of pulling, longer for the light ones */
 const STRAIN = (tons: number) => 1.6 - tons / 120;
 /** What needs a mech that the cable can lift */
@@ -31,8 +44,9 @@ export const FALL = 1.7;
 /** Light things that come apart */
 const LIGHT: ReadonlySet<BuildingKind> = new Set(['crates', 'shed', 'crack']);
 
-export type HookWork = 'out' | 'drag' | 'reel' | 'hang' | 'yank' | 'tear' | 'topple';
-export type HookOffer = 'DRAG' | 'CLIMB' | 'HANG' | 'CROSS' | 'TOO HEAVY' | 'PULL DOWN' | 'PULL' | 'TEAR OFF' | 'BREAK' | 'TOWARDS IT';
+/** `rope`: it holds somewhere, and the mech stands, swings or falls at its end; `over`: up over an edge */
+export type HookWork = 'out' | 'drag' | 'rope' | 'over' | 'hang' | 'yank' | 'tear' | 'topple';
+export type HookOffer = 'DRAG' | 'CLIMB' | 'HANG' | 'CROSS' | 'TOO HEAVY' | 'PULL DOWN' | 'AIM HIGHER' | 'PULL' | 'TEAR OFF' | 'BREAK' | 'TOWARDS IT';
 
 /** The cable of the player's mech. What is lighter comes to it, and what is heavier takes it there. */
 export class Hook {
@@ -42,14 +56,24 @@ export class Hook {
   charge = 1;
   private age = 0;
   private flight = 0;
+  /** How fast the cable carries the mech through the air, 0..1 */
+  rush = 0;
+  /** Speed of the winch, and of the mech on a wall */
+  private wind = 0;
+  /** The wall that it is pulled up: a place in it and the heading towards it */
+  private prop: Building | null = null;
+  private side: { at: Vec3; face: number } | null = null;
   private goal: Vec3 = { x: 0, y: 0, z: 0 };
   block: Building | null = null;
   prey: Unit | null = null;
   private length = 0;
-  private start: Vec3 = { x: 0, y: 0, z: 0 };
   private land: Vec3 | null = null;
   /** Where the cable holds the mech on a wall: the place, the heading towards the wall, and the building if it is one */
   private rope: { at: Vec3; face: number; wall: Building | null } | null = null;
+  /** Where the claw holds the block, seen from its middle, and how high above its foot */
+  private grab = { u: 0, v: 0, up: 0 };
+  /** How much of the pull goes into its front edge instead of moving it */
+  private dig = 0;
   /** Speed of the dragged block, and seconds until it scrapes again */
   private pace = 0;
   private scrape = 0;
@@ -84,10 +108,15 @@ export class Hook {
     if (u) return u.chassis.kind === 'turret' ? 'TEAR OFF' : u.chassis.kind === 'air' ? 'PULL DOWN' : this.light(b, u) ? 'PULL' : 'TOWARDS IT';
     const o = b.aimedBuilding;
     if (o?.kind === 'block') return 'DRAG';
-    if (o && LOOSE.has(o.kind) && !o.lying) return 'PULL DOWN';
+    if (o && LOOSE.has(o.kind) && !o.lying) return this.low(o, player.aim) ? 'AIM HIGHER' : 'PULL DOWN';
     if (o && LIGHT.has(o.kind)) return 'BREAK';
     if (o && (o.kind === 'door' || o.kind === 'gate')) return null;
     return this.lift(b, player.aim, o);
+  }
+
+  /** Below its centre of mass a tower only trembles. */
+  private low(o: Building, at: Vec3): boolean {
+    return at.y - o.y < Math.min(HOOK.top, o.h * HOOK.high);
   }
 
   /** What the cable would do with the mech itself at a place that holds. */
@@ -95,7 +124,7 @@ export class Hook {
     const { mech, chassis } = b.player;
     const land = this.landing(b, at);
     if (!land && !this.wall(b, at, o)) return null;
-    if (!LIFT(chassis.tons)) return 'TOO HEAVY';
+    if (!WINCH(chassis.tons)) return 'TOO HEAVY';
     return !land ? 'HANG' : land.y - mech.y > 3 ? 'CLIMB' : 'CROSS';
   }
 
@@ -117,35 +146,40 @@ export class Hook {
   /** Whether some part of the mech would be inside the wall there. Rock leans outwards the lower one gets. */
   private stuck(b: Battle, x: number, z: number, y: number): boolean {
     const { arena, player: { chassis } } = b;
-    const { face } = this.rope!;
+    const { face } = this.side!;
     const near = this.nose(b);
     return arena.terrain.height(x, z) > y + 0.5 || arena.terrain.height(x - Math.sin(face) * near, z - Math.cos(face) * near) > y + chassis.hip || !!arena.obstacle(x, z, y, chassis.radius * 0.9);
   }
 
   /** Where a mech hangs in front of its wall at a height: as close as the rock lets it */
   private beside(b: Battle, y: number): { x: number; z: number } {
-    const { at, face } = this.rope!;
-    const { radius } = b.player.chassis;
+    const { at, face } = this.side!;
     const near = this.nose(b);
     for (let k = near; k < near + 26; k += 0.5) {
       const [x, z] = [at.x + Math.sin(face) * k, at.z + Math.cos(face) * k];
       if (!this.stuck(b, x, z, y)) return { x, z };
     }
-    return { x: at.x + Math.sin(face) * radius, z: at.z + Math.cos(face) * radius };
+    return { x: b.player.mech.x, z: b.player.mech.z };
   }
 
   /** Fire the cable, or let go of what hangs on it. */
   use(b: Battle): void {
     if (b.phase !== 'fighting' || b.player.shutdown || !alive(b.player)) return;
-    if (this.work && this.work !== 'hang') return this.release(b);
+    // Halfway over the edge there is nothing to let go of.
+    if (this.work === 'over') return;
+    const swings = this.work === 'rope' && b.player.mech.airborne;
+    if (this.work && this.work !== 'hang' && !swings) return this.release(b);
     // From the wall it goes on to the next one, or down.
     const offer = this.offer(b);
     if (this.work) {
-      const { at } = this.rope!;
+      const at = this.rope?.at ?? this.goal;
       const { aim } = b.player;
-      const elsewhere = aim.y > at.y + 6 || distance2d(at, aim) > 8;
+      // Higher up only from the end of the cable; whoever hangs below it wants to get down.
+      const up = b.player.mech.y > at.y - b.player.chassis.hip * 1.35 - 2;
+      const elsewhere = (up && aim.y > at.y + 6) || distance2d(at, aim) > 14;
       if (!elsewhere || !offer || !LIFTS.has(offer)) return this.release(b);
     }
+    if (offer === 'AIM HIGHER') return b.report({ type: 'denied', text: 'Too low: up there it would tip over.' });
     if (offer === 'TOO HEAVY') return b.report({ type: 'denied', text: 'Your mech is too heavy for the winch.' });
     if (this.charge < 1) return b.report({ type: 'denied', text: 'Still recharging.' });
     const { player } = b;
@@ -154,7 +188,7 @@ export class Hook {
     const to = u ? centre(u) : { ...player.aim };
     const { distance } = towards(from, to);
     if (distance > HOOK.reach) return b.report({ type: 'denied', text: 'Too far for the cable.' });
-    Object.assign(this, { work: 'out', tip: { ...from }, start: from, goal: to, age: 0, charge: 0, flight: distance / HOOK.speed, prey: u, block: u ? null : b.aimedBuilding, land: null });
+    Object.assign(this, { work: 'out', tip: { ...from }, goal: to, age: 0, charge: 0, flight: distance / HOOK.speed, prey: u, block: u ? null : b.aimedBuilding, land: null });
     player.heat = Math.min(player.heatCap * 0.98, player.heat + HOOK.heat);
     b.report({ type: 'hook', at: from, what: 'fire' });
   }
@@ -162,10 +196,15 @@ export class Hook {
   release(b: Battle, text?: string): void {
     if (!this.work) return;
     const { mech } = b.player;
-    if (this.work === 'reel') mech.vy = Math.max(mech.vy, -4);
     if (this.rope && mech.hang !== null) Object.assign(mech, { airborne: true, vx: 0, vy: 0, vz: 0 });
-    mech.hang = null;
-    this.rope = null;
+    if (this.work === 'over') mech.vault = null;
+    mech.hang = mech.reel = null;
+    this.rope = this.side = this.prop = null;
+    this.rush = this.wind = 0;
+    if (this.block?.lean) {
+      this.block.lean = undefined;
+      b.report({ type: 'moved', building: this.block });
+    }
     if (this.block && this.moved) this.settle(b);
     this.work = null;
     this.prey = this.block = this.land = null;
@@ -213,19 +252,17 @@ export class Hook {
       if (this.prey.chassis.kind === 'turret') this.work = 'tear';
       else if (this.light(b, this.prey)) this.work = 'yank';
       else {
-        // Pulled towards the heavier one, to stop right in front of it
-        const { mech, chassis } = this.prey;
-        const gap = distance2d(mech, player.mech);
-        const k = Math.max(0, gap - chassis.radius - player.chassis.radius - 4) / gap;
-        const [x, z] = [player.mech.x + (mech.x - player.mech.x) * k, player.mech.z + (mech.z - player.mech.z) * k];
-        this.haul(b, { x, y: b.arena.ground(x, z, Math.max(mech.y, player.mech.y) + 2), z });
+        // The heavier one stays where it is.
+        this.tie(b, null, null);
       }
       return;
     }
     const { block } = this;
     if (block?.kind === 'block') {
       this.work = 'drag';
-      this.length = Math.max(HOOK.near, distance2d(player.mech, block));
+      const [dx, dz] = [this.goal.x - block.x, this.goal.z - block.z];
+      this.grab = { u: dx * block.cos - dz * block.sin, v: dx * block.sin + dz * block.cos, up: clamp(this.goal.y - block.y, 0, block.h) };
+      this.length = loose(distance2d(player.mech, this.goal));
       this.pace = this.scrape = 0;
       return;
     }
@@ -240,89 +277,244 @@ export class Hook {
     this.block = null;
     const shut = block && (block.kind === 'door' || block.kind === 'gate');
     const land = shut ? null : this.landing(b, this.goal);
-    if (land) {
-      this.rope = null;
-      player.mech.hang = null;
-      return this.haul(b, land);
-    }
     const rope = shut ? null : this.wall(b, this.goal, block);
-    if (rope) {
-      this.rope = rope;
-      player.mech.hang = null;
-      const y = rope.at.y - player.chassis.hip * 1.35;
-      return this.haul(b, { ...this.beside(b, y), y });
-    }
+    if (land || rope) return this.tie(b, land, rope);
     b.report({ type: 'notice', text: 'NOTHING TO HOLD ON TO' });
     // It still hangs on the old place.
     if (this.rope) this.work = 'hang';
     else this.release(b);
   }
 
-  private haul(b: Battle, land: Vec3): void {
-    const { mech, chassis } = b.player;
-    const lift = LIFT(chassis.tons);
-    if (!lift) return this.release(b, 'TOO HEAVY FOR THE WINCH');
-    Object.assign(mech, { cling: null, vault: null });
-    this.work = 'reel';
-    this.age = 0;
-    this.start = { x: mech.x, y: mech.y, z: mech.z };
-    this.land = land;
-    this.flight = Math.max(0.35, towards(this.start, land).distance / lift.reel);
-    mech.airborne = true;
+  /** The wall below a place on top of it, on the way that the mech comes; null when there is only a step or a slope. */
+  private edge(b: Battle, land: Vec3): { at: Vec3; face: number } | null {
+    const { arena, player: { mech, chassis } } = b;
+    if (land.y - mech.y < chassis.hip * 1.2 || arena.terrain.indoors(land.x, land.z, land.y)) return null;
+    const face = bearing(mech, land);
+    const height = (k: number) => arena.ground(land.x + Math.sin(face) * k, land.z + Math.cos(face) * k, land.y + 1);
+    for (let k = 0; k < Math.min(60, distance2d(mech, land)); k += 0.5) {
+      if (height(k) > land.y - 2) continue;
+      // Steep enough that the mech would hang on it
+      return height(k + 5) < land.y - chassis.hip * 1.1 ? { at: { x: land.x + Math.sin(face) * k, y: land.y, z: land.z + Math.cos(face) * k }, face } : null;
+    }
+    return null;
   }
 
-  /** One step of the mech while it hangs on the cable. Returns false when it moves by itself. */
+  /** The claw holds. The cable lies loose until somebody pulls. */
+  private tie(b: Battle, land: Vec3 | null, rope: Hook['rope']): void {
+    const { player } = b;
+    const { mech } = player;
+    if (!WINCH(player.chassis.tons) && !this.prey) return this.release(b, 'TOO HEAVY FOR THE WINCH');
+    const hung = mech.hang !== null;
+    this.rope = null;
+    this.land = land;
+    this.side = (land && this.edge(b, land)) ?? rope;
+    this.prop = rope?.wall ?? null;
+    Object.assign(mech, { cling: null, vault: null, hang: null });
+    if (hung) Object.assign(mech, { airborne: true, vx: 0, vy: 0, vz: 0 });
+    const far = towards(this.shoulder(player), this.goal).distance;
+    // Whoever is in the air already hangs on it at once.
+    this.length = mech.airborne ? far + 0.5 : loose(far);
+    this.wind = this.rush = 0;
+    this.taut = false;
+    this.work = 'rope';
+  }
+
+  /** Where the cable pulls at the mech */
+  private shoulder({ mech, chassis }: Unit): Vec3 {
+    return { x: mech.x, y: mech.y + chassis.hip * 1.35, z: mech.z };
+  }
+
+  /** The legs turn to a heading, the view stays where it is. */
+  private face(b: Battle, to: number, rate: number, dt: number): void {
+    const { mech, chassis } = b.player;
+    const turn = clamp(wrapAngle(to - mech.heading), -rate * dt, rate * dt);
+    mech.heading += turn;
+    mech.torsoYaw = clamp(mech.torsoYaw - turn, -chassis.yawLimit, chassis.yawLimit);
+  }
+
+  /** One step of the mech at the end of the cable. Returns false when it moves by itself. */
   carry(b: Battle, c: MechControls, dt: number): boolean {
     if (this.rope && (this.work === 'hang' || this.work === 'out')) return this.dangle(b, c, dt);
-    if (this.work !== 'reel' || !this.land) return false;
-    const { arena, player: { mech, chassis } } = b;
-    this.age += dt;
-    const t = Math.min(1, this.age / this.flight);
-    const { start, land } = this;
-    const rise = land.y - start.y;
-    // Up along the wall first, then over the edge
-    const flat = rise > 6 ? t ** 1.7 : t;
-    const up = rise > 6 ? Math.min(1, t * 1.35) : t;
-    const before = { x: mech.x, y: mech.y, z: mech.z };
-    const [x, z] = [start.x + (land.x - start.x) * flat, start.z + (land.z - start.z) * flat];
-    if (this.rope) return this.rise(b, t, dt);
-    let y = start.y + rise * up + 4 * up * (1 - t) * 1.2;
-    const inside = arena.terrain.indoors(mech.x, mech.z, mech.y);
-    if (inside) y = Math.min(y, arena.terrain.ceiling(x, z, mech.y) - chassis.height - 0.3);
-    y = Math.max(y, inside ? arena.terrain.height(x, z) : arena.ground(x, z, y + 3));
-    if (arena.cramped(x, z, y, 0, 0)) {
-      this.release(b);
+    const { mech } = b.player;
+    if (this.work === 'over') {
+      if (!this.over(mech, dt)) {
+        this.release(b);
+        Object.assign(mech, { airborne: false, vx: 0, vy: 0, vz: 0 });
+        b.report({ type: 'claw', unit: b.player, last: true });
+      }
       return true;
     }
-    Object.assign(mech, { x, y, z, airborne: true, thrusting: false, vx: (x - before.x) / dt, vy: (y - before.y) / dt, vz: (z - before.z) / dt });
-    if (t < 1) return true;
-    Object.assign(mech, { vx: mech.vx * 0.25, vy: -3, vz: mech.vz * 0.25 });
-    if (this.prey && alive(this.prey)) {
-      this.prey.stagger = Math.max(this.prey.stagger, 1.2);
-      b.report({ type: 'staggered', unit: this.prey });
+    if (this.work !== 'rope') return false;
+    if (mech.cling || (c.jets && mech.airborne)) {
+      // Off the cable with all the speed that it has given
+      this.release(b);
+      return false;
     }
-    this.release(b);
+    if (this.prop?.dead) {
+      this.release(b, 'THE WALL IS GONE');
+      return false;
+    }
+    return mech.airborne ? this.swing(b, c, dt) : this.stand(b, c, dt);
+  }
+
+  /** On the ground the winch only helps the legs along. It lifts the mech as soon as the cable leads up steeply enough. */
+  private stand(b: Battle, c: MechControls, dt: number): boolean {
+    const { player } = b;
+    const { mech, chassis } = player;
+    const { dir, distance } = towards(this.shoulder(player), this.goal);
+    const pull = c.throttle > 0.15 ? c.throttle : 0;
+    this.rush = approach(this.rush, 0, 2 * dt);
+    if (distance > HOOK.reach + 25) {
+      this.release(b, 'THE CABLE SLIPPED');
+      return false;
+    }
+    if (this.prey ? distance2d(mech, this.prey.mech) < chassis.radius + this.prey.chassis.radius + 5 : distance < chassis.hip * 1.6 && dir.y < 0.5) {
+      if (this.prey && mech.speed > 8) {
+        this.prey.stagger = Math.max(this.prey.stagger, 1.2);
+        b.report({ type: 'staggered', unit: this.prey });
+      }
+      this.release(b);
+      return false;
+    }
+    if (!pull) {
+      // The drum turns freely, and the cable hangs through.
+      this.length = Math.max(this.length, loose(distance));
+      this.taut = false;
+      return false;
+    }
+    this.length = Math.max(distance, this.length - SLACK * dt);
+    if (this.length > distance + 0.1) return false;
+    if (!this.taut) b.report({ type: 'hook', at: { x: mech.x, y: mech.y + 0.5, z: mech.z }, what: 'tight', force: 0.35 });
+    this.taut = true;
+    if (distance2d(mech, this.goal) > 3) this.face(b, bearing(mech, this.goal), 2.2, dt);
+    const winch = WINCH(chassis.tons);
+    if (!winch || dir.y * winch.force * pull < 1) return false;
+    // Off its feet
+    const speed = Math.max(0, mech.speed);
+    Object.assign(mech, { airborne: true, thrusting: false, claws: false, grab: 0, vx: -Math.sin(mech.heading) * speed + dir.x * 3, vy: 3 + dir.y * 3, vz: -Math.cos(mech.heading) * speed + dir.z * 3, speed: 0 });
+    this.wind = winch.reel * 0.4;
+    b.report({ type: 'hook', at: { x: mech.x, y: mech.y + 0.5, z: mech.z }, what: 'tight', force: 1 });
     return true;
   }
 
-  /** On the way to a place on a wall: straight there, and up along the wall wherever it stands out. */
-  private rise(b: Battle, t: number, dt: number): boolean {
-    const { mech } = b.player;
-    const { start } = this;
-    const land = this.land!;
-    const k = t * t * (3 - 2 * t);
-    const y = start.y + (land.y - start.y) * k;
-    let [x, z] = [start.x + (land.x - start.x) * k, start.z + (land.z - start.z) * k];
-    if (this.stuck(b, x, z, y)) ({ x, z } = this.beside(b, y));
-    const most = 40 * dt;
-    [x, z] = [clamp(x, mech.x - most, mech.x + most), clamp(z, mech.z - most, mech.z + most)];
-    Object.assign(mech, { x, y, z, airborne: true, thrusting: false, vx: 0, vy: 0, vz: 0, speed: 0 });
-    if (t < 1) return true;
-    Object.assign(mech, { airborne: false, hang: this.rope!.face });
-    this.work = 'hang';
-    this.land = null;
-    b.report({ type: 'claw', unit: b.player, last: false });
+  /** In the air it is a weight on a cable: it falls, swings, and hits what is in the way. */
+  private swing(b: Battle, c: MechControls, dt: number): boolean {
+    const { arena, player } = b;
+    const { mech, chassis } = player;
+    const winch = WINCH(chassis.tons);
+    if (!winch) return false;
+    const { gravity } = arena;
+    const at = this.shoulder(player);
+    const { dir, distance } = towards(at, this.goal);
+    const v = { x: mech.vx, y: mech.vy - gravity * dt, z: mech.vz };
+    for (const k of ['x', 'z'] as const) v[k] *= 1 - 0.1 * dt;
+    if (c.throttle > 0.15) {
+      if (this.length > distance) this.length = Math.max(distance, this.length - SLACK * dt);
+      // The more weight there is on the cable, the slower the winch turns.
+      const speed = Math.hypot(v.x, v.y, v.z);
+      const load = Math.max(0, dir.y * gravity + speed ** 2 / Math.max(4, this.length) * 0.25) / (winch.force * gravity);
+      this.wind = approach(this.wind, winch.reel * c.throttle * clamp((1 - load) * 2, 0.12, 1), winch.reel * 2.6 * dt);
+      this.length -= this.wind * dt;
+    } else {
+      this.wind = 0;
+      if (c.throttle < -0.15) this.length -= c.throttle * winch.down * 1.6 * dt;
+    }
+    this.length = Math.max(2.5, this.length);
+    const next = { x: at.x + v.x * dt, y: at.y + v.y * dt, z: at.z + v.z * dt };
+    const line = towards(next, this.goal);
+    if (line.distance > this.length) {
+      const over = line.distance - this.length;
+      const out = v.x * line.dir.x + v.y * line.dir.y + v.z * line.dir.z;
+      if (!this.taut && out < -4) b.report({ type: 'hook', at: { ...mech }, what: 'tight', force: Math.min(1, -out / 14) });
+      this.taut = true;
+      for (const k of ['x', 'y', 'z'] as const) {
+        next[k] += line.dir[k] * over;
+        v[k] += line.dir[k] * Math.max(0, this.wind - out);
+      }
+    } else if (line.distance < this.length - 0.5) this.taut = false;
+    const flat = Math.hypot(v.x, v.z);
+    this.rush = Math.min(1, Math.hypot(flat, v.y) / 30);
+    if (flat > 4) this.face(b, Math.atan2(-v.x, -v.z), 2.4, dt);
+    const { x, z } = next;
+    const y = next.y - chassis.hip * 1.35;
+    const wall = this.meets(b, x, z, y, v);
+    if (wall && wall.into > -0.5 && this.goal.y > next.y - 1) {
+      this.slam(b, wall, v, c.throttle > 0.15 ? BRACED : CRASH);
+      return true;
+    }
+    if (wall || !arena.inside(x, z)) {
+      // Above the end of the cable nothing holds it on the wall: it slides off.
+      Object.assign(mech, { vx: -v.x * 0.2, vy: Math.min(0, v.y), vz: -v.z * 0.2 });
+      mech.y = Math.max(arena.ground(mech.x, mech.z, mech.y), mech.y + mech.vy * dt);
+      return true;
+    }
+    const floor = arena.ground(x, z, Math.max(y, mech.y));
+    if (y <= floor && v.y <= 1) {
+      Object.assign(mech, { x, y: floor, z, airborne: false, reel: null, vx: 0, vy: 0, vz: 0, speed: clamp(-v.x * Math.sin(mech.heading) - v.z * Math.cos(mech.heading), 0, player.mobility.maxSpeed) });
+      b.report({ type: 'land', unit: player, speed: -v.y });
+      this.length = Math.max(this.length, distance);
+      return true;
+    }
+    const near = clamp(1 - distance2d(next, this.goal) / 24, 0, 1);
+    Object.assign(mech, { x, y: Math.max(y, floor), z, thrusting: false, vx: v.x, vy: v.y, vz: v.z, reel: { near, wall: false, lift: Math.asin(clamp(line.dir.y, -1, 1)) } });
     return true;
+  }
+
+  /** The wall that the mech would hit there, the heading towards it, and how fast it goes into it */
+  private meets(b: Battle, x: number, z: number, y: number, v: Vec3): { face: number; into: number; wall: Building | null } | null {
+    const { arena, player: { mech, chassis } } = b;
+    const o = arena.obstacle(x, z, y, chassis.radius * 0.9);
+    const flat = Math.hypot(v.x, v.z) || 1;
+    const near = this.nose(b);
+    const [ax, az] = [x + (v.x / flat) * near, z + (v.z / flat) * near];
+    const rock = arena.terrain.height(x, z) > y + 2.2 || arena.terrain.height(ax, az) > y + chassis.hip;
+    if (!o && !rock) return null;
+    let face = Math.atan2(-v.x, -v.z);
+    if (o) face = sideOf(o, mech.x, mech.z).face;
+    else {
+      const h = (i: number, j: number) => arena.terrain.height(ax + i, az + j);
+      const [i, j] = [h(-3, 0) - h(3, 0), h(0, -3) - h(0, 3)];
+      if (Math.hypot(i, j) > 2) face = Math.atan2(i, j);
+    }
+    return { face, into: -v.x * Math.sin(face) - v.z * Math.cos(face), wall: o };
+  }
+
+  /** Feet first into the wall, and there it hangs. */
+  private slam(b: Battle, { face, into, wall }: { face: number; into: number; wall: Building | null }, v: Vec3, safe: number): void {
+    const { player } = b;
+    const { mech, chassis } = player;
+    const [sin, cos] = [Math.sin(face), Math.cos(face)];
+    if (!this.side || Math.cos(this.side.face - face) < 0.5) this.side = { at: { x: mech.x - sin * chassis.radius, y: mech.y, z: mech.z - cos * chassis.radius }, face };
+    this.rope = { at: { ...this.goal }, face: this.side.face, wall: wall ?? this.prop };
+    this.work = 'hang';
+    this.wind = clamp(v.y * 0.5, 0, WINCH(chassis.tons)!.climb);
+    this.rush = 0;
+    Object.assign(mech, { airborne: false, hang: this.side.face, reel: null, vx: 0, vy: 0, vz: 0, speed: 0 });
+    b.report({ type: 'hook', at: { x: mech.x - sin * chassis.radius, y: mech.y + chassis.hip * 0.5, z: mech.z - cos * chassis.radius }, what: 'slam', force: clamp(into / 24, 0.1, 1) * (0.5 + chassis.tons / 140) });
+    b.disturb(mech, 40 + into * 2 + chassis.tons, 0.3);
+    if (into <= safe) return;
+    // The legs take the blow.
+    for (const leg of ['ll', 'rl'] as const) b.hurt(player, leg, (into - safe) * chassis.tons * 0.012, player);
+    b.report({ type: 'notice', text: 'HARD IMPACT' });
+  }
+
+  /** Over the edge, close to it and never up into the air above it */
+  private over(mech: MechState, dt: number): boolean {
+    const v = mech.vault!;
+    v.age += dt;
+    const t = Math.min(1, v.age / v.time);
+    const up = 1 - (1 - Math.min(1, t / 0.55)) ** 2;
+    const on = clamp((t - 0.22) / 0.78, 0, 1) ** 1.2;
+    Object.assign(mech, { x: v.from.x + (v.to.x - v.from.x) * on, y: v.from.y + (v.to.y - v.from.y) * up, z: v.from.z + (v.to.z - v.from.z) * on });
+    return t < 1;
+  }
+
+  /** How far the cable hangs through in the middle */
+  slack(u: Unit): number {
+    if (this.work === 'out') return 0.5;
+    if (this.work !== 'rope' && this.work !== 'drag') return this.work === 'hang' && this.wind < 0.5 ? 0.35 : 0;
+    const far = this.work === 'drag' ? distance2d(u.mech, this.tip) : towards(this.shoulder(u), this.goal).distance;
+    return Math.sqrt(0.375 * far * Math.max(0, this.length - far));
   }
 
   /** On the wall: the stick raises and lowers the mech and turns it; whoever has claws goes on from the end of the cable. */
@@ -339,38 +531,63 @@ export class Hook {
       this.release(b, 'THE WALL IS GONE');
       return false;
     }
+    const winch = WINCH(chassis.tons)!;
     mech.heading -= c.turn * chassis.turnRate * 0.7 * dt;
-    const top = at.y - chassis.hip * 1.35;
-    const push = Math.abs(c.throttle) > 0.15 ? c.throttle : 0;
-    if (push > 0.4 && mech.y >= top - 0.05 && this.work === 'hang' && wall && gripOf(player) && rough(b, player, wall)) {
+    if (Math.abs(c.turn) < 0.1) this.face(b, face, 1.6, dt);
+    // As high as the claw, or with the hands on the edge if one can stand above it
+    const { land } = this;
+    const top = land ? land.y - chassis.hip : at.y - chassis.hip * 1.35;
+    const push = Math.abs(c.throttle) > 0.15 && this.work === 'hang' ? c.throttle : 0;
+    if (push > 0.4 && mech.y >= top - 0.05 && !land && wall && gripOf(player) && rough(b, player, wall)) {
       this.release(b);
       cling(b, player, wall);
       return true;
     }
-    mech.y = Math.min(top, mech.y + push * LIFT(chassis.tons)!.hang * dt);
+    this.wind = approach(this.wind, push * (push > 0 ? winch.climb : winch.down), winch.climb * 2 * dt);
+    mech.y = this.wind > 0 ? Math.max(mech.y, Math.min(top, mech.y + this.wind * dt)) : mech.y + this.wind * dt;
+    if (mech.y >= top && this.wind > 0) this.wind = 0;
+    // It runs up the wall, step by step.
+    const steps = Math.floor(mech.cycle * 2);
+    mech.cycle += (this.wind * dt) / (chassis.hip * 1.5);
+    if (Math.floor(mech.cycle * 2) !== steps) b.report({ type: 'claw', unit: player, last: false });
+    mech.reel = this.wind > 1 ? { near: 1, wall: true, lift: 1.2 } : null;
     const { x, z } = this.beside(b, mech.y);
-    mech.x = approach(mech.x, x, 12 * dt);
-    mech.z = approach(mech.z, z, 12 * dt);
+    mech.x = approach(mech.x, x, 14 * dt);
+    mech.z = approach(mech.z, z, 14 * dt);
+    if (land && push > 0 && mech.y >= top - 0.05) {
+      Object.assign(mech, { hang: null, vault: { from: { x: mech.x, y: mech.y, z: mech.z }, to: land, age: 0, time: clamp(distance2d(mech, land) / 11, 0.35 + chassis.tons / 200, 1.4) } });
+      this.rope = null;
+      this.work = 'over';
+      return true;
+    }
     const floor = arena.ground(mech.x, mech.z, mech.y);
-    if (push < 0 && mech.y <= floor + 0.05) {
-      this.release(b);
-      Object.assign(mech, { y: floor, airborne: false });
+    if (mech.y <= floor + 0.05 && this.wind <= 0) {
+      // Down on its feet, still on the cable
+      Object.assign(mech, { y: floor, airborne: false, hang: null, reel: null, speed: 0 });
+      this.rope = null;
+      if (this.work === 'hang') this.work = 'rope';
+      this.length = loose(towards(this.shoulder(player), at).distance);
+      this.taut = false;
     }
     return true;
   }
 
   step(b: Battle, dt: number): void {
     const { player } = b;
-    if (!this.work || this.work === 'hang') this.charge = Math.min(1, this.charge + dt / HOOK.reload);
+    if (!this.work || this.work === 'hang' || this.work === 'rope') this.charge = Math.min(1, this.charge + dt / HOOK.reload);
     if (this.work && (player.shutdown || !alive(player))) this.release(b);
-    this.age += this.work === 'reel' ? 0 : dt;
+    this.age += dt;
     const from = Hook.origin(player);
     if (this.work === 'out') {
       const k = Math.min(1, this.age / this.flight);
       if (this.prey) this.goal = centre(this.prey);
       this.tip = { x: from.x + (this.goal.x - from.x) * k, y: from.y + (this.goal.y - from.y) * k, z: from.z + (this.goal.z - from.z) * k };
       if (k === 1) this.grip(b);
-    } else if (this.work === 'reel') this.tip = this.prey ? centre(this.prey) : this.goal;
+    } else if (this.work === 'rope') {
+      if (this.prey && !alive(this.prey)) this.release(b);
+      else if (this.prey) this.goal = centre(this.prey);
+      this.tip = this.goal;
+    } else if (this.work === 'over') this.tip = this.goal;
     else if (this.work === 'hang') this.tip = this.rope!.at;
     else if (this.work === 'yank') this.yank(b, dt);
     else if (this.work === 'tear') {
@@ -385,7 +602,7 @@ export class Hook {
       const { block } = this;
       this.tip = this.goal;
       if (!block || block.dead) this.release(b);
-      else if (this.age > HOOK.topple * STRAIN(player.chassis.tons)) {
+      else if (this.age > (HOOK.topple * STRAIN(player.chassis.tons)) / clamp(((this.goal.y - block.y) / block.h) * 1.6, 0.6, 1.5)) {
         this.fell(b, block, bearing(block, player.mech));
         this.release(b, 'IT IS COMING DOWN');
       }
@@ -426,18 +643,34 @@ export class Hook {
     if (!block || block.dead) return this.release(b);
     const { mech, chassis } = b.player;
     const tow = TOW(chassis.tons);
-    this.length = Math.max(HOOK.near, this.length - tow * 0.5 * dt);
-    this.tip = { x: block.x, y: block.y + block.h * 0.55, z: block.z };
-    const far = distance2d(mech, block);
+    const { u, v, up } = this.grab;
+    const hold = () => ({ x: block.x + u * block.cos + v * block.sin, y: block.y + up, z: block.z - u * block.sin + v * block.cos });
+    this.tip = hold();
+    const far = distance2d(mech, this.tip);
+    // The winch only takes in what hangs loose. The block moves when the mech walks away from it, and only then.
+    this.length = Math.max(HOOK.near, Math.min(this.length, loose(far)));
+    if (Math.abs(mech.speed) < 0.5) this.length = approach(this.length, loose(far), 2.5 * dt);
     if (far > this.length + HOOK.slack || Math.abs(mech.y - block.y) > 45) return this.release(b, 'THE CABLE SLIPPED');
     this.taut = far > this.length;
-    // It takes a moment until so much weight moves.
-    this.pace = this.taut ? Math.min(tow, this.pace + (tow / 1.3) * dt) : Math.max(0, this.pace - tow * 2 * dt);
+    // Held high, it digs its front edge into the ground; held low, it slides. It takes a moment until so much weight moves.
+    const high = (this.dig = clamp(up / block.h - 0.45, 0, 0.55));
+    const most = tow * (1 - high * 0.8);
+    this.pace = this.taut ? Math.min(most, this.pace + (most / 1.3) * dt) : Math.max(0, this.pace - tow * 2 * dt);
     const pull = Math.min(far - this.length, this.pace * dt);
+    const [px, pz] = [(mech.x - this.tip.x) / far, (mech.z - this.tip.z) / far];
+    const lean = this.taut ? high * 0.16 : 0;
+    if (block.lean || lean) {
+      const angle = approach(block.lean?.angle ?? 0, lean, 0.12 * dt);
+      block.lean = angle > 0 ? { x: this.taut ? px : block.lean!.x, z: this.taut ? pz : block.lean!.z, angle } : undefined;
+      b.report({ type: 'moved', building: block });
+    }
     if (pull > 0.001 && !this.dropping.has(block)) {
-      const [dx, dz] = [((mech.x - block.x) / far) * pull, ((mech.z - block.z) / far) * pull];
+      const [dx, dz] = [px * pull, pz * pull];
+      // The claw goes where the cable pulls it. The rest follows by its weight, so a block that is held at a corner turns.
+      const [rx, rz] = [this.tip.x - block.x, this.tip.z - block.z];
+      const turn = (rz * dx - rx * dz) / ((block.w ** 2 + block.d ** 2) / 9 + rx * rx + rz * rz);
       // Along the wall when it cannot go straight on
-      if (this.slide(b, block, dx, dz) || this.slide(b, block, dx, 0) || this.slide(b, block, 0, dz)) {
+      if (this.slide(b, block, dx - rz * turn, dz + rx * turn, turn) || this.slide(b, block, dx, 0) || this.slide(b, block, 0, dz)) {
         this.still = 0;
         this.moved = true;
         if ((this.scrape -= dt) <= 0) {
@@ -461,8 +694,8 @@ export class Hook {
     return y;
   }
 
-  private slide(b: Battle, o: Building, dx: number, dz: number): boolean {
-    const length = Math.hypot(dx, dz);
+  private slide(b: Battle, o: Building, dx: number, dz: number, turn = 0): boolean {
+    const length = Math.hypot(dx, dz) + Math.abs(turn) * o.w * 0.5;
     if (length < 1e-4) return false;
     const [x, z] = [o.x + dx, o.z + dz];
     if (!b.arena.inside(x, z) || b.arena.jammed(o, x, z)) return false;
@@ -471,6 +704,9 @@ export class Hook {
     if (y - o.y > length * 1.1 + 0.05) return false;
     o.x = x;
     o.z = z;
+    o.yaw += turn;
+    o.cos = Math.cos(o.yaw);
+    o.sin = Math.sin(o.yaw);
     if (o.y - y > 1.2) this.dropping.set(o, 0);
     else o.y = y;
     b.arena.sort(o);
@@ -555,6 +791,6 @@ export class Hook {
 
   /** How fast a mech walks with something on the cable: no faster than what it drags */
   load(u: Unit): number {
-    return this.work === 'drag' ? (this.taut ? Math.min(0.9, TOW(u.chassis.tons) / u.mobility.maxSpeed) : 0.8) : this.work === 'yank' || this.work === 'tear' || this.work === 'topple' ? clamp(1 - this.age, 0.3, 1) : 1;
+    return this.work === 'rope' && this.taut && !u.mech.airborne ? 1.25 : this.work === 'drag' ? (this.taut ? Math.min(0.9, (TOW(u.chassis.tons) * (1 - this.dig * 0.8)) / u.mobility.maxSpeed) : 0.8) : this.work === 'yank' || this.work === 'tear' || this.work === 'topple' ? clamp(1 - this.age, 0.3, 1) : 1;
   }
 }

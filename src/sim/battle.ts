@@ -87,6 +87,7 @@ export type BattleEvent =
   /** Somebody on foot takes aim with a rocket launcher. */
   | { type: 'aiming'; from: Vec3; to: Vec3; at: Unit; first: boolean }
   | { type: 'hook'; at: Vec3; what: 'fire' | 'hit' | 'back' | 'ice' | 'drag' }
+  | { type: 'hook'; at: Vec3; what: 'tight' | 'slam'; force: number }
   | { type: 'claw'; unit: Unit; last: boolean }
   | { type: 'moved'; building: Building }
   | { type: 'topple'; building: Building; yaw: number }
@@ -779,16 +780,16 @@ export class Battle {
     return true;
   }
 
-  /** Buildings of the enemy that bombs or shells would hit there, and whether each of them would fall. */
-  razed(kind: SupportId, at: Vec2, yaw: number): { building: Building; falls: boolean }[] {
+  /** Buildings that bombs or shells would hit there, whoever they belong to, whether each of them would fall, and which share of its strength it would lose. */
+  razed(kind: SupportId, at: Vec2, yaw: number): { building: Building; falls: boolean; loss: number }[] {
     if (kind === 'mines') return [];
     const bombs = kind === 'strike'
       ? Array.from({ length: BOMBS.count }, (_, i) => (i - (BOMBS.count - 1) / 2) * BOMBS.spacing).map((k) => ({ x: at.x - Math.sin(yaw) * k, z: at.z - Math.cos(yaw) * k }))
       : Array.from({ length: BARRAGE.shells }, (_, i) => ({ x: at.x + Math.cos(i * 2.4) * BARRAGE.spread * Math.sqrt((i + 0.4) / BARRAGE.shells), z: at.z + Math.sin(i * 2.4) * BARRAGE.spread * Math.sqrt((i + 0.4) / BARRAGE.shells) }));
     const { damage, blast } = kind === 'strike' ? BOMBS : BARRAGE;
-    return this.arena.buildings.filter((b) => b.team === 1 && !b.dead && distance2d(b, at) < 130)
+    return this.arena.buildings.filter((b) => !b.dead && b.hp < 9000 && distance2d(b, at) < 130)
       .map((building) => ({ building, harm: bombs.reduce((n, p) => n + razes(building, p, kind, damage, blast), 0) }))
-      .filter((e) => e.harm > 0).map(({ building, harm }) => ({ building, falls: harm >= building.hp }));
+      .filter((e) => e.harm > 0).map(({ building, harm }) => ({ building, falls: harm >= building.hp, loss: Math.min(1, harm / building.maxHp) }));
   }
 
   /** Known enemies that this kind of support would hit there. */
@@ -1057,6 +1058,9 @@ export class Battle {
   /** Water, smoke and flames show where somebody cloaked stands. */
   private soak(u: Unit, dt: number): void {
     u.flicker = Math.max(0, u.flicker - dt);
+    if (!cloaked(u)) u.vanished = null;
+    else if (u.vanished) u.vanished.age += dt;
+    else u.vanished = { x: u.mech.x, z: u.mech.z, age: 0 };
     if (!working(u, 'cloak')) return;
     const { x, z } = u.mech;
     if (wading(this, u) || this.arena.woods?.flames(x, z) || this.arena.clouds.some((c) => distance2d(c, u.mech) < c.radius)) u.flicker = Math.max(u.flicker, 0.3);
@@ -1083,6 +1087,12 @@ export class Battle {
     let near = Infinity;
     for (const p of this.projectiles) if (p.target === this.player) near = Math.min(near, towards(p, centre(this.player)).distance);
     return near < Infinity ? near : null;
+  }
+
+  /** Whether somebody still knows where the cloaked player stands. */
+  get tracked(): boolean {
+    const { player } = this;
+    return (player.devices.cloak?.active ?? 0) > 0 && (this.units.some((u) => u.team === 1 && alive(u) && u.target === player) || this.infantry.of(1).some((q) => q.target === player));
   }
 
   setTarget(u: Unit | null): void {

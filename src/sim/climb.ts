@@ -134,4 +134,4 @@ export function climb(b: Battle, u: Unit, c: MechControls, dt: number): boolean 
 }
 
 /** Let go of everything, for example when the mech is moved elsewhere. */
-export const letGo = (u: Unit) => Object.assign(u.mech, { cling: STILL.cling, vault: STILL.vault, hang: STILL.hang, grab: 0 });
+export const letGo = (u: Unit) => Object.assign(u.mech, { cling: STILL.cling, vault: STILL.vault, hang: STILL.hang, reel: STILL.reel, grab: 0 });

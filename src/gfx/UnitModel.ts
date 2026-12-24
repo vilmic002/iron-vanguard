@@ -140,6 +140,8 @@ export class UnitModel {
   /** Poses that it goes into and out of smoothly, 0..1: on a wall, on the cable, on a steep slope, over an edge; and how steep the slope is, in radians */
   private wall = 0;
   private rope = 0;
+  private drawn = 0;
+  private reeled: MechState['reel'] = null;
   private slope = 0;
   private over = 0;
   private steep = 0;
@@ -280,6 +282,10 @@ export class UnitModel {
     this.turning += (turn - this.turning) * Math.min(1, dt * 9);
     if (!last.airborne && m.leap) this.crouch.velocity -= 6;
     if (last.airborne && !m.airborne && !m.cling && m.hang === null) this.crouch.velocity += Math.min(9, 1.5 - last.vy * 0.42);
+    // The jerk of the cable, and the wall under its feet
+    if (m.reel && !this.reeled) this.crouch.velocity += 5;
+    if (m.reel?.wall && !this.reeled?.wall) this.crouch.velocity += 7;
+    this.reeled = m.reel;
     this.last = { speed: m.speed, heading: m.heading, airborne: m.airborne, vy: m.airborne ? m.vy : 0 };
     this.time += dt;
 
@@ -365,7 +371,10 @@ export class UnitModel {
     const wave = Math.sin(m.cycle * Math.PI * 2);
     const holding = m.cling !== null && !m.vault;
     this.wall += ((holding ? 1 : 0) - this.wall) * ease(9);
-    this.rope += ((m.hang !== null ? 1 : 0) - this.rope) * ease(7);
+    // Hanging or running on a wall, and in the air on the way to it: first stretched out along the cable, then feet first
+    this.rope += ((m.hang !== null || m.reel?.wall ? 1 : 0) - this.rope) * ease(m.reel ? 16 : 7);
+    this.drawn += ((m.reel && !m.vault ? 1 : 0) - this.drawn) * ease(m.reel ? 12 : 6);
+    const feet = m.reel ? smooth(clamp((m.reel.near - 0.45) / 0.45, 0, 1)) : 1;
     this.slope += ((m.claws ? 1 : 0) - this.slope) * ease(6);
     this.over = m.vault ? Math.sin(Math.min(1, m.vault.age / m.vault.time) * Math.PI) : this.over * (1 - ease(12));
     if (m.claws && ground) {
@@ -389,7 +398,7 @@ export class UnitModel {
     body.position.set(-wave * 0.2 * spec.spread * effort + this.wall * pull * 0.3, hip + this.wall * Math.abs(pull) * 0.18, -hug);
     // The hull comes to rest crooked, but the torso levels itself as long as somebody steers it.
     const list = fallen * ((unit?.id ?? 0) % 2 ? 0.16 : -0.16);
-    const bow = incline * 0.42 - this.over * 0.5 + this.wall * 0.1;
+    const bow = incline * 0.42 - this.over * 0.5 + this.wall * 0.1 + this.drawn * mix(-0.5, 0.42, feet);
     body.rotation.set(lean + fallen * 0.1 + bow, swing, roll + list + this.wall * pull * 0.09, 'YXZ');
     top.rotation.set(
       m.torsoPitch - bow * 0.85 - lean * 0.75 - fallen * 0.1 + nod - this.slump * (off ? 0.3 : 0.2) - press * 0.1 + breath * 0.004, m.torsoYaw - swing, rock - roll * 0.6 - list * (off ? 0 : 1), 'YXZ',
@@ -410,6 +419,8 @@ export class UnitModel {
       if (this.over > 0.01) a = mix(a, m.vault && m.vault.age / m.vault.time < 0.45 ? 1.3 : 0.15, this.over);
       if (this.slope > 0.01) a = mix(a, clamp(0.35 + incline * 0.75, -0.3, 1.5) + turn * 0.38, this.slope * Math.min(1, Math.abs(this.steep)));
       if (this.rope > 0.01 && arm.side < 0) a = mix(a, 1.95 - m.torsoPitch, this.rope);
+      // The arm on the cable points along it, the other one trails.
+      if (this.drawn > 0.01) a = mix(a, arm.side < 0 ? 1.57 + (m.reel?.lift ?? 0.4) - bow * 0.15 - m.torsoPitch : -0.45, this.drawn * (arm.side < 0 ? 1 : 1 - feet));
       arm.mesh.rotation.x = a;
       arm.mesh.position.set(0, y * (1 - Math.cos(a)), -y * Math.sin(a) + clamp(arm.push.step(0, dt), -0.1, 0.7));
     }
@@ -472,11 +483,19 @@ export class UnitModel {
         const tuck = smooth(clamp(1 - Math.abs(m.vy) / 9, 0, 1));
         f = { ...f, y: f.y + tuck * reach * 0.24 * this.air, z: mix(f.z, leg.side * 0.35 - 0.2, this.air * 0.6) };
       }
+      if (this.drawn > 0.01 && dead === null) {
+        // Legs trail behind, one bent more than the other, and swing forward to meet the wall.
+        const fly: Foot = { x: home, y: mix(0.9 + leg.side * 0.35, 1.5 + leg.side * 0.3, feet), z: mix(1.9 + leg.side * 0.35, -reach * 0.72, feet), yaw: 0 };
+        f = { x: mix(f.x, fly.x, this.drawn), y: mix(f.y, fly.y, this.drawn), z: mix(f.z, fly.z, this.drawn), yaw: 0 };
+        toe = mix(toe, mix(0.8, -0.85, feet), this.drawn);
+        leg.anchor = null;
+        leg.from = { ...f, y: 0 };
+      }
       const brace = Math.max(this.wall, this.rope);
       if (brace > 0.01 && dead === null) {
         // Feet flat against the wall, one above the other in turn with the arms
         const to = this.rope > this.wall && m.hang !== null ? wrapAngle(m.hang - m.heading) : 0;
-        const high = this.rope > this.wall ? 0.9 + leg.side * 0.45 : 0.75 - pull * leg.side * 0.75;
+        const high = this.rope > this.wall ? 0.9 + leg.side * (m.reel ? pull * 1.1 : 0.45) : 0.75 - pull * leg.side * 0.75;
         const out = chassis.radius * 0.85;
         const [px, pz] = [home, -out];
         f = { x: mix(f.x, px * Math.cos(to) + pz * Math.sin(to), brace), y: mix(f.y, high, brace), z: mix(f.z, -px * Math.sin(to) + pz * Math.cos(to), brace), yaw: mix(f.yaw, to, brace) };

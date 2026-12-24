@@ -5,7 +5,7 @@ import type { VehicleId } from './chassis';
 import { garrison, ramparts, type Fort } from './fort';
 import { weather } from './hazards';
 import type { MissionDef } from './missions';
-import { atop, at, count, drive, intact, labour, left, near, nearest, post, staged, variant, worked, wire } from './stages';
+import { atop, at, count, drive, hunter, intact, labour, left, near, nearest, post, staged, variant, worked, wire } from './stages';
 import type { Flat, Road, Terrain } from './terrain';
 import { alive } from './unit';
 import { distance2d, type Vec2 } from './vec';
@@ -282,8 +282,8 @@ function dustLine(): MissionScript {
       for (const o of OUTPOSTS) b.addSquad(1, { x: o.x + 18, z: o.z + 22 }, { tag: o.id });
       garrison(b, FORTRESS, { inside: ['tank', 'scout', 'tank'], outside: ['tank', 'scout'], towers: 3, squads: 4, sight: 240 });
       garrison(b, CITADEL, { inside: ['warden'], outside: [], towers: 2, squads: 1, sight: 200 });
-      const hunter = b.addMech(1, { ...variant('lelek', {}, 0.7), tools: ['cloak'] }, { x: -300, z: -380 }, { skill: 0.4, sight: 380, name: 'Hunter' });
-      drive(hunter, [{ x: -430, z: -330 }, { x: -200, z: -470 }, { x: 330, z: -400 }], 0.3);
+      const stalker = b.addMech(1, hunter(0.7), { x: -300, z: -380 }, { skill: 0.4, sight: 380, name: 'Hunter' });
+      drive(stalker, [{ x: -430, z: -330 }, { x: -200, z: -470 }, { x: 330, z: -400 }], 0.3);
       for (const f of OUTPOSTS) b.fauna.add(b, 'birds', { x: f.x + f.radius + 40, z: f.z + f.radius * 0.6 });
     },
     update(b, dt, stage) {

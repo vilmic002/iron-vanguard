@@ -184,9 +184,10 @@ describe('the cable lifts by weight', () => {
     const b = hang(id);
     expect(b.hook.work).toBe('out');
     let time = 0;
-    for (; b.hook.work !== 'hang' && time < 12; time += 0.1) run(b, NO_INPUT, 0.1);
+    for (; b.hook.work !== 'hang' && time < 12; time += 0.1) run(b, go(1), 0.1);
     expect(b.hook.work).toBe('hang');
     const { mech, chassis } = b.player;
+    for (let i = 0; i < 40 && mech.y < FLOOR + 15.6 - chassis.hip * 1.35; i++) run(b, go(0.35), 0.1);
     expect(mech.y).toBeCloseTo(FLOOR + 16 - chassis.hip * 1.35, 0);
     run(b, NO_INPUT, 2);
     expect(mech.y).toBeCloseTo(FLOOR + 16 - chassis.hip * 1.35, 0);
@@ -208,21 +209,21 @@ describe('the cable lifts by weight', () => {
   it('a hit just below the edge takes the mech over it', () => {
     const b = on('kondor', WALL);
     shoot(b, at(14));
-    run(b, NO_INPUT, 8);
+    for (let i = 0; i < 80 && b.player.mech.y < FLOOR + 16.9; i++) run(b, go(1), 0.1);
+    run(b, NO_INPUT, 1);
     expect(b.player.mech.y).toBeCloseTo(FLOOR + 17, 0);
   });
 
   it('whoever has claws climbs on from the end of the cable', () => {
     const b = hang('lelek');
-    run(b, NO_INPUT, 3);
-    run(b, go(1), 3.8);
+    run(b, go(1), 7);
     expect(b.player.mech.y).toBeGreaterThan(FLOOR + 30);
   });
 
   it('it hangs on rock as well', () => {
     const b = on('kondor', [], (_x, z, h) => (z < -40 ? h + Math.min(60, (-40 - z) * 5) : h));
     shoot(b, { x: 0, y: FLOOR + 30, z: -46 });
-    run(b, NO_INPUT, 7);
+    run(b, go(1), 9);
     expect(b.hook.work).toBe('hang');
     expect(b.player.mech.y).toBeGreaterThan(FLOOR + 18);
     expect(b.player.mech.y).toBeLessThan(FLOOR + 26);
@@ -239,7 +240,7 @@ describe('the cable lifts by weight', () => {
       return block!.z + 50;
     };
     const [light, heavy] = [drag('lelek'), drag('kolos')];
-    expect(light).toBeGreaterThan(15);
+    expect(light).toBeGreaterThan(13);
     expect(heavy).toBeGreaterThan(light * 1.3);
   });
 });

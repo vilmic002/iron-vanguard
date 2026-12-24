@@ -74,6 +74,8 @@ export interface Building extends Vec3 {
   kind: BuildingKind;
   name: string;
   turned: boolean;
+  /** Pulled at its top it leans that way */
+  lean?: { x: number; z: number; angle: number };
   yaw: number;
   cos: number;
   sin: number;

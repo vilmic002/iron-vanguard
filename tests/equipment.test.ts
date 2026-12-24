@@ -69,15 +69,39 @@ describe('equipment used by hand', () => {
     expect(b.player.devices.shield!.charge).toBe(1);
   });
 
+  it('whoever saw it cloak still knows where it stands, and loses it only when it gets away', () => {
+    const look = (away: number) => {
+      const b = battle('cloak');
+      const { player } = b;
+      const tank = b.addVehicle(1, 'tank', { x: player.mech.x, z: player.mech.z - 200 }, { sight: 900 });
+      tank.mech.heading = Math.PI;
+      // A hit would make the cloak flicker.
+      tank.ai!.hold = 1e6;
+      run(b, NO_INPUT, 4);
+      b.activate();
+      run(b, NO_INPUT, 1);
+      expect(tank.target).toBe(player);
+      expect(b.tracked).toBe(true);
+      player.mech.x += away;
+      run(b, NO_INPUT, 3);
+      return [tank.target === player, b.tracked];
+    };
+    expect(look(0)).toEqual([true, true]);
+    expect(look(60)).toEqual([false, false]);
+  });
+
   it('nobody sees a cloaked mech from afar until it fires', () => {
     const b = battle('cloak');
     const { player } = b;
     const tank = b.addVehicle(1, 'tank', { x: player.mech.x, z: player.mech.z - 200 }, { sight: 900 });
+    // Nobody else may shoot at it.
+    b.units = b.units.filter((u) => u === player || u === tank);
     tank.mech.heading = Math.PI;
+    tank.ai!.hold = 1e6;
     run(b, NO_INPUT, 4);
     expect(tank.target).toBe(player);
     b.activate();
-    run(b, NO_INPUT, 6);
+    run(b, NO_INPUT, 16);
     expect(tank.target).not.toBe(player);
     run(b, { ...NO_INPUT, fire: [true, true, true, true] } as never, 0.5);
     expect(player.devices.cloak!.active).toBe(0);

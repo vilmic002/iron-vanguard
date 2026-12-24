@@ -20,10 +20,10 @@
 - Cold Vault: krajina, miestnosti a budovy `src/sim/vault.ts`; miestnosti pod zemou `src/sim/works.ts`, ich vzhľad `src/gfx/Interior.ts`; ovládacie panely `src/sim/battle.ts` (`PANEL`)
 - Správanie nepriateľov: `src/sim/ai.ts`; pomoc pri mierení: `src/sim/battle.ts` (`ASSIST_CONE`)
 - Dlhé misie: `src/sim/highwater.ts`, `crucible.ts`, `dustline.ts`, `undertow.ts`; etapy a pomôcky na ich skladanie `src/sim/stages.ts`, opevnenia a hliadky `src/sim/fort.ts`. Poškodenie od nepriateľov v misii zmierňuje pole `ease` v `MissionDef`, čiastočnú opravu panciera po každej etape určuje `mend` v `staged`
-- Lano: `HOOK` v `src/sim/hook.ts`, rýchlosti podľa hmotnosti `LIFT` a `TOW`; lezenie po stenách: `CLIMB`, `LIGHT` a `MEDIUM` v `climb.ts`; tím ženistov: `CREW` v `crew.ts`; strelivo: `AMMO` v `ammo.ts`
+- Lano: `HOOK` v `src/sim/hook.ts`, navijak podľa hmotnosti `WINCH`, ťahanie blokov `TOW`, tvrdé nárazy `CRASH` a `BRACED`; lezenie po stenách: `CLIMB`, `LIGHT` a `MEDIUM` v `climb.ts`; tím ženistov: `CREW` v `crew.ts`; strelivo: `AMMO` v `ammo.ts`
 - Pozornosť stráží (výbuch, zásah, vrak, rádio): `ALERT` v `src/sim/alert.ts`; pechota: `LAUNCH` v `infantry.ts`; míny a mínové polia: `FIELD` v `minefield.ts`
 - Denník misie: záznam `src/sim/journal.ts`, kresba pri mape `src/ui/MissionLog.ts`. Čo má hráč v etape urobiť, hovorí krátko pole `how`; dlhé misie ho majú pri každej etape
-- Proving ground (skúšobná mapa so siedmimi stanovišťami): `STATIONS` v `src/sim/proving.ts`. Nová vec na vyskúšanie je nový záznam v `tasks`: čo urobiť (`how`), kedy je hotovo (`done`) a pre ktoré stroje platí (`when`)
+- Proving ground (skúšobná mapa s ôsmimi stanovišťami): `STATIONS` v `src/sim/proving.ts`. Nová vec na vyskúšanie je nový záznam v `tasks`: čo urobiť (`how`), kedy je hotovo (`done`) a pre ktoré stroje platí (`when`)
 - Voda, láva, ľad, víry a počasie: `src/sim/hazards.ts`; tvor v piesku a v mori: `BEAST` v `beast.ts`; zvieratá: `fauna.ts`; noví nepriatelia: `foes.ts`
 - Živý les (krytie, padanie stromov, požiar): `WOODS` v `src/sim/woods.ts`; na novej mape sa zapína poľom `woods`, návod je v `docs/zivy-les.md`
 - Velenie čate: rozkazy a ich vykonávanie `LANCE` v `src/sim/lance.ts` (do hlavy stroja vkladajú plán, `ai.ts` a `tactics.ts` o nich nevedia); ovládanie pohľadu a spomalenie času `src/ui/command.ts`, kresba `src/ui/CommandView.ts`, spoločná s podporou zhora `src/ui/Drone.ts`. Kameru oboch pohľadov vedie `glide` v `command.ts`: ľavá páčka posúva, pravá otáča alebo približuje. Misia, ktorá ho potrebuje: `src/sim/divided.ts`; vlastnú čatu má misia v poli `lance`
@@ -66,6 +66,12 @@ Hotové, na iPhone ešte neskúšané:
 - označenie budovy podržaním X (`src/sim/landmark.ts`): pohľad velenia sa potom otvorí nad ňou a jeden rozkaz na ňu pošle čatu; modrý kríž v mieridle na vlastných (`crossed` v `src/ui/Hud.ts`)
 - kabíny podľa tvaru mechov: okno, steny a palubovka každého stroja, vlastný trup pred sklom vo farbe náteru, tri kontrolky (teplo, prerazený pancier, rakety), rámy obrazoviek, kompas podľa kabíny; mieridlo je v základe všade rovnaké, podľa mechu sa zapína v nastaveniach (`Reticle`)
 - opravy z hlásení 1 až 16 (24. 12. 2026, `docs/hlasenia.md`): lezenie, skok a lano podľa hmotnosti, stráže reagujú na výbuchy a zásahy, pechota mieri a kryje sa, míny sa dajú odpáliť a majú ich aj nepriatelia, denník misie
+- druhé kolo opráv po Proving ground (24. 12. 2026):
+  - lano je závažie na lane: kým hráč neťahá (ľavá páčka dopredu), je voľné a prevísa; po rovine len pomáha nohám, cez priekopu sa mech zhupne a narazí do steny pod hranou, bez ťahania si ublíži na nohách; Colossus sa nezdvihne
+  - blok sa hýbe, len kým mech cúva; zasiahnutý za roh sa otáča, vysoko zasiahnutý sa zarýva (`grab`, `dig` a `lean`), veža spadne len po zásahu v hornej časti
+  - cudzie míny sú pod porastom (`bite` a `FIELD` v `minefield.ts`), porast rastie aj tam, kde míny nie sú; ukáže ich nočné videnie, termovízia a scan, na mapu sa nezapíšu
+  - nálet vopred označí všetky budovy, ktoré zasiahne, aj tie bez majiteľa
+  - kto videl hráča maskovať sa, vie o ňom ďalej: do 14 s, 35 m alebo kým sa neskryje (`TRACE` v `stealth.ts`); lovec útočí čepeľou z blízka (`HUNT` v `foes.ts`)
 - živý les a skúšobná misia Wildfire (kópia Timberline, tá ostáva nezmenená); zmerať treba hlavne dym a oheň
 
 ## Čo hra ešte nemá

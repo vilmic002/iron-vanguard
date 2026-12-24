@@ -4,7 +4,7 @@ import type { VehicleId } from './chassis';
 import { garrison, ramparts, type Fort } from './fort';
 import { weather } from './hazards';
 import type { MissionDef } from './missions';
-import { around, at, atop, bump, clock, count, drive, intact, labour, left, near, plates, post, relays, staged, variant, wire, worked } from './stages';
+import { around, at, atop, bump, clock, count, drive, hunter, intact, labour, left, near, plates, post, relays, staged, variant, wire, worked } from './stages';
 import { fbm, noise, smoothstep } from './terrain';
 import type { Vec2 } from './vec';
 import { beside, drawn, roomAt, type Works } from './works';
@@ -175,8 +175,8 @@ function highWater(): MissionScript {
         atop(b, deep ? 'turret' : 'flak', { x: x + middle(z), z }, { tag: 'narrows', sight: 230 });
         if (deep) post(b.addVehicle(1, 'warden', { x: 0, z: -90 }, { tag: 'narrows', sight: 300 }));
         else {
-          const hunter = b.addMech(1, { ...variant('lelek', {}, 0.5), tools: ['cloak'] }, { x: 0, z: -90 }, { skill: 0.35, sight: 300, tag: 'narrows', name: 'Hunter' });
-          post(hunter);
+          const stalker = b.addMech(1, hunter(0.5), { x: 0, z: -90 }, { skill: 0.35, sight: 300, tag: 'narrows', name: 'Hunter' });
+          post(stalker);
         }
         for (const x of [-26, 26]) b.addSquad(1, { x, z: -70 }, { tag: 'narrows' });
         if (deep) b.addVehicle(1, 'scout', { x: 20, z: -120 }, { tag: 'narrows', sight: 250 });

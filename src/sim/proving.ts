@@ -5,7 +5,7 @@ import { standing } from './infantry';
 import type { Field } from './minefield';
 import type { MissionDef } from './missions';
 import { HUNTER } from './stealth';
-import { at, drive, near, plates, post, variant } from './stages';
+import { at, drive, hunter, near, plates, post, variant } from './stages';
 import { alive, type Unit } from './unit';
 import { clamp, distance2d, type Vec2 } from './vec';
 import type { Works } from './works';
@@ -77,18 +77,26 @@ const STATIONS: readonly Station[] = [
   {
     name: 'Cable: the rock', x: 0, z: 10, radius: 120,
     tasks: [
-      { how: 'Hold RB and choose CABLE. Aim at the middle of the rock face and press D-pad ↓: the mech hangs there.', when: winch, done: (b) => b.player.mech.hang !== null },
+      { how: 'Hold RB and choose CABLE. Aim at the rock face, press D-pad ↓. The cable hangs loose; left stick forward pulls you to the rock.', when: winch, done: (b) => b.player.mech.hang !== null },
       { how: 'While you hang, the left stick moves you up and down. Go down 5 m.', when: winch, done: (b, _, was) => b.player.mech.hang !== null && was.high - b.player.mech.y > 5 },
-      { how: 'Let go with D-pad ↓ and step back. Now aim just below the edge, at most 6 m under it: the winch takes you to the top.', when: winch, done: onRock },
+      { how: 'Let go (D-pad ↓), step back, aim at most 6 m under the edge and keep pulling: up the wall and over it.', when: winch, done: onRock },
       { how: 'Hold RB, choose CABLE and aim at the rock: this mech is too heavy, and the display says so.', when: (u) => !winch(u), done: (b) => b.tool === 'hook' && b.hook.offer(b) === 'TOO HEAVY' },
+    ],
+  },
+  {
+    name: 'Cable: the gorge', x: -255, z: -10, radius: 105,
+    tasks: [
+      { how: 'Fire the cable at the far edge of the gorge and run off this side with the left stick forward. You swing.', when: winch, done: (b) => b.hook.work === 'rope' && b.player.mech.airborne && b.player.mech.y < LEVEL - 3 },
+      { how: 'Keep pulling until your feet hit the far wall. If you do not pull, you hit it lower and hurt your legs.', when: winch, done: (b) => b.player.mech.hang !== null && b.player.mech.z < GORGE.north + 20 && b.player.mech.y < LEVEL },
+      { how: 'This mech is too heavy to swing. Pull the derrick down instead: it becomes a bridge.', when: (u) => !winch(u), done: (b) => b.arena.buildings.some((x) => x.kind === 'derrick' && x.bridge) },
     ],
   },
   {
     name: 'Cable: the yard', x: -130, z: 85, radius: 110,
     guests: [{ kind: 'turret', x: -112, z: -72 }, { kind: 'tank', x: -92, z: 62 }, { kind: 'heli', x: -128, z: 20, way: [{ x: -108, z: 10 }, { x: -146, z: 10 }] }],
     tasks: [
-      { how: 'Fire the cable at the steel block, then walk backwards and drag it onto the pressure plate. The gate opens.', done: (b) => b.arena.buildings.some((x) => x.kind === 'block' && distance2d(x, PLATE) < 9) },
-      { how: 'Fire the cable at a comms tower and wait: it comes down.', done: (b) => dead(b, 'pull') },
+      { how: 'Fire the cable at the steel block and walk backwards, onto the plate. Hit a corner: it turns. Hit it high: it digs in.', done: (b) => b.plates.some((x) => x.down) },
+      { how: 'Fire the cable at the upper part of a comms tower and wait: it tips over. Too low, and it only trembles.', done: (b) => dead(b, 'pull') },
       { how: 'The derrick stands at the gorge. Pull it down: it falls across and becomes a bridge.', done: (b) => b.arena.buildings.some((x) => x.kind === 'derrick' && x.bridge) },
       { how: 'Fire the cable at the tank: it is dragged to you.', done: (b) => b.hook.work === 'yank' && b.hook.prey?.chassis.kind !== 'air' },
       { how: 'Fire the cable at the turret: its head comes off.', done: (_, own) => own[0]!.disabled || !alive(own[0]!) },
@@ -108,9 +116,9 @@ const STATIONS: readonly Station[] = [
   {
     name: 'Mines and bombs', x: -330, z: 190, radius: 150,
     tasks: [
-      { how: 'Mines lie to the north, between you and the houses. They blink faintly from near, or look through the zoom (L3).', done: (b) => b.mines.some((m) => m.team === 1 && distance2d(m, b.player.mech) < 60) },
-      { how: 'Shoot a mine from a distance.', done: (b, _, was) => laid(b) < was.mines },
-      { how: 'Hold D-pad ↓ and draw an air strike over the houses. The view from above says which of them would fall.', done: (b) => dead(b, 'house') },
+      { how: 'Mines lie under the scrub to the north. Night or thermal vision (View) and a scan show them; the eye finds loose earth.', done: (b) => b.mines.some((m) => m.team === 1 && distance2d(m, b.player.mech) < 60) },
+      { how: 'Shoot a mine from a distance. Under your feet, one takes most of the armor of a leg.', done: (b, _, was) => laid(b) < was.mines },
+      { how: 'Hold D-pad ↓ and draw an air strike over the houses. The view from above says what will fall, and what the rest will lose.', done: (b) => dead(b, 'house') },
       { how: 'Fire at the bunker behind the houses with every weapon: each of them leaves a mark of its own.', done: (b) => b.arena.buildings.some((x) => x.tag === 'butt' && x.hp < x.maxHp) },
     ],
   },
@@ -139,7 +147,7 @@ const STATIONS: readonly Station[] = [
     name: 'Hunter in a cloak', x: 0, z: 430, radius: 170, hot: true,
     guests: [{ kind: 'lelek', x: 10, z: 520, sight: HUNTER, name: 'Hunter', cloak: true }],
     tasks: [
-      { how: 'Select the hunter with X. When it cloaks, the lock breaks and you hardly see it; thermal vision (View) may help.', done: (_, own) => (own[0]!.devices.cloak?.active ?? 0) > 0 },
+      { how: 'Select the hunter with X. It runs at you with a blade, then cloaks and slips away; the lock breaks, and thermal vision (View) may help.', done: (_, own) => (own[0]!.devices.cloak?.active ?? 0) > 0 },
       { how: 'Destroy it. It has to drop the cloak before it fires.', done: (_, own) => !alive(own[0]!) },
     ],
   },
@@ -204,7 +212,7 @@ function proving(): MissionScript {
   const guest = (b: Battle, g: Guest): Unit => {
     const u = g.kind in VEHICLES
       ? b.addVehicle(1, g.kind as VehicleId, g, { sight: 0 })
-      : b.addMech(1, { ...variant(g.kind as ChassisId), ...(g.cloak && { tools: ['cloak' as const] }) }, g, { sight: 0, skill: 0.35, name: g.name });
+      : b.addMech(1, g.cloak ? hunter() : variant(g.kind as ChassisId), g, { sight: 0, skill: g.cloak ? 0.55 : 0.35, name: g.name });
     if (g.way) drive(u, g.way, 0.3);
     else post(u, g);
     return u;
@@ -292,9 +300,9 @@ function proving(): MissionScript {
 }
 
 export const PROVING: MissionDef = {
-  id: 'proving', name: 'Proving ground', place: 'Desert, seven stations', type: 'Training', biome: 'desert', threat: 0, pay: 0,
-  brief: 'Seven stations for everything that has to be tried by hand: the cable, climbing and jumping, mines and bombs, infantry, stealth and a cloaked hunter. Each one tells you what to do and ticks it off. Nobody moves until you come to his station, and you cannot be destroyed. Pause to change your mech or to build everything up again.',
-  goals: STATIONS.map((s) => s.name),
+  id: 'proving', name: 'Proving ground', place: 'Desert, eight stations', type: 'Training', biome: 'desert', threat: 0, pay: 0,
+  brief: 'Eight stations for what has to be tried by hand. Each one tells you what to do and ticks it off. Nobody moves until you come to his station, and you cannot be destroyed. Pause to change your mech or to build everything up again.',
+  goals: ['Cable: the rock, the gorge and the yard', ...STATIONS.slice(3).map((s) => s.name)],
   start: { x: 0, z: 118 }, heading: 0, wingman: null, squad: 0, seed: 21, size: 1440, ease: 0.6, route: STATIONS.map(({ x, z }) => ({ x, z })),
   flats: [{ x: 0, z: 0, radius: 420, level: LEVEL }, { x: 0, z: POST.z, radius: 190, level: LEVEL }, { x: 0, z: 460, radius: 170, level: LEVEL }], roads: [],
   works: { rooms: [], mouth: 0, shape }, buildings: BUILT,

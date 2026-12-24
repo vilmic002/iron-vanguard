@@ -41,6 +41,8 @@ export interface MechState extends Vec3 {
   vault: { from: Vec3; to: Vec3; age: number; time: number } | null;
   /** Heading towards the wall at which it hangs on its cable */
   hang: number | null;
+  /** On its way on the cable: how near it is to the wall, 0..1, whether it runs up on it, and the angle at which the cable rises */
+  reel: { near: number; wall: boolean; lift: number } | null;
   /** Seconds for which the button for jumping is held */
   press: number;
   /** Seconds until it can jump again */
@@ -79,7 +81,7 @@ export const strideAt = (c: Chassis, speed: number) => c.stride * (0.55 + 0.45 *
 /** A mech that stands still */
 export const STILL: Readonly<MechState> = {
   x: 0, y: 0, z: 0, heading: 0, torsoYaw: 0, torsoPitch: 0, speed: 0, cycle: 0, vx: 0, vy: 0, vz: 0, airborne: false, fuel: 1, thrusting: false, crouch: 0,
-  cling: null, claws: false, wet: false, grab: 0, vault: null, hang: null, press: 0, rest: 0, leap: false,
+  cling: null, claws: false, wet: false, grab: 0, vault: null, hang: null, reel: null, press: 0, rest: 0, leap: false,
 };
 
 export function createMech(arena: Arena, x: number, z: number, heading = 0): MechState {

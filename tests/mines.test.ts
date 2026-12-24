@@ -49,6 +49,39 @@ describe('mines', () => {
     expect(loss[0]).toBeGreaterThan(MINES.damage * 0.5);
   });
 
+  it.each(['lelek', 'rys', 'sakal', 'kondor', 'kolos'] as const)('%s: one takes most of the armor of a leg and stops the mech', (id) => {
+    const b = field([], { loadout: defaultLoadout(id) });
+    const { player: u } = b;
+    const leg = Math.max(...LEGS.map((l) => u.sections[l as 'll']!.maxArmor));
+    const before = armor(u, LEGS);
+    mine(b, 0, -16);
+    let fastest = 0;
+    for (let i = 0; i < 80 && b.mines.length; i++) {
+      fastest = Math.max(fastest, u.mech.speed);
+      run(b, go(1), 0.05);
+    }
+    const lost = before - armor(u, LEGS);
+    expect(lost).toBeGreaterThan(leg * 0.45);
+    expect(lost).toBeLessThan(leg * 2.4);
+    expect(alive(u)).toBe(true);
+    expect(u.mech.speed).toBeLessThan(fastest * 0.5);
+  });
+
+  it('scrub hides a field, thins out where one goes off, and grows no second time', () => {
+    const b = field();
+    const f = { x: 0, z: -120, yaw: 0, long: 40, wide: 40 };
+    b.fields.lay(b, f);
+    const { scrub } = b.fields;
+    const n = scrub.length;
+    expect(n).toBeGreaterThan(b.mines.length * 2);
+    b.fields.lay(b, f);
+    expect(scrub.length).toBe(n);
+    const m = b.mines.find((x) => scrub.some((p) => distance2d(p, x) < 4))!;
+    fire(b, 'laserL', m.x, m.z);
+    run(b, NO_INPUT, 1);
+    expect(scrub.length).toBeLessThan(n);
+  });
+
   it('machines of the enemy walk over their own and are hurt when one goes off beside them', () => {
     const b = field([], { start: { x: 0, z: 300 } });
     const u = b.addVehicle(1, 'tank', { x: 0, z: 0 }, { sight: 0 });
@@ -118,7 +151,7 @@ describe('minefields of missions', () => {
     const first = b.mines[0]!;
     Object.assign(b.player.mech, { x: first.x + 60, z: first.z + 30 });
     const said = run(b, NO_INPUT, 1).filter((e) => e.type === 'radio').map((e) => JSON.stringify(e)).join();
-    expect(said).toContain('Mines on the ground');
+    expect(said).toContain('Mines ahead');
   });
 });
 
@@ -141,6 +174,16 @@ describe('bombs and buildings', () => {
     expect(lost).toBeGreaterThan(0.35);
     expect(lost).toBeLessThan(0.95);
     expect(raid([at('rampart', 0, 0, { team: 1 })]).lost).toBeLessThan(0.3);
+  });
+  it('the view from above names every building it would hit, also one that belongs to nobody', () => {
+    const b = field([at('comms', 0, 0), at('rampart', 0, 30), at('plate', 20, 0)], { start: { x: 0, z: 200 } });
+    const list = b.razed('strike', { x: 0, z: 0 }, 0);
+    expect(list.map((e) => [e.building.kind, e.falls])).toEqual([['comms', true], ['rampart', false]]);
+    const wall = list[1]!;
+    b.callSupport('strike', { x: 0, z: 0 }, 0);
+    run(b, NO_INPUT, 7);
+    expect(list[0]!.building.dead).toBe(true);
+    expect(1 - wall.building.hp / wall.building.maxHp).toBeCloseTo(wall.loss, 1);
   });
   it('a barrage does less', () => {
     const b = field([at('barracks', 0, 0, { team: 1 })]);

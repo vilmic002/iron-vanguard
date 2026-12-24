@@ -16,7 +16,7 @@ Návrh:
 
 ## 2. Lano: zásah do steny útesu vytiahne mecha až na vrchol
 
-Stav: hotové 24. 12. 2026, čaká na skúšku na iPhone; lano je jediné, čo chce používateľ skúšať sám. Oproti návrhu rozhoduje hmotnosť: Colossus sa nevytiahne vôbec, zato bloky ťahá najrýchlejšie. Používateľ lano skoro nepoužíva a vežu ním nestrhol ani raz, lebo bojové veže treba zničiť hneď; či má v hre ostať, je otvorené. Hlásené 23. 12. 2026. Používateľovi sa lano zatiaľ nepáči ako celok a správa sa inak, než čakal.
+Stav: hotové 24. 12. 2026, čaká na skúšku na iPhone; lano je jediné, čo chce používateľ skúšať sám. Oproti návrhu rozhoduje hmotnosť: Colossus sa nevytiahne vôbec, zato bloky ťahá najrýchlejšie. Používateľ lano skoro nepoužíva a vežu ním nestrhol ani raz, lebo bojové veže treba zničiť hneď; či má v hre ostať, je otvorené. Hlásené 23. 12. 2026. Používateľovi sa lano zatiaľ nepáči ako celok a správa sa inak, než čakal. Druhé kolo po skúške (24. 12. 2026): lano sa správa ako závažie na lane, podrobnosti sú v `PLAN.md`.
 
 Príčina: zámer v kóde, nie chyba. `Hook.landing` (`src/sim/hook.ts`) hľadá od zásahu do 27 m dopredu prvé rovné miesto a mecha vytiahne tam, najviac o 97 m vyššie. Výška zásahu takmer nerozhoduje. Displej pritom ukáže iba `CLIMB`.
 

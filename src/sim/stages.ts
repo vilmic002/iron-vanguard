@@ -20,6 +20,9 @@ export function variant(chassis: ChassisId, weapons: Record<string, WeaponId | n
   return l;
 }
 
+/** A Nightjar that stalks in a cloak and strikes with a blade */
+export const hunter = (armor = 1): Loadout => ({ ...variant('lelek', { la1: 'saber' }, armor), tools: ['cloak'] });
+
 export const near = (b: Battle, p: Vec2, r: number) => distance2d(b.player.mech, p) < r;
 export const at = (kind: BuildingKind, x: number, z: number, o: Omit<BuildingSpec, 'kind' | 'x' | 'z'> = {}): BuildingSpec => ({ kind, x, z, ...o });
 

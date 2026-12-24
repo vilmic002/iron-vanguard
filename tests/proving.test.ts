@@ -48,10 +48,11 @@ describe('proving ground', () => {
 
   it('the log lists all stations, and what they ask for depends on the mech', () => {
     const list = chapters(visit());
-    expect(list.length).toBe(8);
+    expect(list.length).toBe(9);
     expect(list.every((c) => c.how.length > 20 && c.how.length < 150)).toBe(true);
     const tasks = (id: ChassisId, name: string) => at(visit(id), name).progress;
     expect([tasks('lelek', 'Cable: the rock'), tasks('kolos', 'Cable: the rock')]).toEqual(['0/3', '0/1']);
+    expect([tasks('lelek', 'Cable: the gorge'), tasks('kolos', 'Cable: the gorge')]).toEqual(['0/2', '0/1']);
     expect([tasks('lelek', 'Climb'), tasks('sakal', 'Climb'), tasks('kolos', 'Climb')]).toEqual(['0/4', '0/3', '0/1']);
   });
 
@@ -59,7 +60,9 @@ describe('proving ground', () => {
     const b = visit(id);
     put(b, { x: 0, z: 0 });
     shoot(b, { x: 0, y: 10 + 20, z: -68 });
-    run(b, NO_INPUT, 12);
+    run(b, NO_INPUT, 2);
+    expect(at(b, 'Cable: the rock').progress).toBe('0/3');
+    run(b, go(1), 12);
     expect(at(b, 'Cable: the rock').progress).toBe('1/3');
     expect(how(b)).toContain('up and down');
     // The pilot never looks at the rock from the inside, however it leans.
@@ -73,8 +76,13 @@ describe('proving ground', () => {
     run(b, NO_INPUT, 4);
     put(b, { x: 0, z: -10 });
     shoot(b, { x: 0, y: 10 + 33, z: -69 });
-    run(b, NO_INPUT, 10);
+    for (let i = 0; i < 120 && at(b, 'Cable: the rock').state === 'active'; i++) run(b, go(1), 0.1);
     expect(at(b, 'Cable: the rock').state).toBe('done');
+    run(b, NO_INPUT, 4);
+    put(b, { x: -230, z: -20 });
+    shoot(b, { x: -230, y: 10.1, z: -118 });
+    run(b, go(1), 8);
+    expect(at(b, 'Cable: the gorge').state).toBe('done');
   });
 
   it('the rock: the Colossus learns that it is too heavy', () => {
@@ -191,6 +199,19 @@ describe('proving ground', () => {
     run(b, NO_INPUT, 2);
     expect(o.progress).toBe('2/3');
     expect(alive(guard)).toBe(true);
+  });
+
+  it('the hunter comes close and hurts even a mech that stands still beside it', () => {
+    for (const far of [20, 45]) {
+      const b = visit('kondor');
+      put(b, { x: 0, z: 400 });
+      run(b, NO_INPUT, 1);
+      const hunter = b.hostiles().find((u) => u.name === 'Hunter')!;
+      put(b, { x: hunter.mech.x, z: hunter.mech.z - far }, hunter.mech);
+      const before = b.record.damageTaken;
+      run(b, NO_INPUT, 12);
+      expect(b.record.damageTaken - before, `from ${far} m`).toBeGreaterThan(20);
+    }
   });
 
   it('the hunter cloaks, and whoever is left behind stands in his place again', () => {

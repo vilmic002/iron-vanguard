@@ -25,6 +25,84 @@ it('a block follows on the cable, holds a plate down and keeps its door open', (
   expect(door!.open).toBe(true);
 });
 
+it('a block moves only while it is pulled, and past the plate as well', () => {
+  const b = field([{ kind: 'block', x: 0, z: -40 }, { kind: 'plate', x: 0, z: 0 }], { start: { x: 0, z: 30 } });
+  const block = b.arena.buildings[0]!;
+  shoot(b, { x: 0, y: FLOOR + 3, z: -34 });
+  run(b, NO_INPUT, 6);
+  expect(b.hook.work).toBe('drag');
+  expect(block.z).toBe(-40);
+  expect(b.hook.slack(b.player)).toBeGreaterThan(0.5);
+  for (let i = 0; i < 80 && block.z < 30; i++) run(b, go(-1), 0.5);
+  expect(block.z).toBeGreaterThan(29);
+  run(b, NO_INPUT, 1);
+  const { z } = block;
+  run(b, NO_INPUT, 3);
+  expect(block.z).toBeCloseTo(z, 5);
+});
+
+it('where the claw holds a block decides how it moves', () => {
+  const pull = (side: number, up: number) => {
+    const b = field([{ kind: 'block', x: 0, z: -40 }]);
+    const block = b.arena.buildings[0]!;
+    shoot(b, { x: side, y: FLOOR + up, z: -34 });
+    let lean = 0;
+    for (let i = 0; i < 160; i++) {
+      run(b, go(-1), 0.1);
+      lean = Math.max(lean, block.lean?.angle ?? 0);
+    }
+    return { way: block.z + 40, turn: block.yaw, lean };
+  };
+  const [low, left, right, high] = [pull(0, 2), pull(-4.5, 2), pull(4.5, 2), pull(0, 8)];
+  expect(Math.abs(low.turn)).toBeLessThan(0.02);
+  expect(low.lean).toBe(0);
+  // The held corner turns towards whoever pulls.
+  expect(Math.abs(left.turn)).toBeGreaterThan(0.2);
+  expect(left.turn * right.turn).toBeLessThan(0);
+  expect(high.lean).toBeGreaterThan(0.03);
+  expect(high.way).toBeLessThan(low.way * 0.85);
+});
+
+it.each(['lelek', 'sakal', 'kondor'] as const)('%s: the cable hangs loose, swings the mech across a gorge into the wall, and only pulling saves the legs', (id) => {
+  const gorge: Works['shape'] = (_x, z, h) => (z < -40 && z > -100 ? h - 90 : h);
+  const cross = (pull: boolean) => {
+    const b = field([], { shape: gorge, loadout: defaultLoadout(id), start: { x: 0, z: -20 } });
+    const { mech, sections } = b.player;
+    shoot(b, { x: 0, y: FLOOR + 0.1, z: -104 });
+    run(b, NO_INPUT, 1);
+    expect(b.hook.work).toBe('rope');
+    expect(b.hook.slack(b.player)).toBeGreaterThan(2);
+    expect(mech.z).toBeCloseTo(-20, 0);
+    const legs = () => sections.ll!.armor + sections.rl!.armor + sections.ll!.core + sections.rl!.core;
+    const before = legs();
+    let low = mech.y;
+    for (let i = 0; i < 240 && mech.hang === null && b.hook.work; i++) {
+      run(b, pull || !mech.airborne ? go(1) : NO_INPUT, 0.05);
+      low = Math.min(low, mech.y);
+    }
+    return { b, low, lost: before - legs() };
+  };
+  const good = cross(true);
+  expect(good.b.player.mech.hang).not.toBeNull();
+  expect(good.low).toBeLessThan(FLOOR - 4);
+  const bad = cross(false);
+  expect(bad.low).toBeLessThan(good.low);
+  expect(bad.lost).toBeGreaterThan(good.lost);
+});
+
+it('the cable does not pull a mech over level ground by itself', () => {
+  const cliff: Works['shape'] = (_x, z, h) => (z < -70 ? h + 30 : h);
+  const b = field([], { shape: cliff, start: { x: 0, z: 0 } });
+  shoot(b, { x: 0, y: FLOOR + 20, z: -72 });
+  run(b, NO_INPUT, 5);
+  expect(b.hook.work).toBe('rope');
+  expect(b.player.mech.z).toBeCloseTo(0, 1);
+  for (let i = 0; i < 15; i++) {
+    run(b, go(1), 0.1);
+    expect(b.player.mech.airborne).toBe(false);
+  }
+});
+
 it('a block fills a pit, and its top becomes the way across', () => {
   const pit: Works['shape'] = (_x, z, h) => (z < -80 && z > -96 ? h - 9 : h);
   const b = field([{ kind: 'block', x: 0, z: -40 }], { shape: pit });
@@ -43,7 +121,13 @@ it('hauls the mech up a cliff', () => {
   const cliff: Works['shape'] = (_x, z, h) => (z < -60 ? h + 30 : h);
   const b = field([], { shape: cliff });
   shoot(b, { x: 0, y: FLOOR + 27, z: -62 });
-  run(b, NO_INPUT, 9);
+  let high = 0;
+  for (let i = 0; i < 90 && b.player.mech.y < FLOOR + 29; i++) {
+    run(b, go(1), 0.1);
+    high = Math.max(high, b.player.mech.y);
+  }
+  run(b, NO_INPUT, 1);
+  expect(high).toBeLessThan(FLOOR + 30.5);
   expect(b.player.mech.y).toBeGreaterThan(FLOOR + 28);
   expect(b.player.mech.airborne).toBe(false);
 });
@@ -167,9 +251,12 @@ it('a comms tower comes down on the cable', () => {
   run(b, NO_INPUT, 1);
   const tower = b.arena.buildings.find((x) => x.kind === 'comms')!;
   const { mech } = b.player;
-  Object.assign(mech, { x: tower.x + 20, z: tower.z + 45, heading: Math.atan2(20, 45), torsoPitch: 0.05 });
+  Object.assign(mech, { x: tower.x + 20, z: tower.z + 45, heading: Math.atan2(20, 45), torsoPitch: 0 });
   mech.y = b.arena.terrain.height(mech.x, mech.z);
   run(b, NO_INPUT, 0.3);
+  expect(b.hook.offer(b)).toBe('AIM HIGHER');
+  mech.torsoPitch = 0.25;
+  run(b, NO_INPUT, 0.1);
   expect(b.hook.offer(b)).toBe('PULL DOWN');
   b.hook.use(b);
   run(b, NO_INPUT, 5);

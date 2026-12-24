@@ -812,6 +812,8 @@ function shake(events: readonly BattleEvent[], { player }: Battle): void {
     if (e.type === 'impact' && e.target === player) input.rumble(0.25 + e.spec.damage * 0.04, 130);
     else if (e.type === 'fire' && e.unit === player) input.rumble(e.spec.flow ? 0.12 + 0.35 * (e.spec.level ?? 1) : e.spec.variable ? 0.2 + 0.5 * (e.spec.level ?? 1) : e.spec.shot === 'shell' || e.spec.shot === 'slug' ? 0.2 + e.spec.damage * 0.03 : e.spec.shot === 'bullet' ? 0.15 : 0.25, 80);
     else if (e.type === 'land' && e.unit === player) input.rumble(Math.min(1, e.speed * 0.08), 220);
+    else if (e.type === 'hook' && e.what === 'tight') input.rumble(0.15 + e.force * 0.4, 160);
+    else if (e.type === 'hook' && e.what === 'slam') input.rumble(Math.min(1, 0.4 + e.force * 0.6), 260);
     else if (e.type === 'claw' && e.unit === player) input.rumble(0.12 + player.chassis.tons * 0.003, 70);
     else if (e.type === 'step' && e.unit === player) input.rumble(0.04 + player.chassis.tons * 0.0012, 45);
     else if (e.type === 'disabled') input.rumble(0.25, 200);

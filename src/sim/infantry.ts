@@ -1,6 +1,6 @@
 import type { Battle } from './battle';
 import { ALERT, radio } from './alert';
-import { CURIOUS, footfall, signature } from './stealth';
+import { CURIOUS, footfall, signature, traced } from './stealth';
 import { alive, centre, cloakReach, cloaked, createVehicle, muzzle, mountAlive, type Team, type Unit } from './unit';
 import { clamp, distance2d, towards, type Vec2, type Vec3 } from './vec';
 import { WEAPONS, type ShotKind, type WeaponSpec } from './weapons';
@@ -404,7 +404,7 @@ export class Infantry {
     for (const u of b.units) {
       if (u.team === s.team || !alive(u) || u.hologram !== null) continue;
       const d = distance2d(u.mech, s);
-      const v = this.sees(b, eye, u, d, aware || s.notice >= CURIOUS);
+      const v = this.sees(b, eye, u, d, aware || s.notice >= CURIOUS, u === old);
       if (u.chassis.kind === 'mech' && d < DREAD && (v > 0 || !cloaked(u))) this.scare(b, s, u.mech, v > 0 ? u : null);
       // Steps nearby are heard and felt.
       if (guards && s.notice < 0.7 && d < footfall(u) * 1.3) {
@@ -448,8 +448,8 @@ export class Infantry {
   }
 
   /** How well people on foot see a machine, 0..1. The same things hide it from them as from other machines: size, speed, heat, cover, a cloak and smoke. */
-  private sees(b: Battle, eye: Vec3, u: Unit, d: number, sharp: boolean): number {
-    if (cloaked(u) && d > cloakReach(u)) return 0;
+  private sees(b: Battle, eye: Vec3, u: Unit, d: number, sharp: boolean, watched: boolean): number {
+    if (cloaked(u) && d > cloakReach(u) && !(watched && traced(eye, u, b.arena))) return 0;
     const range = Math.min(SIGHT.most, SIGHT.eyes * signature(u) * (sharp ? SIGHT.sharp : 1));
     return d > range || !b.arena.clear(eye, centre(u)) ? 0 : 1 - 0.75 * (d / range);
   }

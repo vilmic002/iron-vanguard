@@ -275,6 +275,17 @@ export class World {
       if (e.type === 'impact' && e.owner === player && e.spec.melee) this.kick(e.spec.shot === 'saw' ? 0.09 : 0.25 + 0.45 * (e.spec.level ?? 1));
       if (e.type === 'pulse') this.kick(0.6);
       if (e.type === 'land' && e.unit === player) this.jolt.pitch.velocity -= Math.min(0.9, e.speed * 0.05);
+      if (e.type === 'hook' && e.what === 'tight') {
+        // Torn off the ground, with the shoulder first
+        this.kick(0.15 + e.force * 0.3);
+        this.jolt.pitch.velocity += 1.1 * e.force;
+        this.jolt.roll.velocity += 0.7 * e.force;
+        this.jolt.push.velocity += 2.4 * e.force;
+      } else if (e.type === 'hook' && e.what === 'slam') {
+        this.kick(0.45 + e.force * 0.45);
+        this.jolt.pitch.velocity -= 0.8 + e.force * 1.3;
+        this.jolt.roll.velocity -= 0.6 + e.force * 0.7;
+      }
       if (e.type === 'claw' && e.unit === player) this.jolt.pitch.velocity += e.last ? -0.25 : 0.1 + player.chassis.tons * 0.002;
       if (e.type === 'land' && e.unit === player) this.kick(Math.min(0.8, e.speed * 0.035));
       else if (e.type === 'destroyed') this.kick(e.unit === player ? 1 : 22 / (22 + distance2d(e.unit.mech, player.mech)));
@@ -327,6 +338,9 @@ export class World {
     }
   }
 
+  /** How fast the cable pulls the mech, 0..1 */
+  private rush = 0;
+
   private kick(strength: number): void {
     this.shake = Math.min(1, this.shake + strength);
   }
@@ -355,12 +369,14 @@ export class World {
       model.shade(distance2d(mech, this.camera.position) < 55);
       model.root.visible = !(unit.player && mode === 'cockpit' && !shot);
     }
+    const rush = battle.hook.rush * (dt > 0 ? 1 : 0);
+    if (dt > 0) this.rush = Math.abs(rush - this.rush) < 0.004 ? rush : this.rush + (rush - this.rush) * Math.min(1, dt * (rush > this.rush ? 9 : 5));
     this.effects.inside = mode === 'cockpit' && !shot;
     this.effects.units(battle.units, dt);
     this.effects.buildings(this.arena.buildings, dt);
     if (this.arena.woods) this.effects.wildfire(this.arena.woods, this.camera.position, dt);
     this.moveParts(dt);
-    this.effects.mines(battle.mines, battle.decoys, battle.player.mech, this.zoom || battle.precise || this.vision === 2 ? FIELD.scoped : FIELD.seen);
+    this.effects.mines(battle.mines, battle.decoys, battle.player.mech, this.vision && (this.zoom || battle.precise) ? FIELD.scoped : [FIELD.bare, FIELD.night, FIELD.thermal][this.vision]!, [0, 2.4, 9][this.vision]!);
     this.troops.update(battle.infantry, this.camera.position);
     this.guide(battle, shot !== null);
     for (const p of this.planes) {
@@ -375,7 +391,7 @@ export class World {
     this.effects.update(projectiles, dt);
     this.marks.update(dt);
     this.buildings.update(dt);
-    this.extras.update(battle, this.camera.position, this.scene.fog as Fog, dt);
+    this.extras.update(battle, this.camera.position, this.scene.fog as Fog, dt, this.vision);
 
     const player = views.find((v) => v.unit.player)!;
     if (shot) this.film(shot);
@@ -622,7 +638,7 @@ export class World {
     const beat = dip(mech.cycle);
     const sway = Math.sin(mech.cycle * Math.PI * 2) * 0.009 * stride * weight;
 
-    this.shake = Math.max(0, this.shake - dt * 1.9);
+    this.shake = Math.max(this.rush * 0.3, this.shake - dt * 1.9);
     const s = this.shake * this.shake;
     const jitter = () => (dt > 0 ? (Math.random() * 2 - 1) * s : 0);
     const old = this.viewed ?? { yaw: pose.yaw, pitch: pose.pitch, speed: mech.speed, heading: mech.heading };
@@ -647,7 +663,9 @@ export class World {
       }, dt);
     }
     this.flash = Math.max(0, this.flash - dt * 7);
-    if (this.camera.fov !== FOV) this.fit(FOV);
+    // The view opens up while the cable carries the mech off.
+    const fov = FOV + this.rush * 11;
+    if (this.camera.fov !== fov) this.fit(fov);
   }
 
   private film({ eye, look, fov }: Shot): void {

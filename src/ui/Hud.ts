@@ -31,6 +31,7 @@ import { CURIOUS, HUNTER, signature } from '../sim/stealth';
 import type { MissionDef } from '../sim/missions';
 import { cloakReach, cloaked, alive, centre, condition, mountAlive, working, type Mount, type Unit } from '../sim/unit';
 import { bearing, clamp, distance2d, wrapAngle, type Vec2, type Vec3 } from '../sim/vec';
+import { FIELD } from '../sim/minefield';
 
 /** Colour of the instruments, which differs from mech to mech: full, half and faint; then title bar, letters on it, glass */
 let GREEN = '';
@@ -374,7 +375,7 @@ export class Hud {
     const modes = [battle.covered && 'IN COVER', s.cruise && 'CRUISE', s.vision === 1 && 'NIGHT VISION', s.vision === 2 && 'THERMAL', player.silent && 'SNEAKING', player.lamp && 'HEADLIGHT', player.mech.cling ? 'CLIMBING' : player.mech.hang !== null ? 'ON THE CABLE' : player.mech.claws && 'CLIMBING', player.drowning > 0.5 && 'WATER IN THE CABIN', battle.ammo !== 'standard' && AMMO[battle.ammo].name, (battle.weather?.force ?? 0) > 0.5 && 'STORM', ...(['shield', 'cloak', 'repair', 'smoke'] as const).map((d) => working(player, d) && ({ shield: 'SHIELD', cloak: 'CLOAKED', repair: 'REPAIRING', smoke: 'SMOKE' } as const)[d]),
       battle.kit.working > 0 && SPECIALS[player.chassis.id as ChassisId].short, battle.contacts.scanning > 0 && 'SCANNING'].filter((m): m is Exclude<typeof m, false> => !!m);
     // From how near the cloak is of no use
-    const near = cloaked(player) ? ` < ${Math.round(cloakReach(player))} m` : '';
+    const near = cloaked(player) ? ` < ${Math.round(cloakReach(player))} m${battle.tracked ? '  ·  THEY KNOW WHERE YOU ARE, GET AWAY' : ''}` : '';
     if (modes.length) this.text(modes.map((m) => t(m)).join('  ·  ') + near, w / 2, h * 0.67, 9, AMBER, 'center');
     c.globalAlpha = 1;
     if (s.wheel) {
@@ -849,7 +850,7 @@ export class Hud {
   private cable(b: Battle): void {
     const { hook } = b;
     if (b.tool !== 'hook' && !hook.work) return this.errand(b);
-    const offer = hook.work ? { out: null, drag: 'DRAGGING: D-PAD ↓ LETS GO', reel: null, hang: 'HANGING: STICK ↑↓, D-PAD ↓ LETS GO', yank: 'PULLING', tear: 'PULLING', topple: 'PULLING' }[hook.work] : hook.charge < 1 ? null : hook.offer(b);
+    const offer = hook.work ? { out: null, drag: 'DRAGGING: D-PAD ↓ LETS GO', rope: b.player.mech.airborne ? 'CABLE: STICK ↑ PULLS, ↓ LETS OUT, D-PAD ↓ LETS GO' : 'CABLE HOLDS: STICK ↑ PULLS, D-PAD ↓ LETS GO', over: null, hang: 'HANGING: STICK ↑↓, D-PAD ↓ LETS GO', yank: 'PULLING', tear: 'PULLING', topple: 'PULLING' }[hook.work] : hook.charge < 1 ? null : hook.offer(b);
     if (typeof offer === 'string') this.text(t(offer), this.w / 2, this.h * 0.642, 10, hook.work ? AMBER : GREEN, 'center', true);
     else this.errand(b);
   }
@@ -1035,12 +1036,12 @@ export class Hud {
       }
     }
 
-    // Buildings of the enemy that it would hit
-    for (const { building: o, falls } of razed) {
+    // Buildings that it would hit
+    for (const { building: o, falls, loss } of razed) {
       const [cw, sw, cd, sd] = [(o.w / 2) * o.cos, (o.w / 2) * o.sin, (o.d / 2) * o.sin, (o.d / 2) * o.cos];
       path([[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([i, j]) => ({ x: o.x + i! * cw + j! * cd, z: o.z - i! * sw + j! * sd })), falls ? '#fff' : AMBER, falls ? 2.4 : 1.6, true, falls ? 'rgba(255,60,40,.3)' : '');
       const at = drone.ground(o, o.h);
-      if (at) this.text(`${t(o.name)} · ${t(falls ? 'DESTROYED' : 'DAMAGED')}`, at[0], at[1] - 6, 8.5, falls ? '#fff' : AMBER, 'center', falls);
+      if (at) this.text(`${t(o.name)} ${falls ? 'WILL FALL' : `WILL STAND, −${Math.max(1, Math.round(loss * 100))} %`}`, at[0], at[1] - 6, 8.5, falls ? '#fff' : AMBER, 'center', falls);
     }
 
     // Everybody who is known, in a box with name and distance
@@ -1515,6 +1516,13 @@ export class Hud {
   private markers({ battle: b, project, zoom }: HudState): void {
     const { c, w, h } = this;
     const { player } = b;
+    // A scan finds buried mines. They are marked here only, never on the map.
+    if (b.contacts.scanning > 0) for (const m of b.mines) {
+      const p = m.team === 1 && distance2d(m, player.mech) < FIELD.scan ? project({ x: m.x, y: m.y + 0.4, z: m.z }) : null;
+      if (!p) continue;
+      const [x, y] = [p.x * w, p.y * h];
+      this.poly(RED, x, y - 4, x + 4, y, x, y + 4, x - 4, y);
+    }
     for (const o of b.objectives) {
       if (o.state !== 'active' || !o.marker) continue;
       const p = project({ x: o.marker.x, y: b.arena.terrain.height(o.marker.x, o.marker.z) + 16, z: o.marker.z });

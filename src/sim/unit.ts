@@ -67,6 +67,8 @@ export interface Unit {
   noted: boolean;
   /** Seconds for which its cloak fails, after a hit or in water, smoke and fire */
   flicker: number;
+  /** Where and how long ago its cloak hid it, null while it can be seen */
+  vanished: (Vec2 & { age: number }) | null;
   /** Seconds that a fallen one has had nobody to shoot at, and who brought it down */
   idle: number;
   felledBy: Unit | null;
@@ -108,7 +110,7 @@ const mount = (slot: Hardpoint, id: WeaponId): Mount =>
 function base(id: number, team: Team, chassis: Chassis, mech: MechState) {
   return {
     id, team, player: false, chassis, mech, heat: 0, shutdown: false, target: null, lock: 0, power: 1, tag: '',
-    deadFor: null, crashed: null, noted: false, flicker: 0, disabled: false, fallen: null, idle: 0, felledBy: null, intercept: 0, devices: {}, shield: 0, silent: false, lamp: false, flare: 0, chill: 0, drowning: 0, ai: null, hologram: null, stagger: 0, lunge: 0, cargo: false, aim: { x: mech.x, y: mech.y + 6, z: mech.z - 100 },
+    deadFor: null, crashed: null, noted: false, flicker: 0, vanished: null, disabled: false, fallen: null, idle: 0, felledBy: null, intercept: 0, devices: {}, shield: 0, silent: false, lamp: false, flare: 0, chill: 0, drowning: 0, ai: null, hologram: null, stagger: 0, lunge: 0, cargo: false, aim: { x: mech.x, y: mech.y + 6, z: mech.z - 100 },
   };
 }
 
