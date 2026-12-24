@@ -369,6 +369,13 @@ export class Sound {
           if (p.gain > 0.06) this.effect('step', 0.5 * p.gain * Math.min(1.3, 0.6 + k * 0.4), p, 1.2 - k * 0.25);
           break;
         }
+        case 'claw': {
+          const p = this.place(e.unit.mech, listener);
+          const k = e.unit.chassis.tons / 60;
+          this.effect(e.last ? 'land' : 'step', (e.unit.silent ? 0.25 : 0.6) * p.gain, p, e.last ? 1.3 : 1.7 - k * 0.5);
+          if (!e.last) this.hiss(2400, 0.12, 0.1 * p.gain, p, 'bandpass');
+          break;
+        }
         case 'land': {
           const p = this.place(e.unit.mech, listener);
           this.effect('land', 0.95 * Math.min(1, e.speed / 14) * p.gain, p);
@@ -467,6 +474,7 @@ export class Sound {
           if (e.what === 'fire') this.hiss(2600, 0.35, 0.3, HERE, 'bandpass');
           else if (e.what === 'hit') this.effect('land', 0.45 * Math.max(0.3, p.gain), p, 1.7);
           else if (e.what === 'back') this.hiss(1900, 0.5, 0.14, HERE, 'bandpass');
+          else if (e.what === 'drag') this.hiss(260, 0.4, 0.3 * p.gain, p, 'lowpass');
           else this.tone('sine', 2100, 1500, 0.16, 0.05 * p.gain, p.pan);
           break;
         }

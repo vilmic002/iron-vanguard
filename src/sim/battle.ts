@@ -12,7 +12,7 @@ import type { ToolId } from './tools';
 import { Contacts, SCAN } from './contacts';
 import { Infantry, type Squad } from './infantry';
 import { CLOAK_START, DEVICES, SHIELD, type DeviceId, type Loadout } from './loadout';
-import { NO_CONTROLS, stepAircraft, stepMech, turnTorso, type MechControls } from './mech';
+import { NO_CONTROLS, jumpOf, stepAircraft, stepMech, turnTorso, type MechControls } from './mech';
 import {
   alive, centre, cloakReach, cloaked, createMechUnit, createVehicle, hitSection, mountAlive, muzzle, rayUnit, sectionAlive, solid, working,
   type Mount, type Team, type Unit,
@@ -22,7 +22,7 @@ import { footfall, loudness, radarContact, signature, stateOf, suspect, type Rad
 import { along, bearing, clamp, createRandom, direction, distance2d, towards, type Random, type Vec2, type Vec3, wrapAngle } from './vec';
 import { AMMO, AMMO_IDS, loaded, type AmmoId } from './ammo';
 import type { Beast } from './beast';
-import { climb } from './climb';
+import { CLIMB, climb, gripOf } from './climb';
 import { Crew, type Site } from './crew';
 import { Fauna, type AnimalKind } from './fauna';
 import { dive, shelter, stepFoes } from './foes';
@@ -79,7 +79,8 @@ export type BattleEvent =
   | { type: 'fallen'; at: Vec3; count: number; squad: Squad; wiped: boolean; by: Unit }
   | { type: 'silent' | 'lamp'; on: boolean }
   | { type: 'spotted' | 'alarm' }
-  | { type: 'hook'; at: Vec3; what: 'fire' | 'hit' | 'back' | 'ice' }
+  | { type: 'hook'; at: Vec3; what: 'fire' | 'hit' | 'back' | 'ice' | 'drag' }
+  | { type: 'claw'; unit: Unit; last: boolean }
   | { type: 'moved'; building: Building }
   | { type: 'topple'; building: Building; yaw: number }
   | { type: 'thud'; at: Vec3; weight: number }
@@ -182,6 +183,8 @@ interface Held extends Vec3 {
   /** Seconds it has been out of sight */
   hidden: number;
 }
+/** Landing on somebody: damage of the shortest fall, damage per metre up to a height, and the tons that double it */
+const STOMP = { least: 6, metre: 2.4, highest: 35, tons: 150 } as const;
 /** Following in the sniper mode: the angle in which it takes hold of the target by itself, seconds for which it tries, and seconds for which it waits for somebody who is hidden */
 const FOLLOW = { cone: 0.105, seek: 1.2, wait: 2 } as const;
 
@@ -267,6 +270,9 @@ export class Battle {
   /** Seconds left in which it looks for the target by itself, and whether it was following a moment ago */
   private seek = 0;
   private following = false;
+  private busyArms = 0;
+  /** Whether the player's mech takes hold of walls and steep slopes by itself; an automatic pilot would only lose its way up there. */
+  climbing = true;
   /** Built-in abilities of the player: flares left, readiness 0..1 of scan and special, seconds the special still works. */
   readonly kit = { flares: FLARES.count as number, flareTimer: 0, flaring: 0, scan: 1, special: 1, working: 0, support: SUPPORT_CHARGES.count as number, supportTimer: 0 };
   /** Mines on the ground; they wait until an enemy comes near. */
@@ -1209,6 +1215,12 @@ export class Battle {
       if (depth === 0 && !tapped) continue;
       const m = this.mountOn((i + 1) as Group);
       if (!m) continue;
+      if (u.mech.cling && (m.slot.section === 'la' || m.slot.section === 'ra')) {
+        // Claws in the wall hold no gun.
+        if (this.time > this.busyArms) this.events.push({ type: 'denied', text: 'Both arms hold the wall.' });
+        this.busyArms = this.time + 0.6;
+        continue;
+      }
       const { spec } = m;
       if (spec.variable ? !measured : tapped) continue;
       m.level = spec.variable || spec.flow ? strength(spec.variable ? peak : depth) : 1;
@@ -1336,18 +1348,17 @@ export class Battle {
     const m = u.mech;
     if (u.fallen !== null) u.lunge = 0;
     u.chill = Math.max(0, u.chill - dt * 0.2);
-    if (u.player && (this.hook.carry(this, dt) || climb(this, u, controls, dt))) {
-      if (this.hook.work === 'reel') turnTorso(m, controls, u.chassis, dt);
-      return;
-    }
+    if (u.player && this.hook.carry(this, controls, dt)) return turnTorso(m, controls, u.chassis, dt);
+    if (climb(this, u, controls, dt)) return;
     const wade = this.arena.pools.length ? wading(this, u) : null;
     m.wet = wade !== null && wade.pool.kind === 'water' && wade.deep > u.chassis.height * 0.6;
-    const drag = (wade ? 1 - 0.38 * Math.min(1, wade.deep / 6) : 1) * (1 - 0.75 * u.chill) * (u.player ? this.hook.load : 1);
+    const drag = (wade ? 1 - 0.38 * Math.min(1, wade.deep / 6) : 1) * (1 - 0.75 * u.chill) * (u.player ? this.hook.load(u) : 1);
     const before = Math.floor(m.cycle * 2);
     const limping = u.chassis.kind === 'mech' && (!sectionAlive(u, 'll') || !sectionAlive(u, 'rl'));
     const helped = u.player && this.kit.working > 0 ? (u.chassis.id === 'rys' ? SPRINT : u.chassis.id === 'kolos' ? BULWARK.speed : 1) : 1;
     const factor = (limping || u.silent ? 0.45 : 1) * helped * (u.chassis.kind === 'air' ? 1 - 0.75 * u.chill : drag);
-    const mobility = factor === 1 ? u.mobility : { ...u.mobility, maxSpeed: u.mobility.maxSpeed * factor };
+    const grip = u.player && this.climbing ? gripOf(u) : null;
+    const mobility = factor === 1 && !u.player ? u.mobility : { ...u.mobility, maxSpeed: u.mobility.maxSpeed * factor, claws: grip ? grip.up * (u.silent ? CLIMB.sneak : 1) : 0, jump: u.player && !limping && u.fallen === null ? jumpOf(u.chassis) : 0 };
     if (u.lunge > 0 && !m.airborne) {
       // Straight at the enemy, and not past it
       const foe = this.inReach(u, 22);
@@ -1367,7 +1378,11 @@ export class Battle {
     }
     const landing = stepMech(m, controls, mobility, this.arena, dt);
     if (landing > 0) this.events.push({ type: 'land', unit: u, speed: landing });
-    if (landing > 9 && u.player) this.stomp(u, landing);
+    if (u.player && landing > 6) {
+      this.stomp(u, landing);
+      // Nobody lands quietly.
+      this.disturb(m, 40 + landing * 6 + u.chassis.tons, 0.3);
+    }
     if (u.chassis.kind === 'mech' && Math.floor(m.cycle * 2) !== before) {
       this.events.push({ type: 'step', unit: u });
       if (u.team === 0) this.disturb(m, footfall(u), 0.12);
@@ -1375,12 +1390,15 @@ export class Battle {
     if (m.thrusting) u.heat += dt * 1.5;
   }
 
-  /** Whoever stands where the player lands has a bad day. */
+  /** Whoever stands where the player lands has a bad day, the worse the higher the fall, whether it was a jump or a flight. */
   private stomp(u: Unit, speed: number): void {
+    const height = speed ** 2 / (2 * this.arena.gravity);
+    const damage = (STOMP.least + STOMP.metre * Math.min(STOMP.highest, height)) * (1 + (u.chassis.tons - 20) / STOMP.tons);
+    this.infantry.hit(this, u.mech, { ...WEAPONS.mortar, blast: u.chassis.radius + 1.5 + Math.min(4, height * 0.2) }, u);
     for (const o of this.units) {
       if (o.team === u.team || !alive(o) || o.hologram !== null || distance2d(o.mech, u.mech) > o.chassis.radius + u.chassis.radius + 2.5 || Math.abs(o.mech.y - u.mech.y) > o.chassis.height + 3) continue;
       const unaware = this.guarded && o.target === null;
-      this.hurt(o, o.chassis.kind === 'mech' ? (this.random() < 0.5 ? 'lt' : 'rt') : 'ct', speed * (unaware ? 3.2 : 1.6), u);
+      this.hurt(o, o.chassis.kind === 'mech' ? (this.random() < 0.5 ? 'lt' : 'rt') : 'ct', damage * (unaware ? 2 : 1), u);
       o.stagger = Math.max(o.stagger, 1.8);
       this.events.push({ type: 'staggered', unit: o }, { type: 'notice', text: unaware ? 'DEATH FROM ABOVE' : 'STOMP' });
     }

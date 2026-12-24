@@ -267,6 +267,7 @@ export class World {
       if (e.type === 'impact' && e.owner === player && e.spec.melee) this.kick(e.spec.shot === 'saw' ? 0.09 : 0.25 + 0.45 * (e.spec.level ?? 1));
       if (e.type === 'pulse') this.kick(0.6);
       if (e.type === 'land' && e.unit === player) this.jolt.pitch.velocity -= Math.min(0.9, e.speed * 0.05);
+      if (e.type === 'claw' && e.unit === player) this.jolt.pitch.velocity += e.last ? -0.25 : 0.1 + player.chassis.tons * 0.002;
       if (e.type === 'land' && e.unit === player) this.kick(Math.min(0.8, e.speed * 0.035));
       else if (e.type === 'destroyed') this.kick(e.unit === player ? 1 : 22 / (22 + distance2d(e.unit.mech, player.mech)));
       else if (e.type === 'door') this.buildings.slide(e.building);

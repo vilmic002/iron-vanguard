@@ -3,7 +3,7 @@ import { CHASSIS } from '../sim/chassis';
 import type { Loadout } from '../sim/loadout';
 import { PAINTS } from './mechShapes';
 import { UnitModel } from './UnitModel';
-import { STILL } from './Hangar';
+import { STILL } from '../sim/mech';
 
 /** Size of a picture in pixels of the canvas */
 const [WIDE, HIGH] = [224, 104];

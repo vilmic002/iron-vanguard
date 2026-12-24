@@ -5,16 +5,12 @@ import {
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CHASSIS } from '../sim/chassis';
 import type { Loadout } from '../sim/loadout';
-import type { MechState } from '../sim/mech';
+import { STILL } from '../sim/mech';
 import type { Filter } from './Filter';
 import { PAINTS } from './mechShapes';
 import { ShapeBuilder } from './shapes';
 import { armorSurface } from './textures';
 import { UnitModel } from './UnitModel';
-
-export const STILL: MechState = {
-  x: 0, y: 0, z: 0, heading: 0, torsoYaw: 0, torsoPitch: 0, speed: 0, cycle: 0, vx: 0, vy: 0, vz: 0, airborne: false, fuel: 1, thrusting: false, crouch: 0, cling: null, claws: false, wet: false,
-};
 
 /** Where the mechs stand on the screen, in fractions of the picture, and what the camera looks at */
 export interface HangarView {

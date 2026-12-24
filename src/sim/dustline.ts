@@ -81,6 +81,8 @@ function dustLine(): MissionScript {
   let warned = false;
   let reserve = false;
   let waves = 0;
+  /** Whether the radio has said what the engineers are for */
+  let introduced = false;
   const party = (b: Battle, kinds: VehicleId[], from: Vec2, tag: string) => kinds.forEach((kind, i) => b.addVehicle(1, kind, { x: from.x + (i % 3) * 16 - 16, z: from.z + Math.floor(i / 3) * 16 }, { tag, sight: 2000 }));
   const patrol = (b: Battle, kind: VehicleId, o: Vec2, r: number, tag: string, turn = 0) => {
     const way = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => ({ x: o.x + i! * r, z: o.z + j! * r }));
@@ -137,8 +139,13 @@ function dustLine(): MissionScript {
 
   return staged([
     {
-      text: 'Copy the gate codes in the listening post', say: 'That listening post has the codes for the gates of their fortress. If they raise the alarm, they change them. The walls can be climbed: sneak, walk up to one and keep walking.',
+      text: 'Copy the gate codes in the listening post', say: 'That listening post has the codes for the gates of their fortress. If they raise the alarm, they change them. Light mechs climb the wall, the others open the gate from the panel outside.',
       marker: CODES, progress: worked('codes'),
+      update(b) {
+        if (introduced || !b.crew?.offer(b)) return;
+        introduced = true;
+        b.radio('Your six engineers copy codes faster than you can. D-pad left sends them out and calls them back.');
+      },
       done: (b) => b.site('codes').done,
       after(b) {
         codes = b.alarms === 0;
@@ -199,7 +206,7 @@ function dustLine(): MissionScript {
       },
     },
     {
-      text: 'Get into the fortress', say: 'Now the fortress. Panels at the south and west gates, if you have the codes. The eastern wall is cracked. You can climb, pull a wall down with your cable, or lead the thing in the sand to their southern wall.', delay: 4,
+      text: 'Get into the fortress', say: 'Now the fortress. Panels at the south and west gates, if you have the codes. The eastern wall is cracked. Light mechs can climb in, the cable lifts all but a Colossus, or lead the thing in the sand to their southern wall.', delay: 4,
       marker: (b) => (codes || !intact(b, 'breach').length ? { x: FORTRESS.x, z: FORTRESS.z + 100 } : { x: 215, z: -706 }),
       done: (b) => inside(b, FORTRESS),
     },
@@ -300,7 +307,7 @@ function dustLine(): MissionScript {
 
 export const DUSTLINE: MissionDef = {
   id: 'dustline', name: 'Dust Line', place: 'Deep desert, sandstorms', type: 'Behind the lines', biome: 'desert', threat: 5, pay: 6_400_000,
-  brief: 'A line of outposts, and behind it a fortress with a citadel in its middle. Steal the gate codes, take three outposts out of five and use what they give you, stop a convoy, and then get into the fortress in whatever way you like: with the codes, through a cracked wall, over the walls with claws or cable, or with a whole company. Patrols walk inside and outside. Something large lives in the open sand and hears heavy steps.',
+  brief: 'A line of outposts, and behind it a fortress with a citadel in its middle. Steal the gate codes, take three outposts out of five and use what they give you, stop a convoy, and then get into the fortress in whatever way you like: with the codes, through a cracked wall, over the walls with claws or cable, or with a whole company. Six engineers ride on your mech and copy codes and plans faster than you can. Patrols walk inside and outside. Something large lives in the open sand and hears heavy steps.',
   goals: ['Copy the gate codes', 'Take three outposts of your choice', 'Stop the command convoy', 'Get into the fortress and copy the war plans', 'Destroy the keep and the commander', 'Bonus: copy the codes without an alarm', 'Bonus: take all five outposts'],
   start: START, heading: 0, wingman: null, squad: 3, seed: 8, size: 2592, ease: 0.38, route: [LISTENING, battery, pool, FORTRESS, HOME],
   flats: FLATS, roads: ROADS, buildings: BUILDINGS,

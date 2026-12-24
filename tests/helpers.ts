@@ -35,6 +35,7 @@ export function run(b: Battle, input: PlayerInput, seconds: number): BattleEvent
 export type Solve = Record<string, (b: Battle) => void>;
 /** Play a mission with a simple automatic pilot that fights, then follows the objectives. */
 export function autoplay(b: Battle, limit: number, look?: () => void, solve: Solve = {}): void {
+  b.climbing = false;
   let stage = '';
   let since = 0;
   let rest = 90;

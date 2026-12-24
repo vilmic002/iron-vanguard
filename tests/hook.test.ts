@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import type { Pool } from '../src/sim/arena';
 import { NO_INPUT } from '../src/sim/battle';
 import { freeze, weather } from '../src/sim/hazards';
+import { defaultLoadout } from '../src/sim/loadout';
 import { alive, centre } from '../src/sim/unit';
 import { distance2d } from '../src/sim/vec';
 import { WEAPONS } from '../src/sim/weapons';
@@ -42,7 +43,7 @@ it('hauls the mech up a cliff', () => {
   const cliff: Works['shape'] = (_x, z, h) => (z < -60 ? h + 30 : h);
   const b = field([], { shape: cliff });
   shoot(b, { x: 0, y: FLOOR + 27, z: -62 });
-  run(b, NO_INPUT, 5);
+  run(b, NO_INPUT, 9);
   expect(b.player.mech.y).toBeGreaterThan(FLOOR + 28);
   expect(b.player.mech.airborne).toBe(false);
 });
@@ -84,8 +85,8 @@ it('tears the head off a turret, pulls light machines close and helicopters down
   expect(alive(heli)).toBe(false);
 });
 
-it('a sneaking mech climbs a wall and stands on its top', () => {
-  const b = field([{ kind: 'rampart', x: 0, z: -40 }]);
+it('a sneaking light mech climbs a wall and stands on its top', () => {
+  const b = field([{ kind: 'rampart', x: 0, z: -40 }], { loadout: defaultLoadout('lelek') });
   b.toggleSilent();
   const said = texts(run(b, go(1), 14));
   expect(said).toContain('CLIMBING');

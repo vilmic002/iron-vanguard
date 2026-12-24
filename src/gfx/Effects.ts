@@ -345,6 +345,7 @@ export class Effects {
         case 'hook':
           if (e.what === 'hit') this.sparks(e.at, 9);
           else if (e.what === 'fire') this.emit(this.smoke, e.at, 3, { color: 0xb8bcc0, size: 1, speed: 2, life: 0.6, growth: 2, alpha: 0.4 });
+          else if (e.what === 'drag') this.emit(this.smoke, e.at, 5, { color: this.dust, size: 2, speed: 3, life: 1.2, growth: 2, lift: 0.6, alpha: 0.45, scatter: 4 });
           else if (e.what === 'ice') this.emit(this.smoke, e.at, 10, { color: 0xe8f6ff, size: 2.4, speed: 5, life: 1.2, growth: 2, alpha: 0.6, scatter: 4 });
           break;
         case 'vortex':
@@ -362,6 +363,14 @@ export class Effects {
         case 'step': {
           const { x, y, z } = e.unit.mech;
           this.emit(this.smoke, { x, y: y + 0.4, z }, 5, { color: this.dust, size: 1.7, speed: 3.4, life: 1.1, growth: 1.8, lift: 0.5, alpha: 0.42, scatter: 1.6 });
+          break;
+        }
+        case 'claw': {
+          const { x, y, z, heading } = e.unit.mech;
+          const reach = e.unit.chassis.radius + (e.last ? 0 : 0.6);
+          const at = { x: x - Math.sin(heading) * reach, y: y + (e.last ? 0.4 : e.unit.chassis.hip * 1.3), z: z - Math.cos(heading) * reach };
+          if (!e.last) this.sparks(at, 4);
+          this.emit(this.smoke, at, e.last ? 10 : 4, { color: this.dust, size: 1.3, speed: 2.6, life: 1, growth: 1.8, alpha: 0.45, scatter: 1.2 });
           break;
         }
         case 'land': {
