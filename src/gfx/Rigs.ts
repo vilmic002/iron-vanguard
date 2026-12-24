@@ -94,8 +94,9 @@ export class Rigs {
         const piece = new Group();
         piece.position.set(spot.x, spot.y, spot.z);
         piece.rotation.y = spot.yaw + (b.turned ? Math.PI / 2 : 0);
-        const parts = known.get(b.kind) ?? SHAPES[b.kind]();
-        known.set(b.kind, parts);
+        // Steps below a ramp that is drawn with the ship: only to walk on
+        const parts = b.tag === 'step' ? {} : known.get(b.kind) ?? SHAPES[b.kind]();
+        if (b.tag !== 'step') known.set(b.kind, parts);
         const body = new Group();
         body.scale.set(b.wide, b.tall, b.deep);
         add(body, parts);

@@ -35,6 +35,14 @@ export const deadair: Solve = {
   'Hold the crater': (b) => b.arena.buildings.filter((x) => x.kind === 'transmitter').forEach((x) => b.damageBuilding(x, 1e5)),
 };
 
+/** The pilot shoots at the belts until they are gone; it knows nothing of decks and bridges, those are in longhaul.test.ts. */
+export const longhaul: Solve = { 'blow it up': quietly('fuel') };
+export const candles: Solve = {
+  // It would stay beside the ship and burn with it.
+  'Korrova, or': (b) => move(b, 40, -440),
+};
+export const lastlight: Solve = {};
+
 export const highwater: Solve = {
   'across the river': (b) => move(b, 70, 510),
   'three pumps': (b) => load(b, 'pumps'),

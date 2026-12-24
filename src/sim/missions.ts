@@ -14,6 +14,7 @@ import { CRUCIBLE } from './crucible';
 import { divided } from './divided';
 import { DEADAIR } from './deadair';
 import { CANDLES } from './candles';
+import { LASTLIGHT } from './lastlight';
 import { LONGHAUL } from './longhaul';
 import { DUSTLINE } from './dustline';
 import { PROVING } from './proving';
@@ -23,7 +24,7 @@ import type { WeaponId } from './weapons';
 import type { WoodsSpec } from './woods';
 import type { Works } from './works';
 
-export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber' | 'vault' | 'wildfire' | 'highwater' | 'dustline' | 'crucible' | 'undertow' | 'divided' | 'deadair' | 'longhaul' | 'candles' | 'proving';
+export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber' | 'vault' | 'wildfire' | 'highwater' | 'dustline' | 'crucible' | 'undertow' | 'divided' | 'deadair' | 'longhaul' | 'candles' | 'lastlight' | 'proving';
 
 export interface MissionDef {
   id: MissionId;
@@ -942,6 +943,7 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   deadair: DEADAIR,
   longhaul: LONGHAUL,
   candles: CANDLES,
+  lastlight: LASTLIGHT,
   proving: PROVING,
   arena: {
     id: 'arena', name: 'Crater', place: 'Lunar arena', type: 'Survival', biome: 'moon', threat: 1, pay: 450_000,
@@ -958,7 +960,7 @@ export const MISSION_IDS: MissionId[] = ['canyon', 'timber', 'divided', 'wildfir
 
 /** The campaign goes from one area to the next, and each has a few missions of its own. `ahead` names those that are not made yet. */
 export const AREAS: readonly { name: string; text: string; missions: readonly MissionId[]; ahead: readonly string[] }[] = [
-  { name: 'Verdigris', text: 'A green moon of salt and sulphur below a dead world', missions: ['deadair', 'longhaul', 'candles'], ahead: ['Last Light'] },
+  { name: 'Verdigris', text: 'A green moon of salt and sulphur below a dead world', missions: ['deadair', 'longhaul', 'candles', 'lastlight'], ahead: [] },
 ];
 export const CAMPAIGN_IDS: readonly MissionId[] = AREAS.flatMap((a) => a.missions);
 
