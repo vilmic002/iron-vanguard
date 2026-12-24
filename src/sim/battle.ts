@@ -1428,10 +1428,10 @@ export class Battle {
       }
       this.events.push({ type: 'swing', unit: u, weapon: m.id, spec: { ...spec, level: m.level }, side: Math.sign(m.slot.at.x) });
     }
-    u.heat += spec.heat * m.level;
+    u.heat += spec.heat * m.level * m.barrels.length;
     // Other teams learn where a shot came from.
     if (u.team === 1 && distance2d(u.mech, this.player.mech) < 1100) this.contacts.report(u, false);
-    if (u.player) this.record.shots[m.id] = (this.record.shots[m.id] ?? 0) + m.spec.salvo;
+    if (u.player) this.record.shots[m.id] = (this.record.shots[m.id] ?? 0) + m.spec.salvo * m.barrels.length;
     this.overheat(u);
   }
 
@@ -1456,7 +1456,7 @@ export class Battle {
       while (m.pending > 0 && m.timer <= 0) {
         m.pending--;
         m.timer += m.spec.interval || 1;
-        this.shoot(u, m);
+        for (const barrel of m.barrels) this.shoot(u, m, barrel);
       }
     }
   }
@@ -1544,13 +1544,13 @@ export class Battle {
     if (stopped) this.impact(m.id, spec, end, u, null, wall);
   }
 
-  private shoot(u: Unit, m: Mount): void {
+  private shoot(u: Unit, m: Mount, barrel: Vec3): void {
     if (m.spec.melee) return this.strike(u, m);
     let { spec } = m;
     if (spec.variable || spec.flow) spec = { ...spec, level: m.level, damage: spec.damage * m.level * (spec.shot === 'beam' ? 0.6 + 0.9 * m.warm : 1) };
     if (spec.shot === 'beam') spec.ray = m.warm;
     if (spec.shot === 'prism') spec = { ...spec, ray: m.pending };
-    const from = muzzle(u, m);
+    const from = muzzle(u, m, barrel);
     if (u.player) spec = loaded(spec, this.ammo);
     // Water stops nearly everything that was not made for it, and torpedoes sink on land.
     const below = this.arena.pools.length > 0 && this.arena.pool(from.x, from.z)?.kind === 'water' && from.y < this.arena.pool(from.x, from.z)!.level;

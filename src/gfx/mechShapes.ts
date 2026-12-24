@@ -1,6 +1,7 @@
 import type { BufferGeometry } from 'three';
 import type { Chassis, VehicleId } from '../sim/chassis';
-import type { Loadout } from '../sim/loadout';
+import { fitted, type Loadout } from '../sim/loadout';
+import { inside } from '../sim/sets';
 import { VEHICLE_WEAPONS, barrelLength } from '../sim/unit';
 import { WEAPONS, type WeaponSpec } from '../sim/weapons';
 import { beamColor } from './Effects';
@@ -405,7 +406,7 @@ function weaponShape(b: ShapeBuilder, g: ShapeBuilder, w: WeaponSpec, at: { x: n
 const cache = new Map<string, MechParts>();
 
 export function mechParts(c: Chassis, l: Loadout, p: Paint): MechParts {
-  const key = [c.id, p.main, p.second, ...c.hardpoints.map((h) => l.weapons[h.id] ?? '-')].join('|');
+  const key = [c.id, p.main, p.second, ...c.hardpoints.map((h) => inside(l.weapons, h.id).join('+'))].join('|');
   const known = cache.get(key);
   if (known) return known;
   // The hangar creates many variants; the oldest are dropped.
@@ -422,8 +423,7 @@ export function mechParts(c: Chassis, l: Loadout, p: Paint): MechParts {
   ARM[c.id]!(armL, -1, p);
   ARM[c.id]!(armR, 1, p);
   for (const h of c.hardpoints) {
-    const w = l.weapons[h.id];
-    if (w) weaponShape(h.section === 'la' ? armL : h.section === 'ra' ? armR : torso, h.section === 'la' || h.section === 'ra' ? new ShapeBuilder() : glow, WEAPONS[w], h.at, p);
+    for (const w of fitted(h, l.weapons)) weaponShape(h.section === 'la' ? armL : h.section === 'ra' ? armR : torso, h.section === 'la' || h.section === 'ra' ? new ShapeBuilder() : glow, WEAPONS[w.id], w.at, p);
   }
   const parts = { ...legs(c, p), torso: torso.build(), armL: armL.build(), armR: armR.build(), glow: glow.build() };
   cache.set(key, parts);

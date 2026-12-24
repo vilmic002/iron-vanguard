@@ -1,4 +1,3 @@
-import type { Hardpoint } from '../sim/chassis';
 import { WEAPONS, type WeaponId } from '../sim/weapons';
 
 /** One cell of a slot, in units of the drawing. A weapon of size 2 or 3 takes as many cells below each other. */
@@ -74,11 +73,20 @@ function outline(cells: number, top: number): string {
   return `M1 ${top + 1}H${W - 1}${right.join('')}${left.join('')}Z`;
 }
 
-/** A slot with the weapon in it, and below it the cells that stay free */
-export function block(h: Hardpoint, id: WeaponId | null): string {
-  const w = id && WEAPONS[id];
-  const taken = w ? w.size : 0;
-  const free = h.size - taken;
-  const weapon = w ? `<path class="frame" d="${outline(taken, 0)}"/><path class="wedge" d="M1 1h25L1 26z"/><g class="sign">${SIGNS[id]}</g><text class="tons" x="4" y="11">${w.tons}</text><text class="code" x="${W - 7}" y="${taken * H - 5}">${w.short}</text>` : '';
-  return `<svg viewBox="0 0 ${W} ${h.size * H}" class="block">${free ? `<path class="room" d="${outline(free, taken * H)}"/>` : ''}${weapon}</svg>`;
+/** A weapon with its sign, as tall as the cells that it takes */
+export function block(id: WeaponId): string {
+  const w = WEAPONS[id];
+  return `<svg viewBox="0 0 ${W} ${w.size * H}" class="block"><path class="frame" d="${outline(w.size, 0)}"/><path class="wedge" d="M1 1h25L1 26z"/><g class="sign">${SIGNS[id]}</g><text class="tons" x="4" y="11">${w.tons}</text><text class="code" x="${W - 7}" y="${w.size * H - 5}">${w.short}</text></svg>`;
+}
+
+/** Cells that are still free */
+export const room = (cells: number): string => `<svg viewBox="0 0 ${W} ${cells * H}" class="block"><path class="room" d="${outline(cells, 0)}"/></svg>`;
+
+/** The sign alone, for lists; `tighten` makes it as large as its frame allows once it is on the page. */
+export const sign = (id: WeaponId): string => `<svg viewBox="0 0 ${W} ${WEAPONS[id].size * H}" class="sign">${SIGNS[id]}</svg>`;
+export function tighten(root: HTMLElement): void {
+  for (const e of root.querySelectorAll<SVGSVGElement>('svg.sign')) {
+    const { x, y, width, height } = e.getBBox();
+    e.setAttribute('viewBox', `${x - 2} ${y - 2} ${width + 4} ${height + 4}`);
+  }
 }

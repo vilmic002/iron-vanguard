@@ -378,6 +378,12 @@ export class Sound {
           // All pellets of a scatter cannon leave at once and make one bang.
           if (e.spec.shot === 'scatter' && blasted.has(e.unit)) break;
           blasted.add(e.unit);
+          // Weapons that share a slot fire at the same moment; on top of each other they would only be louder.
+          if (e.spec.shot !== 'prism') {
+            const shot = `${e.unit.id} ${e.weapon}`;
+            if (blasted.has(shot)) break;
+            blasted.add(shot);
+          }
           const p = this.place(e.from, listener);
           if (e.spec.flow) {
             this.working(e.spec, p);

@@ -232,8 +232,8 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
   // Range at which most of the damage can be dealt
   let power = 0;
   let reach = 0;
-  for (const { spec } of guns) {
-    const dps = (spec.damage * spec.salvo) / (spec.cooldown + spec.interval * spec.salvo);
+  for (const { spec, barrels } of guns) {
+    const dps = (barrels.length * spec.damage * spec.salvo) / (spec.cooldown + spec.interval * spec.salvo);
     power += dps;
     reach += dps * spec.range;
   }
@@ -379,10 +379,10 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
   if (ai.canSee && aligned && ai.hold <= 0) {
     let heat = u.heat;
     for (const w of guns) {
-      if (w.cooldown > 0 || distance > (w.spec.melee ? w.spec.range + 1.5 : w.spec.range * 0.92) || heat + w.spec.heat > u.heatCap * 0.85) continue;
+      if (w.cooldown > 0 || distance > (w.spec.melee ? w.spec.range + 1.5 : w.spec.range * 0.92) || heat + w.spec.heat * w.barrels.length > u.heatCap * 0.85) continue;
       if (w.spec.shot === 'guided' && (target ? u.lock < 1 : false)) continue;
       fire.push(w);
-      heat += w.spec.heat;
+      heat += w.spec.heat * w.barrels.length;
       if (fire.length >= style.volley && w.spec.shot !== 'bullet') break;
     }
     if (fire.some((w) => w.spec.shot !== 'bullet' && !w.spec.flow)) ai.hold = (0.5 + (1.6 - ai.skill) * (0.4 + random())) * (ai.pins ? 0.85 : 1);
