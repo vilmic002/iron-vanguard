@@ -295,7 +295,7 @@ function threeCandles(): MissionScript {
         next = b.time + 10;
         if (choice === 'korrova') {
           const from = { x: WICK.x - 6, z: WICK.z + 66 };
-          korrova = mech(b, 'kolos', from, { armor: 1.2, skill: 0.6, sight: 2000, tag: 'korrova', name: 'Colonel Korrova' });
+          korrova = mech(b, 'kolos', from, { armor: 0.95, skill: 0.5, sight: 2000, tag: 'korrova', name: 'Colonel Korrova' });
           // It is a duel: her people lower their guns until it is over.
           for (const u of b.hostiles()) if (u !== korrova && u.ai) {
             Object.assign(u.ai, { sight: 0, alerted: false, siege: null, seen: null });
@@ -312,7 +312,7 @@ function threeCandles(): MissionScript {
       },
       update(b, dt) {
         if (choice === 'korrova') {
-          if (wave === 0 && korrova && (!alive(korrova) || b.time > next + 90)) {
+          if (wave === 0 && korrova && (!alive(korrova) || b.time > next + 170)) {
             wave++;
             if (alive(korrova)) {
               send(b, 'west', ['heli', 'heli'], 'korrova');
@@ -363,7 +363,7 @@ function threeCandles(): MissionScript {
     },
     { text: 'Get to the extraction point', marker: HOME, delay: 3, how: 'Go to the mark in the west.', say: 'That is enough for one night. The dropship waits by the tunnel. Come home.', done: (b) => near(b, HOME, 50) },
   ], {
-    mend: 0.3,
+    mend: 0.4,
     start(b) {
       b.guarded = true;
       b.alarmReach = 370;
