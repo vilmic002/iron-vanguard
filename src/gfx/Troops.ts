@@ -60,6 +60,8 @@ export class Troops {
     const n = this.meshes.map(() => 0);
     for (const s of infantry.squads) {
       s.soldiers.forEach((p, i) => {
+        // Whoever rides on a mech cannot be seen.
+        if (p.inside) return;
         const pose = (p.moving ? (p.walked % 1 < 0.5 ? 0 : 1) : s.target ? 2 : p.down !== null ? 0 : 2) + (Math.hypot(p.x - eye.x, p.z - eye.z) < CLOSE ? 0 : POSES.length);
         const k = n[pose]!;
         if (k >= MOST) return;

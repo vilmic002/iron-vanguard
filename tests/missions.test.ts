@@ -19,6 +19,7 @@ const PLACES: Record<MissionId, { x: number; z: number }[]> = {
   deadair: [{ x: 90, z: 610 }, { x: 262, z: 518 }, { x: -214, z: 335 }, { x: 372, z: 163 }, { x: -150, z: -45 }, { x: -560, z: 111 }, { x: -820, z: -329 }, { x: 770, z: -19 }, { x: 890, z: -629 }, { x: 170, z: -1459 }, { x: 26, z: -628 }, { x: -760, z: -1230 }],
   training: [{ x: 0, z: 190 }, { x: 0, z: 60 }],
   valley: [{ x: 0, z: -520 }, { x: -72, z: -590 }, { x: -590, z: -270 }, { x: 430, z: -230 }, { x: -860, z: 640 }, { x: 680, z: -140 }],
+  proving: [{ x: 0, z: 10 }, { x: -150, z: 120 }, { x: 145, z: 95 }, { x: -330, z: 190 }, { x: 370, z: 90 }, { x: 0, z: -110 }, { x: 0, z: -480 }, { x: 0, z: 430 }],
   range: [{ x: 0, z: 300 }, { x: 0, z: -400 }],
   arena: [{ x: 300, z: 0 }, { x: -300, z: 0 }],
 };
@@ -58,7 +59,7 @@ describe('missions', () => {
     expect(reached.length).toBe(15);
   });
 
-  it.each([...MISSION_IDS, ...CAMPAIGN_IDS, 'training'] as const)('%s: every important place can be reached', (id) => {
+  it.each([...MISSION_IDS, ...CAMPAIGN_IDS, 'training', 'proving'] as const)('%s: every important place can be reached', (id) => {
     const m = MISSIONS[id];
     const arena = createArena(m);
     for (const b of arena.buildings) if (b.kind === 'gate' || b.tag === 'lock' || (m.pools && b.kind === 'door')) b.dead = true;

@@ -1,35 +1,14 @@
 import { expect, it } from 'vitest';
-import { Arena, type BuildingSpec, type Pool } from '../src/sim/arena';
-import { Battle, NO_INPUT, type PlayerInput } from '../src/sim/battle';
+import type { Pool } from '../src/sim/arena';
+import { NO_INPUT } from '../src/sim/battle';
 import { freeze, weather } from '../src/sim/hazards';
-import { defaultLoadout, type Loadout } from '../src/sim/loadout';
-import { Terrain, type Flat } from '../src/sim/terrain';
+import { defaultLoadout } from '../src/sim/loadout';
 import { alive, centre } from '../src/sim/unit';
 import { distance2d } from '../src/sim/vec';
 import { WEAPONS } from '../src/sim/weapons';
 import type { Works } from '../src/sim/works';
-import { idle, run } from './helpers';
-
-const FLOOR = 10;
-/** A level field; `shape` can cut something into it. */
-function field(buildings: BuildingSpec[] = [], o: { shape?: Works['shape']; pools?: Pool[]; loadout?: Loadout; start?: { x: number; z: number } } = {}): Battle {
-  const flats: Flat[] = [{ x: 0, z: 0, radius: 420, level: FLOOR }];
-  const terrain = new Terrain('desert', 3, flats, [], 1152, o.shape ? { rooms: [], mouth: 0, shape: o.shape } : null);
-  const b = new Battle({ arena: new Arena(terrain, buildings, null, [], o.pools), loadout: o.loadout ?? defaultLoadout('kondor'), start: o.start ?? { x: 0, z: 0 }, heading: 0, script: idle, enemyPower: 1, seed: 2 });
-  b.fauna.herds.length = 0;
-  return b;
-}
-const go = (throttle: number, turn = 0): PlayerInput => ({ ...NO_INPUT, controls: { ...NO_INPUT.controls, throttle, turn } });
-const texts = (events: ReturnType<typeof run>) => events.flatMap((e) => (e.type === 'notice' || e.type === 'denied' ? [e.text] : []));
-
-/** Aim by hand and fire the cable. */
-function shoot(b: Battle, at: { x: number; y: number; z: number }): void {
-  const { mech, chassis } = b.player;
-  mech.torsoYaw = Math.atan2(mech.x - at.x, mech.z - at.z) - mech.heading;
-  mech.torsoPitch = Math.atan2(at.y - mech.y - chassis.hip - chassis.eye.y, distance2d(mech, at));
-  run(b, NO_INPUT, 0.05);
-  b.hook.use(b);
-}
+import { FLOOR, field, go, shoot, texts } from './field';
+import { missionBattle, run } from './helpers';
 
 it('a block follows on the cable, holds a plate down and keeps its door open', () => {
   const b = field([{ kind: 'block', x: 0, z: -50 }, { kind: 'plate', x: 0, z: 26 }, { kind: 'door', x: 120, z: 0, tag: 'way' }]);
@@ -44,6 +23,84 @@ it('a block follows on the cable, holds a plate down and keeps its door open', (
   expect(b.hook.work).toBeNull();
   run(b, NO_INPUT, 0.5);
   expect(door!.open).toBe(true);
+});
+
+it('a block moves only while it is pulled, and past the plate as well', () => {
+  const b = field([{ kind: 'block', x: 0, z: -40 }, { kind: 'plate', x: 0, z: 0 }], { start: { x: 0, z: 30 } });
+  const block = b.arena.buildings[0]!;
+  shoot(b, { x: 0, y: FLOOR + 3, z: -34 });
+  run(b, NO_INPUT, 6);
+  expect(b.hook.work).toBe('drag');
+  expect(block.z).toBe(-40);
+  expect(b.hook.slack(b.player)).toBeGreaterThan(0.5);
+  for (let i = 0; i < 80 && block.z < 30; i++) run(b, go(-1), 0.5);
+  expect(block.z).toBeGreaterThan(29);
+  run(b, NO_INPUT, 1);
+  const { z } = block;
+  run(b, NO_INPUT, 3);
+  expect(block.z).toBeCloseTo(z, 5);
+});
+
+it('where the claw holds a block decides how it moves', () => {
+  const pull = (side: number, up: number) => {
+    const b = field([{ kind: 'block', x: 0, z: -40 }]);
+    const block = b.arena.buildings[0]!;
+    shoot(b, { x: side, y: FLOOR + up, z: -34 });
+    let lean = 0;
+    for (let i = 0; i < 160; i++) {
+      run(b, go(-1), 0.1);
+      lean = Math.max(lean, block.lean?.angle ?? 0);
+    }
+    return { way: block.z + 40, turn: block.yaw, lean };
+  };
+  const [low, left, right, high] = [pull(0, 2), pull(-4.5, 2), pull(4.5, 2), pull(0, 8)];
+  expect(Math.abs(low.turn)).toBeLessThan(0.02);
+  expect(low.lean).toBe(0);
+  // The held corner turns towards whoever pulls.
+  expect(Math.abs(left.turn)).toBeGreaterThan(0.2);
+  expect(left.turn * right.turn).toBeLessThan(0);
+  expect(high.lean).toBeGreaterThan(0.03);
+  expect(high.way).toBeLessThan(low.way * 0.85);
+});
+
+it.each(['lelek', 'sakal', 'kondor'] as const)('%s: the cable hangs loose, swings the mech across a gorge into the wall, and only pulling saves the legs', (id) => {
+  const gorge: Works['shape'] = (_x, z, h) => (z < -40 && z > -100 ? h - 90 : h);
+  const cross = (pull: boolean) => {
+    const b = field([], { shape: gorge, loadout: defaultLoadout(id), start: { x: 0, z: -20 } });
+    const { mech, sections } = b.player;
+    shoot(b, { x: 0, y: FLOOR + 0.1, z: -104 });
+    run(b, NO_INPUT, 1);
+    expect(b.hook.work).toBe('rope');
+    expect(b.hook.slack(b.player)).toBeGreaterThan(2);
+    expect(mech.z).toBeCloseTo(-20, 0);
+    const legs = () => sections.ll!.armor + sections.rl!.armor + sections.ll!.core + sections.rl!.core;
+    const before = legs();
+    let low = mech.y;
+    for (let i = 0; i < 240 && mech.hang === null && b.hook.work; i++) {
+      run(b, pull || !mech.airborne ? go(1) : NO_INPUT, 0.05);
+      low = Math.min(low, mech.y);
+    }
+    return { b, low, lost: before - legs() };
+  };
+  const good = cross(true);
+  expect(good.b.player.mech.hang).not.toBeNull();
+  expect(good.low).toBeLessThan(FLOOR - 4);
+  const bad = cross(false);
+  expect(bad.low).toBeLessThan(good.low);
+  expect(bad.lost).toBeGreaterThan(good.lost);
+});
+
+it('the cable does not pull a mech over level ground by itself', () => {
+  const cliff: Works['shape'] = (_x, z, h) => (z < -70 ? h + 30 : h);
+  const b = field([], { shape: cliff, start: { x: 0, z: 0 } });
+  shoot(b, { x: 0, y: FLOOR + 20, z: -72 });
+  run(b, NO_INPUT, 5);
+  expect(b.hook.work).toBe('rope');
+  expect(b.player.mech.z).toBeCloseTo(0, 1);
+  for (let i = 0; i < 15; i++) {
+    run(b, go(1), 0.1);
+    expect(b.player.mech.airborne).toBe(false);
+  }
 });
 
 it('a block fills a pit, and its top becomes the way across', () => {
@@ -64,7 +121,13 @@ it('hauls the mech up a cliff', () => {
   const cliff: Works['shape'] = (_x, z, h) => (z < -60 ? h + 30 : h);
   const b = field([], { shape: cliff });
   shoot(b, { x: 0, y: FLOOR + 27, z: -62 });
-  run(b, NO_INPUT, 5);
+  let high = 0;
+  for (let i = 0; i < 90 && b.player.mech.y < FLOOR + 29; i++) {
+    run(b, go(1), 0.1);
+    high = Math.max(high, b.player.mech.y);
+  }
+  run(b, NO_INPUT, 1);
+  expect(high).toBeLessThan(FLOOR + 30.5);
   expect(b.player.mech.y).toBeGreaterThan(FLOOR + 28);
   expect(b.player.mech.airborne).toBe(false);
 });
@@ -106,8 +169,8 @@ it('tears the head off a turret, pulls light machines close and helicopters down
   expect(alive(heli)).toBe(false);
 });
 
-it('a sneaking mech climbs a wall and stands on its top', () => {
-  const b = field([{ kind: 'rampart', x: 0, z: -40 }]);
+it('a sneaking light mech climbs a wall and stands on its top', () => {
+  const b = field([{ kind: 'rampart', x: 0, z: -40 }], { loadout: defaultLoadout('lelek') });
   b.toggleSilent();
   const said = texts(run(b, go(1), 14));
   expect(said).toContain('CLIMBING');
@@ -181,4 +244,21 @@ it('a bunker opens up to breaching rounds only', () => {
   };
   const [plain, breach] = [hit('standard'), hit('breaching')];
   expect(breach).toBeGreaterThan(plain * 1.8);
+});
+
+it('a comms tower comes down on the cable', () => {
+  const b = missionBattle('dustline', defaultLoadout('sakal'), 1);
+  run(b, NO_INPUT, 1);
+  const tower = b.arena.buildings.find((x) => x.kind === 'comms')!;
+  const { mech } = b.player;
+  Object.assign(mech, { x: tower.x + 20, z: tower.z + 45, heading: Math.atan2(20, 45), torsoPitch: 0 });
+  mech.y = b.arena.terrain.height(mech.x, mech.z);
+  run(b, NO_INPUT, 0.3);
+  expect(b.hook.offer(b)).toBe('AIM HIGHER');
+  mech.torsoPitch = 0.25;
+  run(b, NO_INPUT, 0.1);
+  expect(b.hook.offer(b)).toBe('PULL DOWN');
+  b.hook.use(b);
+  run(b, NO_INPUT, 5);
+  expect(tower.dead).toBe(true);
 });

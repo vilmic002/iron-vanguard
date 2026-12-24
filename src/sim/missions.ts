@@ -13,13 +13,14 @@ import { CRUCIBLE } from './crucible';
 import { divided } from './divided';
 import { DEADAIR } from './deadair';
 import { DUSTLINE } from './dustline';
+import { PROVING } from './proving';
 import { UNDERTOW } from './undertow';
 import { HIGHWATER } from './highwater';
 import type { WeaponId } from './weapons';
 import type { WoodsSpec } from './woods';
 import type { Works } from './works';
 
-export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber' | 'vault' | 'wildfire' | 'highwater' | 'dustline' | 'crucible' | 'undertow' | 'divided' | 'deadair';
+export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber' | 'vault' | 'wildfire' | 'highwater' | 'dustline' | 'crucible' | 'undertow' | 'divided' | 'deadair' | 'proving';
 
 export interface MissionDef {
   id: MissionId;
@@ -536,6 +537,7 @@ function valley(): MissionScript {
       Object.assign(officer.ai!, { patrol: [{ x: 10, z: -640 }, { x: 40, z: -610 }, { x: -25, z: -660 }], pace: 0.09 });
       Object.assign(officer.sections.ct!, { armor: 16, maxArmor: 16, core: 10, maxCore: 10 });
       // The middle valley is the shortest and the best guarded one.
+      b.fields.lay(b, { x: -35, z: 90, yaw: 0, long: 28, wide: 28 });
       guard(b, 'scout', [{ x: 0, z: 400 }, { x: -60, z: -170 }, { x: -10, z: -440 }, { x: -60, z: -170 }], 380);
       guard(b, 'tank', [{ x: -60, z: -180 }], 360);
       const lynx = b.addMech(1, variant('rys'), { x: -590, z: 60 }, { skill: 0.35, sight: 400 });
@@ -743,6 +745,8 @@ const MARKS: Mark[] = [
 const isVehicle = (kind: Mark['kind']): kind is VehicleId => kind in VEHICLES;
 
 function range(): MissionScript {
+  /** A few mines to try shots on, out of the way */
+  const mines = { x: -90, z: 455, yaw: 0, long: 20, wide: 20 };
   const units: Unit[] = [];
   const history: [time: number, damage: number][] = [];
   const place = (b: Battle, m: Mark): Unit => {
@@ -755,6 +759,7 @@ function range(): MissionScript {
   return {
     start(b) {
       b.guarded = true;
+      b.fields.lay(b, mines);
       b.sparring = true;
       for (const m of MARKS) units.push(place(b, m));
       b.addObjective({ id: 'damage', text: 'Damage in the last 5 s:' });
@@ -904,7 +909,7 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   },
   timber: FOREST_ROAD,
   // The same map again, for a lance that has to be in several places at once
-  divided: divided(FOREST_ROAD, { village: VILLAGE, fork: FORK, west: GUNS_WEST, east: GUNS_EAST, hq: HQ }),
+  divided: { ...divided(FOREST_ROAD, { village: VILLAGE, fork: FORK, west: GUNS_WEST, east: GUNS_EAST, hq: HQ }), ease: 0.88 },
   // The same map and the same goals, but the wood is alive. Timberline itself stays as it was.
   wildfire: {
     ...FOREST_ROAD, id: 'wildfire', name: 'Wildfire', place: 'Forest highlands, dry summer', type: 'Trial',
@@ -929,6 +934,7 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   crucible: CRUCIBLE,
   undertow: UNDERTOW,
   deadair: DEADAIR,
+  proving: PROVING,
   arena: {
     id: 'arena', name: 'Crater', place: 'Lunar arena', type: 'Survival', biome: 'moon', threat: 1, pay: 450_000,
     brief: 'Endless waves of opponents in low gravity, where jump jets carry you much further. The pay grows with every mech destroyed.',

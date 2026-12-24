@@ -71,7 +71,7 @@ function script({ village, fork, west, east, hq }: Places): MissionScript {
 
   return staged([
     {
-      text: 'Silence both batteries at the same time', marker: alone,
+      text: 'Silence both batteries at the same time', how: 'D-pad ← sends the lance against one battery while you take the other.', marker: alone,
       say: 'Two batteries, and one mech cannot be at both. Send your lance against one and take the other. Whichever is left alone will pack up and leave.',
       progress: (b) => (packing > 0 ? clock(PACKING - packing) : `${Number(!guns(b, 'west').length) + Number(!guns(b, 'east').length)}/2`),
       begin(b) {
@@ -108,7 +108,7 @@ function script({ village, fork, west, east, hq }: Places): MissionScript {
       },
     },
     {
-      text: 'Hold the three positions', delay: 5,
+      text: 'Hold the three positions', how: 'Send the lance to one or two positions and stay near the third.', delay: 5,
       say: 'Now they want it all back. You have half a minute before they come. Three positions, four mechs. Put somebody on each of them and go where it burns. If two of them fall, we are finished here.',
       // The position that falls, or else the one that most of them are heading for
       marker(b) {
@@ -159,7 +159,7 @@ function script({ village, fork, west, east, hq }: Places): MissionScript {
       },
     },
     {
-      text: 'Destroy the headquarters', delay: 4, marker: hq,
+      text: 'Destroy the headquarters', how: 'Destroy its three buildings.', delay: 4, marker: hq,
       say: 'They have nothing left to send. The turrets of the headquarters look down the road, so do not all come from there. Strike from two sides.',
       progress: (b) => `${3 - intact(b, 'hq').length}/3`,
       done: (b) => intact(b, 'hq').length === 0,

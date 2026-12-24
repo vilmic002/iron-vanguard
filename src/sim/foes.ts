@@ -1,5 +1,5 @@
 import type { Battle } from './battle';
-import { alive, centre, sectionAlive, type Unit } from './unit';
+import { alive, centre, condition, sectionAlive, type Unit } from './unit';
 import { distance2d, towards } from './vec';
 import { WEAPONS, type WeaponSpec } from './weapons';
 
@@ -30,13 +30,54 @@ export function stepFoes(b: Battle, dt: number): void {
       const hurt = b.units.find((o) => o !== u && o.team === 1 && alive(o) && o.chassis.kind === 'mech' && distance2d(o.mech, u.mech) < MEND.reach && Object.values(o.sections).some((s) => s.core > 0 && s.armor < s.maxArmor * 0.7));
       if (hurt) b.repair(hurt, MEND.rate * dt);
     }
-    // A hunter hides until it is near enough to strike.
-    if (u.devices.cloak && u.target && !u.shutdown) {
-      const d = distance2d(u.mech, u.target.mech);
-      const on = u.devices.cloak.active > 0;
-      if (on ? d < 75 : d > 130 && u.devices.cloak.charge > 0.6) b.activate('cloak', u);
-    }
+    if (u.devices.cloak && u.ai && !u.shutdown) hunt(b, u, dt);
   }
+}
+
+/** Seconds between the end of a cloak and the first shot */
+export const UNVEIL = 0.9;
+/** How a hunter fights: from how near it strikes, for how many seconds, how long it slips away, and with how much of its battery it comes again */
+const HUNT = { strike: 42, time: 8, slip: 5, charge: 0.55, hurt: 0.22 } as const;
+
+/**
+ * A hunter in a cloak comes close unseen, drops the cloak, strikes for a few seconds, and slips away in the cloak. While
+ * the battery fills up it keeps shooting from a distance.
+ */
+function hunt(b: Battle, u: Unit, dt: number): void {
+  const ai = u.ai!;
+  const cloak = u.devices.cloak!;
+  const on = cloak.active > 0;
+  if (!u.target) {
+    ai.hunt = null;
+    return;
+  }
+  const d = distance2d(u.mech, u.target.mech);
+  const health = condition(u);
+  const h = (ai.hunt ??= { phase: d > HUNT.strike && cloak.charge > HUNT.charge ? 'stalk' : 'strike', left: HUNT.time, health });
+  const go = (phase: typeof h.phase, left: number) => Object.assign(h, { phase, left, health });
+  h.left -= dt;
+  if (h.phase === 'stalk') {
+    if (!on && cloak.charge > HUNT.charge) b.activate('cloak', u);
+    // It does not give itself away by a shot from afar.
+    ai.hold = Math.max(ai.hold, 0.2);
+    if (d < HUNT.strike || cloak.active <= 0) {
+      if (cloak.active > 0) b.activate('cloak', u);
+      ai.hold = UNVEIL;
+      go('strike', HUNT.time);
+    }
+  } else if (h.phase === 'strike') {
+    // Its time counts only near the enemy, and heavy hits drive it off sooner.
+    if (d > HUNT.strike) h.left += dt * 0.6;
+    if (h.left > 0 && h.health - health < HUNT.hurt) return;
+    if (!on && cloak.charge > 0.2) b.activate('cloak', u);
+    go('slip', HUNT.slip);
+  } else if (h.phase === 'slip') {
+    ai.retreat = Math.max(ai.retreat, 0.2);
+    if (on) ai.hold = Math.max(ai.hold, 0.2);
+    if (h.left > 0) return;
+    if (on) b.activate('cloak', u);
+    go('lurk', 0);
+  } else if (cloak.charge > HUNT.charge + 0.1) go('stalk', 0);
 }
 
 /** Drones fly straight at their target and blow up there. Returns false while they only look for one. */

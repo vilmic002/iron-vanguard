@@ -23,12 +23,16 @@ export const dustline: Solve = {
   'the keep': unlock('keep'),
 };
 
-/** Somebody who sneaks has the engineers switch off two of the relays before anybody hears a shot. The pilot cannot sneak, so it takes the third by force, and all five stations too. */
+/** What the engineers do while nobody looks. The pilot cannot sneak, so it takes the rest by force: one relay, the batteries, and the crater. */
+const quietly = (...ids: string[]) => (b: Battle) => ids.forEach((id) => {
+  const s = b.site(id);
+  Object.assign(s, { worked: s.time, done: true });
+});
 export const deadair: Solve = {
-  'three relays': (b) => ['town', 'crest'].forEach((id) => {
-    const s = b.site(id);
-    Object.assign(s, { worked: s.time, done: true });
-  }),
+  'three relays': quietly('town', 'crest'),
+  'power of the three': quietly('steam', 'fuel', 'yard', 'reactor'),
+  // Holding the crater is tried in deadair.test.ts.
+  'Hold the crater': (b) => b.arena.buildings.filter((x) => x.kind === 'transmitter').forEach((x) => b.damageBuilding(x, 1e5)),
 };
 
 export const highwater: Solve = {

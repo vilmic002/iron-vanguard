@@ -1,7 +1,7 @@
 import type { AiState } from './ai';
 import type { Arena, Building } from './arena';
 import { cloakReach, centre, cloaked, type Unit } from './unit';
-import { bearing, clamp, distance2d, wrapAngle, type Vec2 } from './vec';
+import { bearing, clamp, distance2d, wrapAngle, type Vec2, type Vec3 } from './vec';
 import { CLIMB } from './climb';
 import type { WeaponSpec } from './weapons';
 
@@ -17,15 +17,23 @@ const LAMP = 1.6;
 
 /** How far others see a unit, as a share of their sight. Small, slow, cool and quiet is hard to see. */
 export function signature(u: Unit): number {
-  const pace = Math.min(1, Math.abs(u.mech.speed) / 22);
-  return u.chassis.signature * (0.6 + 0.4 * pace) * (0.85 + 0.4 * (u.heat / u.heatCap)) * (u.silent ? 0.6 : 1) * (u.lamp ? LAMP : 1) * (u.mech.thrusting ? 1.5 : 1) * (1 + u.flare * 0.8) * (u.mech.cling || u.mech.claws ? CLIMB.quiet : 1);
+  const pace = Math.min(1, Math.abs(u.mech.speed) / 20);
+  return u.chassis.signature * (0.45 + 0.55 * pace) * (0.85 + 0.4 * (u.heat / u.heatCap)) * (u.silent ? 0.6 : 1) * (u.lamp ? LAMP : 1) * (u.mech.thrusting ? 1.5 : 1) * (1 + u.flare * 0.8) * (u.mech.cling || u.mech.claws ? CLIMB.quiet : 1);
 }
 
-/** How far the steps can be heard, in metres. */
-export const footfall = (u: Unit) => u.chassis.tons * 1.1 * Math.min(1, Math.abs(u.mech.speed) / 14) * (u.silent ? 0.4 : 1);
+/** How far the steps can be heard, in metres. It is the speed that counts: whoever walks slowly is as quiet as one who sneaks. */
+export const footfall = (u: Unit) => u.chassis.tons * 1.25 * Math.min(1, Math.abs(u.mech.speed) / 16) ** 1.6 * (u.silent ? 0.6 : 1);
 
 /** How far a shot can be heard, in metres. */
 export const loudness = (w: WeaponSpec) => (w.quiet ? 70 : w.type === 'energy' ? 170 : w.shot === 'bullet' ? 260 : 380);
+
+/**
+ * Whoever has watched somebody put on a cloak does not forget him at once. He knows about where the other one stands until
+ * something comes between them, until the other one has got so many metres away, or until so many seconds have passed.
+ */
+export const TRACE = { far: 35, time: 14 } as const;
+export const traced = (eye: Vec3, other: Unit, arena: Arena): boolean =>
+  other.vanished !== null && other.vanished.age < TRACE.time && distance2d(other.vanished, other.mech) < TRACE.far && arena.clear(eye, centre(other));
 
 /** How well a guard sees somebody: 0 not at all, 1 right in front of it. */
 export function visibility(u: Unit, other: Unit, sight: number, arena: Arena): number {

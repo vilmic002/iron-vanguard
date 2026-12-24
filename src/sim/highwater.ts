@@ -4,7 +4,7 @@ import type { VehicleId } from './chassis';
 import { garrison, ramparts, type Fort } from './fort';
 import { weather } from './hazards';
 import type { MissionDef } from './missions';
-import { around, at, atop, bump, clock, count, drive, intact, labour, left, near, plates, post, relays, staged, variant, wire, worked } from './stages';
+import { around, at, atop, bump, clock, count, drive, hunter, intact, labour, left, near, plates, post, relays, staged, variant, wire, worked } from './stages';
 import { fbm, noise, smoothstep } from './terrain';
 import type { Vec2 } from './vec';
 import { beside, drawn, roomAt, type Works } from './works';
@@ -131,7 +131,7 @@ function highWater(): MissionScript {
   };
   return staged([
     {
-      text: 'Relieve the river camp', say: 'Our engineers are pinned down at the river camp. Get to them before the drones do.', marker: around('camp', CAMP), progress: count('camp'),
+      text: 'Relieve the river camp', how: 'Destroy the drones around the camp.', say: 'Our engineers are pinned down at the river camp. Get to them before the drones do.', marker: around('camp', CAMP), progress: count('camp'),
       done: (b) => left(b, 'camp') === 0,
       after(b) {
         const crew = b.addCrew();
@@ -143,7 +143,7 @@ function highWater(): MissionScript {
       },
     },
     {
-      text: 'Get across the river', say: 'The engineers ride with you. D-pad left sends them to work and calls them back. A landslide blocks this bank, so take the ferry: the panel starts it.', marker: FAR,
+      text: 'Get across the river', how: 'Stand at the panel to start the ferry, then ride across.', say: 'The engineers ride with you. D-pad left sends them to work and calls them back. A landslide blocks this bank, so take the ferry: the panel starts it.', marker: FAR,
       begin(b) {
         for (const x of [70, 105]) b.addSquad(1, { x, z: 450 }, { tag: 'far' });
         post(b.addVehicle(1, 'tank', { x: 84, z: 400 }, { tag: 'far', sight: 330 }));
@@ -151,7 +151,7 @@ function highWater(): MissionScript {
       done: (b) => near(b, FAR, 55) || b.player.mech.z < 330,
     },
     {
-      text: 'Close the river at the valve house', say: 'That valve house feeds the river. Put the team on it and keep the enemy off them.', marker: VALVE, progress: worked('sluice'),
+      text: 'Close the river at the valve house', how: 'D-pad ← sends the team to the valve. Guard them while they work.', say: 'That valve house feeds the river. Put the team on it and keep the enemy off them.', marker: VALVE, progress: worked('sluice'),
       begin(b) {
         b.site('sluice').open = true;
       },
@@ -167,7 +167,7 @@ function highWater(): MissionScript {
       after: (b) => void Object.assign(river(b), { goal: -9 }),
     },
     {
-      text: 'Go up the empty river bed', say: 'The river is falling. Its bed is the only way through the narrows, and they know it. Look up at the ledges.', marker: NARROWS, delay: 5,
+      text: 'Go up the empty river bed', how: 'Go north along the river bed. Expect fire from the ledges.', say: 'The river is falling. Its bed is the only way through the narrows, and they know it. Look up at the ledges.', marker: NARROWS, delay: 5,
       begin(b) {
         b.weather = weather({ calm: 75, blow: 32, wait: 40, sight: 190 });
         const deep = b.random() < 0.5;
@@ -175,8 +175,8 @@ function highWater(): MissionScript {
         atop(b, deep ? 'turret' : 'flak', { x: x + middle(z), z }, { tag: 'narrows', sight: 230 });
         if (deep) post(b.addVehicle(1, 'warden', { x: 0, z: -90 }, { tag: 'narrows', sight: 300 }));
         else {
-          const hunter = b.addMech(1, { ...variant('lelek', {}, 0.5), tools: ['cloak'] }, { x: 0, z: -90 }, { skill: 0.35, sight: 300, tag: 'narrows', name: 'Hunter' });
-          post(hunter);
+          const stalker = b.addMech(1, hunter(0.5), { x: 0, z: -90 }, { skill: 0.35, sight: 300, tag: 'narrows', name: 'Hunter' });
+          post(stalker);
         }
         for (const x of [-26, 26]) b.addSquad(1, { x, z: -70 }, { tag: 'narrows' });
         if (deep) b.addVehicle(1, 'scout', { x: 20, z: -120 }, { tag: 'narrows', sight: 250 });
@@ -184,7 +184,7 @@ function highWater(): MissionScript {
       done: (b) => near(b, NARROWS, 45) || b.player.mech.z < -90,
     },
     {
-      text: 'Destroy the three pumps', say: 'The pumping station is in the rock on your left. Heavy blocks on both plates hold its door open. If you do not like puzzles, look for another way.', marker: (b) => (b.player.mech.x > -125 ? STATION : PUMPS),
+      text: 'Destroy the three pumps', how: 'Push a block on each of the two plates, or find another way in.', say: 'The pumping station is in the rock on your left. Heavy blocks on both plates hold its door open. If you do not like puzzles, look for another way.', marker: (b) => (b.player.mech.x > -125 ? STATION : PUMPS),
       progress: (b) => `${3 - intact(b, 'pump').length}/3`,
       begin(b) {
         const hall = { skill: 0.3, tag: 'station', sight: 150 };
@@ -195,7 +195,7 @@ function highWater(): MissionScript {
       done: (b) => intact(b, 'pump').length === 0,
     },
     {
-      text: 'Find a way up to the dam', say: 'Pumps are down. The ramp behind them leads up to a ledge. A canyon cuts it off from the dam, and an old derrick stands beside it. Think of your cable. The road in the east goes up as well, right past their fort.',
+      text: 'Find a way up to the dam', how: 'Up the ramp and over the canyon, or along the road in the east.', say: 'Pumps are down. The ramp behind them leads up to a ledge. A canyon cuts it off from the dam, and an old derrick stands beside it. Think of your cable. The road in the east goes up as well, right past their fort.',
       marker: (b) => (b.player.mech.x < -240 && b.player.mech.y < 45 ? LEDGE : !bridged && b.player.mech.y > 45 && b.player.mech.x < -170 ? { x: -262, z: -418 } : { x: -110, z: -420 }),
       update(b) {
         if (bridged || !b.arena.buildings.some((x) => x.kind === 'derrick' && x.lying)) return;
@@ -205,7 +205,7 @@ function highWater(): MissionScript {
       done: (b) => b.player.mech.y > 48 && b.player.mech.z < -396 && b.player.mech.z > -444 && b.player.mech.x > -172,
     },
     {
-      text: 'Clear the crest of the dam', say: 'You are on the crest. The shield carrier covers their mech. Get inside its dome, or break the carrier first.', marker: around('crest', { x: 100, z: -420 }), progress: count('crest'),
+      text: 'Clear the crest of the dam', how: 'Get inside the shield dome, or destroy its carrier first.', say: 'You are on the crest. The shield carrier covers their mech. Get inside its dome, or break the carrier first.', marker: around('crest', { x: 100, z: -420 }), progress: count('crest'),
       begin(b) {
         const own = { tag: 'crest', sight: 420 };
         const heavy = b.random() < 0.5;
@@ -221,7 +221,7 @@ function highWater(): MissionScript {
       done: (b) => left(b, 'crest') === 0,
     },
     {
-      text: 'Place three charges on the dam', say: 'Clear. Three charges, one at each end and one in the middle. The team knows what to do. Hold the crest while they work.', progress: (b) => `${CHARGES.filter((c) => b.site(c.id).done).length}/3`,
+      text: 'Place three charges on the dam', how: 'D-pad ← sends the team to the marks. Guard them while they work.', say: 'Clear. Three charges, one at each end and one in the middle. The team knows what to do. Hold the crest while they work.', progress: (b) => `${CHARGES.filter((c) => b.site(c.id).done).length}/3`,
       marker: (b) => CHARGES.find((c) => !b.site(c.id).done) ?? null,
       begin(b) {
         for (const c of CHARGES) b.site(c.id).open = true;
@@ -239,7 +239,7 @@ function highWater(): MissionScript {
       done: (b) => CHARGES.every((c) => b.site(c.id).done) || intact(b, 'dam').length === 0,
     },
     {
-      text: 'Get to the extraction point before the dam breaks', say: 'Charges are live. Take the team aboard and run. The dropship waits in the east, on high ground.', marker: PICKUP, progress: () => (burst ? '' : clock(clockLeft)),
+      text: 'Get to the extraction point before the dam breaks', how: 'Wait for the team to board, then run east.', say: 'Charges are live. Take the team aboard and run. The dropship waits in the east, on high ground.', marker: PICKUP, progress: () => (burst ? '' : clock(clockLeft)),
       begin(b) {
         if (intact(b, 'dam').length === 0) breach(b);
         party(b, ['scout', 'drone', 'drone'], { x: 520, z: -200 }, PICKUP, 'last');

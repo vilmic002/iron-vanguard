@@ -86,6 +86,7 @@ it('a decoy calls guards to its place and not to the player', () => {
   mech.y = b.arena.terrain.height(mech.x, mech.z);
   b.units = [b.player, guard];
   b.radars = [];
+  b.infantry.squads = [];
   guard.ai!.patrol = null;
   guard.ai!.post = { x: guard.mech.x, z: guard.mech.z };
   b.player.aim = { x: mech.x + Math.cos(back) * 400, y: mech.y, z: mech.z - Math.sin(back) * 400 };

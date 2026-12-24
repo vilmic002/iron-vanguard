@@ -18,14 +18,16 @@ import { SEATS, SQUAD_GEAR, SQUAD_MODULES, companions, going, loadoutOf, memberL
 import { Btn } from '../input/gamepad';
 import { GROUP_ORDER, TRIGGERS, groupLabel, setLabel } from '../input/layout';
 import { GROUPS, SET_NAMES, assign, buttonOf, place, tidy, unused, type Group } from '../sim/sets';
+import { stamp, type Chapter } from '../sim/journal';
 import { chart } from './chart';
-import type { WeaponLine } from '../sim/battle';
+import { nameOf, stateOf } from './MissionLog';
+import { sourceName, type WeaponLine } from '../sim/battle';
 import { WEAPONS, type SlotType, type WeaponId } from '../sim/weapons';
 import type { Direction } from '../input/InputManager';
 import { ASSISTS, COMPUTERS, QUALITIES, SENSITIVITIES, type Settings } from './settings';
 import { VERSION } from '../version';
 
-export type Page = 'title' | 'campaign' | 'missions' | 'brief' | 'squad' | 'arms' | 'systems' | 'settings' | 'controls' | 'pause' | 'result' | 'loading' | 'test' | 'none';
+export type Page = 'title' | 'campaign' | 'missions' | 'brief' | 'squad' | 'arms' | 'systems' | 'settings' | 'controls' | 'pause' | 'result' | 'log' | 'loading' | 'test' | 'none';
 
 export interface MenuHost {
   save: Save;
@@ -40,6 +42,8 @@ export interface MenuHost {
   store(): void;
   launch(id: MissionId, loadout?: Loadout): void;
   resume(): void;
+  /** Read the goals and the radio messages beside the map. */
+  log(): void;
   leave(): void;
   click(kind: 'move' | 'ok' | 'no'): void;
   report(): string;
@@ -83,6 +87,18 @@ interface Action {
   press: () => void;
 }
 const KEYS: Record<number, string> = { [Btn.A]: 'A', [Btn.B]: 'B', [Btn.X]: 'X', [Btn.Y]: 'Y', [Btn.View]: 'VIEW', [Btn.Menu]: 'MENU' };
+
+/** The order for a goal and the last messages about it, as many as fit on the page. Null stands for those left out. */
+function gist(said: Chapter['said']): (Chapter['said'][number] | null)[] {
+  const last: (typeof said)[number][] = [];
+  let room = 620 - (said[0]?.text.length ?? 0);
+  for (const e of said.slice(1).reverse()) {
+    room -= Math.max(90, e.text.length);
+    if (room < 0) break;
+    last.unshift(e);
+  }
+  return said.length ? [said[0]!, ...(last.length < said.length - 1 ? [null] : []), ...last] : [];
+}
 
 const money = (v: number) => `${Math.round(v).toLocaleString('en-US').replaceAll(',', ' ')} ₡`;
 const SIZE = ['', 'small', 'medium', 'large'];
@@ -132,7 +148,7 @@ export class Menus {
   mapping: { slot: string } | null = null;
   /** Weapon set that is being changed */
   private side = 0;
-  private outcome: { settlement: Settlement; stats: string; weapons: readonly WeaponLine[] } | null = null;
+  private outcome: { settlement: Settlement; stats: string; weapons: readonly WeaponLine[]; log: readonly Chapter[] } | null = null;
   private copied = '';
   private scale = 1;
 
@@ -218,8 +234,8 @@ export class Menus {
     this.render();
   }
 
-  showResult(settlement: Settlement, stats: string, weapons: readonly WeaponLine[]): void {
-    this.outcome = { settlement, stats, weapons };
+  showResult(settlement: Settlement, stats: string, weapons: readonly WeaponLine[], log: readonly Chapter[]): void {
+    this.outcome = { settlement, stats, weapons, log };
     this.open('result');
   }
 
@@ -360,6 +376,7 @@ export class Menus {
     else if (page === 'squad' || page === 'arms' || page === 'systems') this.open(this.home);
     else if (page === 'settings') this.open(this.parent.settings === 'pause' ? 'pause' : this.home);
     else if (page === 'controls') this.open(this.parent.controls);
+    else if (page === 'log') this.open('result', 1);
     else if (page === 'result') this.atlas();
     else if (page === 'test') this.openSettings('title');
   }
@@ -481,7 +498,7 @@ export class Menus {
       + `<p class="tip">${t('Connect a controller. The first tap on the screen turns on the sound.')}</p>${this.keys([])}`;
   }
 
-  private readonly tiles: readonly MissionId[] = [...MISSION_IDS, 'training', 'range'];
+  private readonly tiles: readonly MissionId[] = [...MISSION_IDS, 'training', 'proving', 'range'];
 
   /** Open the page on which a mission stands. */
   private atlas(id = this.mission): void {
@@ -544,7 +561,7 @@ export class Menus {
         resize(save.squad, Math.max(0, Math.min(max, along.length + by)));
         this.host.store();
       }, more ? t('enemy +{0} %', more) : '', { does: 'Squad', press: () => ((this.home = 'brief'), this.open('squad', this.who)) });
-    this.start = this.add({ does: bad ? 'Repair loadout' : 'Launch', press: () => (bad ? this.open('systems') : this.host.launch(this.mission)) });
+    this.start = this.add({ does: bad ? 'Repair loadout' : 'Launch', press: () => (bad ? this.open('systems') : ((this.rig = save.current), this.host.launch(this.mission))) });
     if (bad) this.who = problems(l).length ? 0 : save.squad.indexOf(along.find((x) => problems(loadoutOf(x)).length)!) + 1;
     const goals = m.goals.map((g, i) => `<li class="${g.startsWith('Bonus') ? 'bonus' : ''}">${m.route && i < m.route.length ? `<i>${i + 1}</i>` : '<i>·</i>'}${t(g)}</li>`).join('');
     return `${this.tabs('missions')}<div class="plan"><canvas class="map" width="560" height="560"></canvas><div class="sheet"><header><h2>${t(m.name)}</h2><span>${t(m.type)} · ${t(m.place)}</span></header>`
@@ -1055,9 +1072,21 @@ export class Menus {
       + this.keys([[Btn.B, 'Back', () => this.back()], [Btn.X, 'Repeat', () => this.host.test()], [Btn.Y, this.copied || 'Copy report', () => this.copy()]], false);
   }
 
+  /** The mech on the proving ground, and the one to start again with */
+  private rig: ChassisId = 'kondor';
+
+  /** On the proving ground another mech can be chosen on the spot; A starts again with it, and everything stands as before. */
+  private swap(): string {
+    const { save } = this.host;
+    const l = () => save.loadouts[this.rig];
+    return this.row(t('Mech'), t(CHASSIS[this.rig].name), (by) => (this.rig = save.owned[cycle(save.owned.indexOf(this.rig), by, save.owned.length)]!), `${CHASSIS[this.rig].tons} t`,
+      { does: 'Start again', press: () => (problems(l()).length ? this.host.click('no') : this.host.launch('proving', l())) });
+  }
+
   private pause(): string {
-    return `<div class="hero"><h2>${t('Paused')}</h2><nav>${this.button('Continue', () => this.host.resume(), 'main')}${this.button('Settings', () => this.openSettings('pause'))}`
-      + `${this.button('Controls', () => this.openControls('pause'))}${this.button(this.copied || 'Copy report', () => this.copy())}${this.button(this.mission === 'range' ? 'Back to the hangar' : 'Quit mission', () => this.host.leave())}</nav></div>${this.keys([[Btn.B, 'Continue', () => this.host.resume()]])}`;
+    const proving = this.mission === 'proving';
+    return `<div class="hero"><h2>${t('Paused')}</h2><nav>${this.button('Continue', () => this.host.resume(), 'main')}${this.mission === 'range' ? '' : this.button('Mission log', () => this.host.log())}${proving ? this.swap() : ''}${this.button('Settings', () => this.openSettings('pause'))}`
+      + `${this.button('Controls', () => this.openControls('pause'))}${proving ? '' : this.button(this.copied || 'Copy report', () => this.copy())}${this.button(this.mission === 'range' ? 'Back to the hangar' : 'Quit mission', () => this.host.leave())}</nav></div>${this.keys([[Btn.B, 'Continue', () => this.host.resume()]])}`;
   }
 
   private copy(): void {
@@ -1075,13 +1104,23 @@ export class Menus {
     return v === 0 && label !== 'Total' ? '' : `<tr><th>${t(label)}</th><td>${v < 0 ? '−' : '+'}${money(Math.abs(v))}</td></tr>`;
   }
 
+  /** The goals of the last mission and what was said about each of them */
+  private log(): string {
+    const list = this.outcome!.log;
+    const rows = list.map((c, i) => {
+      const info = () => (c.state === 'ahead' ? `<p>${t('The mission ended before.')}</p>` : `<h3>${t(c.title)}</h3><small>${stateOf(c)}</small>${c.how ? `<p><b>${t(c.how)}</b></p>` : ''}${gist(c.said).map((e) => (e ? `<p>${stamp(e.at)} ${t(e.text)}</p>` : '<p>…</p>')).join('')}`);
+      return `<button class="goal ${c.state} ${c.bonus ? 'bonus' : ''}" data-c="${this.add({ gentle: true, does: 'Back', press: () => this.back(), info })}">${nameOf(c, i)}</button>`;
+    }).join('');
+    return `<header><h2>${t('Mission log')}</h2><span>${t(MISSIONS[this.mission].name)}</span></header><div class="chronicle"><div class="goals">${rows}</div><div class="detail"></div></div>${this.keys([[Btn.B, 'Back', () => this.back()]], false)}`;
+  }
+
   private result(): string {
     const { settlement: s, stats, weapons } = this.outcome!;
-    const list = weapons.length ? `<table class="guns"><tr><td></td><td>${t('hits')}</td><td>${t('damage')}</td></tr>${weapons.map((w) => `<tr><th>${t(WEAPONS[w.id].name)}</th><td>${w.shots ? Math.round((w.hits / w.shots) * 100) : 0} %</td><td>${Math.round(w.damage)}</td></tr>`).join('')}</table>` : '';
+    const list = weapons.length ? `<table class="guns"><tr><td></td><td>${t('hits')}</td><td>${t('damage')}</td></tr>${weapons.map((w) => `<tr><th>${t(sourceName(w.id))}</th><td>${w.shots ? Math.round((w.hits / w.shots) * 100) : 0} %</td><td>${Math.round(w.damage)}</td></tr>`).join('')}</table>` : '';
     return `<header><h2 class="${s.won ? 'won' : 'lost'}">${t(s.won ? 'Mission complete' : 'Mission failed')}</h2><span>${t(MISSIONS[this.mission].name)}</span></header><div class="sheet"><div class="two"><table class="pay">`
       + this.showLine('Pay', s.pay) + this.showLine('Bonus objectives', s.bonus) + this.showLine('Enemies destroyed', s.kills)
       + this.showLine('Repairs', -s.repair) + this.showLine('Total', s.total) + `</table>${list}</div><p class="small">${stats}</p></div>`
-      + `<div class="choices">${this.button('Continue', () => this.atlas(), 'main')}${this.button('Play again', () => this.host.launch(this.mission))}${this.button('Briefing', () => this.open('brief'))}${this.button(this.copied || 'Copy report', () => this.copy())}</div>`
+      + `<div class="choices">${this.button('Continue', () => this.atlas(), 'main')}${this.outcome!.log.length ? this.button('Mission log', () => this.open('log', Math.max(0, this.outcome!.log.filter((c) => !c.bonus && c.state !== 'ahead').length - 1))) : ''}${this.button('Play again', () => this.host.launch(this.mission))}${this.button('Briefing', () => this.open('brief'))}${this.button(this.copied || 'Copy report', () => this.copy())}</div>`
       + this.keys([[Btn.B, 'Missions', () => this.back()]]);
   }
 }

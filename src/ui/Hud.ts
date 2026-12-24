@@ -12,20 +12,26 @@ import { GEAR, SHIELD } from '../sim/loadout';
 import { groupLabel, setLabel, usesRightBumper } from '../input/layout';
 import { GROUPS, SET_NAMES, buttonOf } from '../sim/sets';
 import { TOOLS, supportsOf, toolState, toolsOf, type ToolId } from '../sim/tools';
+import { toolSign } from './toolsigns';
 import { spoke } from './wheel';
 import { Drone, ring } from './Drone';
+import { chosen, paintLog, type LogView } from './MissionLog';
+import { chapters, lasts } from '../sim/journal';
 import { paintCommand } from './CommandView';
 import type { CommandView } from './command';
 import { AMMO } from '../sim/ammo';
 import type { Crew } from '../sim/crew';
 import type { Battle, BattleEvent, Objective } from '../sim/battle';
 import { standing } from '../sim/infantry';
+import { LABOUR } from '../sim/stages';
 import { SECTION_NAMES, type ChassisId, type SectionId } from '../sim/chassis';
 import { awake } from '../sim/sparring';
+import { ALERT } from '../sim/alert';
 import { CURIOUS, HUNTER, signature } from '../sim/stealth';
 import type { MissionDef } from '../sim/missions';
 import { cloakReach, cloaked, alive, centre, condition, mountAlive, working, type Mount, type Unit } from '../sim/unit';
 import { bearing, clamp, distance2d, wrapAngle, type Vec2, type Vec3 } from '../sim/vec';
+import { FIELD } from '../sim/minefield';
 
 /** Colour of the instruments, which differs from mech to mech: full, half and faint; then title bar, letters on it, glass */
 let GREEN = '';
@@ -90,7 +96,7 @@ export interface HudState {
   /** The reticle follows the cabin in shape and colour; otherwise it is the green wheel in every mech */
   ownReticle: boolean;
   /** The map covers the screen and the battle waits. */
-  map: boolean;
+  map: LogView | null;
   /** The open tool wheel and the tool that is pointed at */
   wheel: { tool: ToolId } | null;
   /** Place and kind of support that is being aimed from above */
@@ -111,6 +117,14 @@ const TOWER_PARTS: Partial<Record<SectionId, string>> = { head: 'GUNS', ct: 'BAS
 const rank = (o: Objective) => (o.state !== 'active' ? 3 : o.step ? 0 : o.bonus ? 2 : 1);
 
 /** Everything drawn over the battle: instruments, markers, titles of the camera shots. */
+/** A radio message. One that would cover the reticle waits until those above it are gone; its time does not run meanwhile. */
+interface Message {
+  text: string;
+  age: number;
+  life: number;
+  waits?: boolean;
+}
+
 export class Hud {
   readonly canvas = document.createElement('canvas');
   /** What is drawn on right now: the layer over the view, or one of the screens */
@@ -140,8 +154,12 @@ export class Hud {
   w = 0;
   h = 0;
   inset = { left: 0, right: 0, top: 0, bottom: 0 };
-  private messages: { text: string; age: number }[] = [];
+  /** What to do about the new goal, shown once the radio is silent */
+  private hint = { text: '', age: 0 };
+  private messages: Message[] = [];
   private hits: { angle: number; age: number }[] = [];
+  /** Where somebody takes aim with a rocket launcher */
+  private aims: { angle: number; age: number }[] = [];
   private hitMark = 9;
   private killMark = 9;
   /** How the last enemy was beaten */
@@ -159,6 +177,8 @@ export class Hud {
   picture: Rect | null = null;
   private flash = 0;
   private time = 0;
+  /** Seconds since the last picture */
+  private step = 0;
   private news = 9;
   /** Announcement of a new main goal */
   private stage = { step: 0, steps: 0, text: '', age: 99 };
@@ -201,7 +221,9 @@ export class Hud {
 
   reset(): void {
     this.messages = [];
+    this.hint.text = '';
     this.hits = [];
+    this.aims = [];
     this.flash = 0;
     this.hitMark = this.killMark = this.news = this.ordered = this.notice.age = 9;
     this.struck.clear();
@@ -211,12 +233,15 @@ export class Hud {
 
   handle(events: readonly BattleEvent[], player: Unit): void {
     for (const e of events) {
-      if (e.type === 'radio') this.messages = [...this.messages.slice(-1), { text: t(e.text), age: 0 }];
+      if (e.type === 'radio') this.messages = [...this.messages.slice(-2), { text: t(e.text), age: 0, life: lasts(t(e.text)) }];
       else if (e.type === 'objective') this.news = 0;
-      else if (e.type === 'stage') this.stage = { step: e.step, steps: e.steps, text: e.text, age: 0 };
+      else if (e.type === 'stage') (this.stage = { step: e.step, steps: e.steps, text: e.text, age: 0 }), (this.hint = { text: e.how ?? '', age: 0 });
+      else if (e.type === 'hint') this.hint = { text: e.text, age: 0 };
       else if (e.type === 'fallen' && e.wiped && e.by.player) this.say('SQUAD WIPED OUT', '#fff');
       else if (e.type === 'spotted') this.say('SPOTTED', RED);
       else if (e.type === 'alarm') this.say('ALARM', RED);
+      else if (e.type === 'aiming' && e.first && e.at === player) this.aims.push({ angle: bearing(player.mech, e.from) - player.mech.heading - player.mech.torsoYaw, age: 0 });
+      else if (e.type === 'warned') this.say('GUARDS WARNED BY RADIO', AMBER);
       else if (e.type === 'order') this.ordered = 0;
       else if (e.type === 'denied') this.say(e.text, AMBER);
       else if (e.type === 'notice') this.say(e.text, '#fff');
@@ -261,12 +286,17 @@ export class Hud {
   draw(s: HudState, dt: number): void {
     const { c, w, h } = this;
     this.time += dt;
+    this.step = dt;
     this.clear();
     if (w === 0) return;
-    for (const m of this.messages) m.age += dt;
-    this.messages = this.messages.filter((m) => m.age < 6.5);
+    // With another one waiting, a message stays only as long as it takes to read.
+    const more = this.messages.some((m) => m.waits);
+    for (const m of this.messages) if (!m.waits) m.age += more ? dt * Math.max(1, m.life / Math.max(5, m.text.length / 20)) : dt;
+    this.messages = this.messages.filter((m) => m.age < m.life);
     for (const m of this.hits) m.age += dt;
     this.hits = this.hits.filter((m) => m.age < 1.2);
+    for (const m of this.aims) m.age += dt;
+    this.aims = this.aims.filter((m) => m.age < 1.1);
     this.hitMark += dt;
     this.killMark += dt;
     this.news += dt;
@@ -289,7 +319,7 @@ export class Hud {
       return;
     }
     if (s.map) {
-      this.map(s);
+      this.map(s, s.map);
       return;
     }
     if (s.command) {
@@ -299,7 +329,7 @@ export class Hud {
     }
     if (s.aim) {
       this.support(s, s.aim);
-      this.radio();
+      this.hush();
       return;
     }
     if (this.flash > 0.01) {
@@ -342,14 +372,16 @@ export class Hud {
     this.paint('right', s.inside, 4, 3, (r) => this.status(r, battle, s.hints));
     this.paint('weapons', s.inside, 4, 1, (r) => this.weapons(r, battle));
     this.paint('tasks', s.inside, 4, 3, (r) => this.tasks(r, battle));
-    const modes = [battle.covered && 'IN COVER', s.cruise && 'CRUISE', s.vision === 1 && 'NIGHT VISION', s.vision === 2 && 'THERMAL', player.silent && 'SNEAKING', player.lamp && 'HEADLIGHT', !!player.mech.cling && 'CLIMBING', player.drowning > 0.5 && 'WATER IN THE CABIN', battle.ammo !== 'standard' && AMMO[battle.ammo].name, (battle.weather?.force ?? 0) > 0.5 && 'STORM', ...(['shield', 'cloak', 'repair', 'smoke'] as const).map((d) => working(player, d) && ({ shield: 'SHIELD', cloak: 'CLOAKED', repair: 'REPAIRING', smoke: 'SMOKE' } as const)[d]),
+    const modes = [battle.covered && 'IN COVER', s.cruise && 'CRUISE', s.vision === 1 && 'NIGHT VISION', s.vision === 2 && 'THERMAL', player.silent && 'SNEAKING', player.lamp && 'HEADLIGHT', player.mech.cling ? 'CLIMBING' : player.mech.hang !== null ? 'ON THE CABLE' : player.mech.claws && 'CLIMBING', player.drowning > 0.5 && 'WATER IN THE CABIN', battle.ammo !== 'standard' && AMMO[battle.ammo].name, (battle.weather?.force ?? 0) > 0.5 && 'STORM', ...(['shield', 'cloak', 'repair', 'smoke'] as const).map((d) => working(player, d) && ({ shield: 'SHIELD', cloak: 'CLOAKED', repair: 'REPAIRING', smoke: 'SMOKE' } as const)[d]),
       battle.kit.working > 0 && SPECIALS[player.chassis.id as ChassisId].short, battle.contacts.scanning > 0 && 'SCANNING'].filter((m): m is Exclude<typeof m, false> => !!m);
     // From how near the cloak is of no use
-    const near = cloaked(player) ? ` < ${Math.round(cloakReach(player))} m` : '';
+    const near = cloaked(player) ? ` < ${Math.round(cloakReach(player))} m${battle.tracked ? '  ·  THEY KNOW WHERE YOU ARE, GET AWAY' : ''}` : '';
     if (modes.length) this.text(modes.map((m) => t(m)).join('  ·  ') + near, w / 2, h * 0.67, 9, AMBER, 'center');
     c.globalAlpha = 1;
-    if (s.wheel) this.chooser(battle, s.wheel.tool);
-    this.radio();
+    if (s.wheel) {
+      this.chooser(battle, s.wheel.tool);
+      this.hush();
+    } else this.radio();
     this.warnings(battle);
     if (s.intro !== null) this.boot(s.intro - FLYOVER - DROP);
     if (s.speed) {
@@ -594,13 +626,15 @@ export class Hud {
       }
     }
     for (const s of b.infantry.squads) {
-      if (!standing(s) || (s.team === 1 && s.seen > 3)) continue;
+      if (!standing(s) || s.aboard || (s.team === 1 && s.seen > 3)) continue;
       const [x, y, near] = spot(s);
       if (!near) continue;
       c.fillStyle = s.team === 0 ? BLUE : RED;
       for (const [i, j] of [[0, -1.6], [-1.6, 1], [1.6, 1]] as const) c.fillRect(x + i - 0.6, y + j - 0.6, 1.2, 1.2);
     }
+    // Only those that the player has called himself: nobody knows where the enemy has laid his.
     for (const m of b.mines) {
+      if (m.team === 1) continue;
       const [x, y, near] = spot(m);
       c.fillStyle = '#fff';
       if (near) c.fillRect(x - 0.8, y - 0.8, 1.6, 1.6);
@@ -774,9 +808,10 @@ export class Hud {
       c.strokeStyle = on ? AMBER : color;
       c.lineWidth = on ? 2.5 : 1;
       c.strokeRect(bx - 66, by - 19, 132, 38);
-      this.text(TOOLS[id].name, bx - 59, by - 8, 10.5, on ? AMBER : '#fff', 'left', true);
-      this.text(text, bx - 59, by + 7, 9.5, color);
-      if (level < 1) this.bar(bx - 6, by + 5, 64, 4, level, color);
+      toolSign(c, id, bx - 48, by, 25, on ? AMBER : color);
+      this.text(TOOLS[id].name, bx - 31, by - 8, 10, on ? AMBER : '#fff', 'left', true);
+      this.text(text, bx - 31, by + 7, 9.5, color);
+      if (level < 1) this.bar(bx + 12, by + 5, 48, 4, level, color);
     });
     const { name, text } = TOOLS[chosen];
     c.fillStyle = 'rgba(2,14,9,.8)';
@@ -814,9 +849,19 @@ export class Hud {
   /** What the cable would do to whatever is under the reticle */
   private cable(b: Battle): void {
     const { hook } = b;
-    if (b.tool !== 'hook' && !hook.work) return;
-    const offer = hook.work ? { out: null, drag: 'DRAGGING: D-PAD ↓ LETS GO', reel: null, yank: 'PULLING', tear: 'PULLING', topple: 'PULLING' }[hook.work] : hook.charge < 1 ? null : hook.offer(b);
-    if (typeof offer === 'string') this.text(hook.work ? offer : t(offer), this.w / 2, this.h * 0.61, 10, hook.work ? AMBER : GREEN, 'center', true);
+    if (b.tool !== 'hook' && !hook.work) return this.errand(b);
+    const offer = hook.work ? { out: null, drag: 'DRAGGING: D-PAD ↓ LETS GO', rope: b.player.mech.airborne ? 'CABLE: STICK ↑ PULLS, ↓ LETS OUT, D-PAD ↓ LETS GO' : 'CABLE HOLDS: STICK ↑ PULLS, D-PAD ↓ LETS GO', over: null, hang: 'HANGING: STICK ↑↓, D-PAD ↓ LETS GO', yank: 'PULLING', tear: 'PULLING', topple: 'PULLING' }[hook.work] : hook.charge < 1 ? null : hook.offer(b);
+    if (typeof offer === 'string') this.text(t(offer), this.w / 2, this.h * 0.642, 10, hook.work ? AMBER : GREEN, 'center', true);
+    else this.errand(b);
+  }
+
+  /** Work nearby: what the mech itself has done of it, and that the team would be faster */
+  private errand(b: Battle): void {
+    const { crew } = b;
+    const site = crew?.offer(b);
+    const own = crew && b.sites.find((s) => s.open && !s.done && distance2d(s, b.player.mech) < LABOUR.reach && !(crew.order === 'work' && crew.site === s));
+    const words = [own && `${t(own.name)} ${Math.round((own.worked / own.time) * 100)} %`, site && t('D-PAD ←: SEND THE TEAM')].filter(Boolean);
+    if (words.length) this.text(words.join('  ·  '), this.w / 2, this.h * 0.642, 10, own ? GREEN : AMBER, 'center', true);
   }
 
   /** Name, condition and present order of the wingman, or of every mech of the lance in a cell of its own. */
@@ -914,7 +959,7 @@ export class Hud {
     const special = SPECIALS[player.chassis.id as ChassisId];
     const wait = (k: number, reload: number) => (k < 1 ? ` ${Math.ceil((1 - k) * reload)}` : '');
     const lance = b.lance.roster(b).length > 0;
-    const crew = b.crew?.count ? { aboard: 'TEAM: BOARD', come: 'TEAM: RETURN', work: 'TEAM: WORK', wait: 'TEAM: GET OFF' }[b.crew.next(b)] : null;
+    const crew = b.crew && b.crewFirst ? { aboard: 'TEAM: BOARD', come: 'TEAM: RETURN', work: 'TEAM: WORK', wait: 'TEAM: GET OFF' }[b.crew.next(b)] : null;
     const tool = toolState(b, b.tool);
     const tone = (ready: boolean, on = false) => (on ? BLUE : ready ? GREEN : AMBER);
     const rows: [number, number, string, string, string, string][] = [
@@ -961,7 +1006,8 @@ export class Hud {
 
     const ready = b.supportReady(aim.kind);
     const hit = b.inSupport(aim.kind, aim, aim.line);
-    const color = !ready ? '#9aa39c' : hit.length ? RED : AMBER;
+    const razed = b.razed(aim.kind, aim, aim.line);
+    const color = !ready ? '#9aa39c' : hit.length || razed.some((e) => e.falls) ? RED : AMBER;
     const fill = !ready ? 'rgba(150,160,150,.12)' : hit.length ? 'rgba(255,60,40,.2)' : 'rgba(255,192,74,.14)';
     const [sin, cos] = [Math.sin(aim.line), Math.cos(aim.line)];
     if (aim.kind === 'strike') {
@@ -982,7 +1028,20 @@ export class Hud {
       const r = aim.kind === 'mines' ? MINES.radius : BARRAGE.spread;
       path(ring(aim, r), color, 2, true, fill);
       path(ring(aim, r * (0.3 + 0.7 * ((this.time * 0.7) % 1))), color, 1);
-      for (let i = 0; i < 9; i++) path(ring({ x: aim.x + Math.cos(i * 2.4) * r * Math.sqrt((i + 0.4) / 9), z: aim.z + Math.sin(i * 2.4) * r * Math.sqrt((i + 0.4) / 9) }, 1.1, 6), color, 1.2);
+      for (let i = 0; i < 9; i++) {
+        const p = { x: aim.x + Math.cos(i * 2.4) * r * Math.sqrt((i + 0.4) / 9), z: aim.z + Math.sin(i * 2.4) * r * Math.sqrt((i + 0.4) / 9) };
+        path(ring(p, aim.kind === 'mines' ? 1.9 : 1.1, 6), color, 1.2, true, aim.kind === 'mines' ? color : '');
+        // Horns, as on the pictogram: these lie and wait
+        if (aim.kind === 'mines') for (let k = 0; k < 6; k++) path([{ x: p.x + Math.cos(k * 1.05) * 2, z: p.z + Math.sin(k * 1.05) * 2 }, { x: p.x + Math.cos(k * 1.05) * 3.4, z: p.z + Math.sin(k * 1.05) * 3.4 }], color, 1.6, false);
+      }
+    }
+
+    // Buildings that it would hit
+    for (const { building: o, falls, loss } of razed) {
+      const [cw, sw, cd, sd] = [(o.w / 2) * o.cos, (o.w / 2) * o.sin, (o.d / 2) * o.sin, (o.d / 2) * o.cos];
+      path([[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([i, j]) => ({ x: o.x + i! * cw + j! * cd, z: o.z - i! * sw + j! * sd })), falls ? '#fff' : AMBER, falls ? 2.4 : 1.6, true, falls ? 'rgba(255,60,40,.3)' : '');
+      const at = drone.ground(o, o.h);
+      if (at) this.text(`${t(o.name)} ${falls ? 'WILL FALL' : `WILL STAND, −${Math.max(1, Math.round(loss * 100))} %`}`, at[0], at[1] - 6, 8.5, falls ? '#fff' : AMBER, 'center', falls);
     }
 
     // Everybody who is known, in a box with name and distance
@@ -1002,27 +1061,29 @@ export class Hud {
     if (Math.sin(this.time * 5) > 0) this.text('●', left + 64, high + 14, 10, RED);
     drone.compass(aim.view, left + 10, high + 29, GREEN);
 
-    const wide = 186;
+    const wide = 206;
     s.supports.forEach((kind, i) => {
       const at = x + (i - (s.supports.length - 1) / 2) * (wide + 8) - wide / 2;
       const on = kind === aim.kind;
       c.fillStyle = on ? 'rgba(180,140,20,.8)' : GLASS;
       c.fillRect(at, high, wide, 34);
-      this.text(SUPPORT[kind].name, at + 8, high + 11, 10.5, on ? '#fff' : GREEN, 'left', true);
+      toolSign(c, kind, at + 17, high + 17, 24, on ? '#fff' : GREEN);
+      this.text(SUPPORT[kind].name, at + 34, high + 11, 10.5, on ? '#fff' : GREEN, 'left', true);
       const { kit } = b;
       const wait = kind === 'shells' ? (1 - kit.special) * SPECIALS.kondor.reload : kit.support ? 0 : SUPPORT_CHARGES.reload - kit.supportTimer;
       this.text(wait > 0 ? `${Math.ceil(wait)} s` : kind === 'shells' ? '1×' : `${kit.support}×`, at + wide - 8, high + 11, 10, wait > 0 ? AMBER : '#fff', 'right', true);
-      this.text(SUPPORT[kind].text, at + 8, high + 25, 8.5, on ? '#ffeec0' : DIM);
+      c.font = `8px ${FONT}`;
+      this.text(SUPPORT[kind].text, at + 34, high + 25, Math.min(8, (8 * (wide - 40)) / c.measureText(t(SUPPORT[kind].text)).width), on ? '#ffeec0' : DIM);
     });
     const keys: [string, string][] = aim.drawing
       ? [['RT', 'let go: call the strike'], ['L', 'draw the direction'], ['B', 'cancel']]
-      : [['RT', aim.kind === 'strike' ? 'hold and draw the line' : 'call'], ...(aim.kind === 'strike' ? [['A', 'call along the view'] as [string, string]] : []), ['L', 'move'], ['R', 'turn, zoom'], ['X', 'next enemy'], ['← →', 'kind'], ['B', 'back']];
+      : [['RT', aim.kind === 'strike' ? 'hold and draw the line' : aim.kind === 'mines' ? 'lay the mines' : 'call'], ...(aim.kind === 'strike' ? [['A', 'call along the view'] as [string, string]] : []), ['L', 'move'], ['R', 'turn, zoom'], ['X', 'next enemy'], ['← →', 'kind'], ['B', 'back']];
     drone.keys(keys);
     if (this.notice.age < 1.5) this.text(this.notice.text, x, y - 60, 11, this.notice.color, 'center', true);
   }
 
   /** The whole battlefield while the battle waits. */
-  private map({ battle: b }: HudState): void {
+  private map({ battle: b }: HudState, log: LogView): void {
     const { c, w, h } = this;
     c.fillStyle = 'rgba(3,8,6,.9)';
     c.fillRect(0, 0, w, h);
@@ -1044,6 +1105,19 @@ export class Hud {
       const pulse = 8 + Math.sin(performance.now() / 260) * 2;
       c.strokeRect(x - pulse, y - pulse, pulse * 2, pulse * 2);
       this.text(`${Math.round(distance2d(player.mech, o.marker))} m`, x, y + 17, 9.5, color, 'center', true);
+      // Names of neighbours stand at different heights.
+      if (o.label) this.text(o.label, x, y - 16 - (b.objectives.indexOf(o) % 2) * 11, 9, color, 'center', true);
+    }
+    // Where the goal lies that is highlighted in the log
+    const goals = chapters(b);
+    const goal = log.tab === 'goals' ? goals[chosen(goals, log)] : null;
+    if (goal?.marker) {
+      const [x, y] = spot(goal.marker);
+      c.strokeStyle = '#fff';
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.arc(x, y, 15, 0, 7);
+      c.stroke();
     }
     // Places where somebody could do something, with their names
     for (const s of b.sites) {
@@ -1074,7 +1148,7 @@ export class Hud {
       c.globalAlpha = 1;
     };
     for (const s of b.infantry.squads) {
-      if (!standing(s) || (s.team === 1 && s.seen > 3)) continue;
+      if (!standing(s) || s.aboard || (s.team === 1 && s.seen > 3)) continue;
       const [x, y] = spot(s);
       c.fillStyle = s.team === 0 ? BLUE : RED;
       for (const [i, j] of [[0, -2], [-2, 1.4], [2, 1.4]] as const) c.fillRect(x + i - 0.9, y + j - 0.9, 1.8, 1.8);
@@ -1092,12 +1166,12 @@ export class Hud {
     }
     this.text('N', left + size / 2, 21, 10, '#fff', 'center', true);
     const x = this.inset.left + 14;
-    this.text('TACTICAL MAP', x, 26, 16, GREEN, 'left', true);
-    this.text('The battle waits. View or B closes the map', x, 44, 9.5, DIM);
-    this.objectives({ x: x - 6, y: 66, w: left - x - 8, h: h - 120 }, b);
+    this.text('MISSION LOG', x, 21, 14, GREEN, 'left', true);
+    this.text(`↑↓ ${t('read')} · B ${t('close')}`, left - 16, 21, 9.5, DIM, 'right');
+    paintLog(this, b, log, { x: x - 4, y: 36, w: left - x - 12, h: h - 36 - 46 - this.inset.bottom * 0.4 }, FONT);
     const known = b.contacts.list.length;
-    this.text(t('{0} enemies known, {1} marked', known, b.contacts.list.filter((k) => k.marked).length), x, h - 34, 10, RED);
-    this.text('Scan (hold D-pad ↑) and mark them (tap) to see more', x, h - 18, 9, DIM);
+    this.text(t('{0} enemies known, {1} marked', known, b.contacts.list.filter((k) => k.marked).length), x, h - 26 - this.inset.bottom * 0.4, 10, RED);
+    this.text('Scan (hold D-pad ↑) and mark them (tap) to see more', x, h - 12 - this.inset.bottom * 0.4, 9, DIM);
   }
 
   private objectives(r: Rect, b: Battle): void {
@@ -1113,6 +1187,7 @@ export class Hud {
       }
       r = { ...r, y: r.y + 6, h: r.h - 6 };
     }
+    let hints = true;
     let list = [...b.objectives].sort((p, q) => rank(p) - rank(q));
     let size = 10.5;
     let rows: { text: string; color: string; gap: number }[] = [];
@@ -1133,10 +1208,22 @@ export class Hud {
           line += ` ${word}`;
         }
         rows.push({ text: line, color, gap });
+        if (!hints || o !== main || !o.how) continue;
+        // What to do about it, in a few words; the first to go when there is little room
+        line = ' ';
+        for (const word of t(o.how).split(' ')) {
+          if (c.measureText(`${line} ${word}`).width > r.w - 12) {
+            rows.push({ text: line, color: PALE, gap: 0 });
+            line = ' ';
+          }
+          line += ` ${word}`;
+        }
+        rows.push({ text: line, color: PALE, gap: 0 });
       }
       const tall = rows.reduce((sum, v) => sum + size * 1.18 + v.gap, 0);
       if (tall + size * 0.4 <= r.h) break;
-      if (size > 7) size -= 0.5;
+      if (hints && size <= 8.5) [hints, size] = [false, 10.5];
+      else if (size > 7) size -= 0.5;
       else if (list.some((o) => o.state === 'done')) {
         list = list.filter((o) => o.state !== 'done');
         size = 10.5;
@@ -1331,7 +1418,7 @@ export class Hud {
       c.strokeRect(LENS.x * this.w, LENS.y * this.h, LENS.w * this.w, LENS.h * this.h);
       this.text(`${zoom}×`, (LENS.x + LENS.w) * this.w - 6, LENS.y * this.h + 9, 10, GREEN, 'right');
       this.text('SNIPER', LENS.x * this.w + 6, LENS.y * this.h + 9, 10, GREEN);
-      this.text(b.tracking ? 'R3 · AUTO FOLLOW' : 'R3 · MANUAL', LENS.x * this.w + 6, LENS.y * this.h + 22, 8.5, b.followed ? AMBER : b.tracking ? GREEN : DIM);
+      this.text(b.followed ? 'R3 · FOLLOWING' : b.tracking ? 'R3 · NO TARGET TO FOLLOW' : 'R3 · MANUAL', LENS.x * this.w + 6, LENS.y * this.h + 22, 8.5, b.followed ? AMBER : b.tracking ? GREEN : DIM);
       if (b.followed) for (const [i, j] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) this.line(AMBER, 1.5, x + i * 44, y + j * 34, x + i * 44, y + j * 44, x + i * 34, y + j * 44);
       if (friend) this.crossed(x, y);
       else this.crosshair(b, x, y, color);
@@ -1414,11 +1501,28 @@ export class Hud {
       c.arc(x, y, 86, a - 0.25, a + 0.25);
       c.stroke();
     }
+    for (const e of this.aims) {
+      // Closes while they take aim
+      const a = -Math.PI / 2 - e.angle;
+      const half = 0.1 + 0.3 * (1 - e.age / 1.1);
+      c.strokeStyle = AMBER;
+      c.lineWidth = 2;
+      c.beginPath();
+      c.arc(x, y, 95, a - half, a + half);
+      c.stroke();
+    }
   }
 
   private markers({ battle: b, project, zoom }: HudState): void {
     const { c, w, h } = this;
     const { player } = b;
+    // A scan finds buried mines. They are marked here only, never on the map.
+    if (b.contacts.scanning > 0) for (const m of b.mines) {
+      const p = m.team === 1 && distance2d(m, player.mech) < FIELD.scan ? project({ x: m.x, y: m.y + 0.4, z: m.z }) : null;
+      if (!p) continue;
+      const [x, y] = [p.x * w, p.y * h];
+      this.poly(RED, x, y - 4, x + 4, y, x, y + 4, x - 4, y);
+    }
     for (const o of b.objectives) {
       if (o.state !== 'active' || !o.marker) continue;
       const p = project({ x: o.marker.x, y: b.arena.terrain.height(o.marker.x, o.marker.z) + 16, z: o.marker.z });
@@ -1440,6 +1544,8 @@ export class Hud {
       this.poly(color, x, y, x - 5, y - 8, x + 5, y - 8);
       // Not over the distance above the reticle
       if (Math.abs(x - w / 2) > 46 || Math.abs(y - h / 2) > 60) this.text(`${Math.round(distance2d(player.mech, o.marker))} m`, x, y - 15, 9, color, 'center');
+      // The name stands above the reticle rather than on it
+      if (o.label && !zoom) this.text(o.label, x, Math.abs(x - w / 2) < 100 && Math.abs(y - h / 2) < 90 ? h / 2 - 66 : y - 26, 9, color, 'center', true);
       if (o.step && !zoom) {
         this.text(`${o.step}/${o.steps}`, x, y - 26, 9, color, 'center', true);
       }
@@ -1462,13 +1568,14 @@ export class Hud {
       // Squads that somebody sees: a thin bar for each person that still stands
       const n = standing(s);
       const d = distance2d(s, player.mech);
-      if (!n || (s.team === 1 ? s.seen > 3 : d > 220) || zoom) continue;
+      if (!n || s.aboard || (s.team === 1 ? s.seen > 3 : d > 220) || zoom) continue;
       const p = project({ x: s.x, y: b.arena.terrain.height(s.x, s.z) + 4, z: s.z });
       if (!p || p.x < 0 || p.x > 1) continue;
       const color = s.team === 0 ? BLUE : RED;
       c.globalAlpha = s.team === 0 ? 0.6 : 0.9;
       for (let i = 0; i < n; i++) this.line(color, 1.2, p.x * w + (i - (n - 1) / 2) * 2.6, p.y * h - 4, p.x * w + (i - (n - 1) / 2) * 2.6, p.y * h);
       c.globalAlpha = 1;
+      if (s.team === 1 && b.guarded && s.notice >= CURIOUS) this.text(s.target ? '!' : '?', p.x * w, p.y * h - 8, 10, s.target ? RED : AMBER, 'center', true);
     }
     for (const u of b.units) {
       if (u.player || !alive(u) || (u.team === 0 && distance2d(u.mech, player.mech) > b.radarRange)) continue;
@@ -1533,6 +1640,17 @@ export class Hud {
         c.clip();
         this.poly(tone, x, top - 7, x + 5, top, x, top + 7, x - 5, top);
         c.restore();
+        // What it is doing about it: it sees somebody, or it is looking
+        const ai = u.ai!;
+        if (u.target || ai.search > 0) this.text(u.target ? '!' : '?', x + 12, top + 4, 11, tone, 'center', true);
+        // About to warn the others by radio
+        if (!u.target && ai.word > 0) {
+          c.strokeStyle = AMBER;
+          c.lineWidth = 2;
+          c.beginPath();
+          c.arc(x, top, 11, -Math.PI / 2, -Math.PI / 2 + 6.283 * (1 - ai.word / ALERT.word));
+          c.stroke();
+        }
       }
       if (target) {
         const [a, d] = [size * 0.52, size * 0.56];
@@ -1566,6 +1684,11 @@ export class Hud {
   // ---- Messages ------------------------------------------------------------------------------
 
   /** `above` keeps to the upper edge, so that the ground stays free. */
+  /** The view from above and the tool wheel need the room of the radio: its messages wait and go on afterwards. */
+  private hush(): void {
+    for (const m of this.messages) m.waits = true;
+  }
+
   private radio(above = false): void {
     const { c, w } = this;
     let y = this.inset.top + (above ? 32 : 50);
@@ -1583,14 +1706,18 @@ export class Hud {
       c.fillRect(w / 2 - wide / 2, y - 9, wide, 1.5);
       c.fillRect(w / 2 - wide / 2, y + 27.5, wide, 1.5);
       if (age > 0.18) {
-        this.text(t('GOAL {0} OF {1}', step, steps), w / 2, y + 0.5, 9, AMBER, 'center', true);
+        if (steps > 1) this.text(t('GOAL {0} OF {1}', step, steps), w / 2, y + 0.5, 9, AMBER, 'center', true);
         this.text(words, w / 2, y + 16, size, '#fff', 'center', true);
       }
       c.globalAlpha = 1;
       y += 45;
     }
-    for (const m of this.messages) {
-      c.globalAlpha = Math.min(1, (6.5 - m.age) * 1.5);
+    // Its time runs only while it can be read.
+    const { hint } = this;
+    if (hint.text && !this.messages.length && age >= 5 && (hint.age += this.step) > 7) hint.text = '';
+    const said: Message[] = this.messages.length || !hint.text || age < 5 ? this.messages : [{ text: t(hint.text), age: hint.age, life: 7 }];
+    for (const m of said) {
+      c.globalAlpha = Math.min(1, (m.life - m.age) * 1.5);
       c.font = `11px ${FONT}`;
       // Two lines when the message would run under the target panel.
       const space = Math.min(above ? 480 : 330, (w / 2 - Math.max(this.inset.left, this.inset.right) - (above ? 175 : 200)) * 2);
@@ -1602,6 +1729,8 @@ export class Hud {
       }
       const width = Math.max(...lines.map((l) => c.measureText(l).width)) + 22;
       const height = lines.length * 14 + 4;
+      m.waits = m !== said[0] && y - 9 + height > this.h * 0.43;
+      if (m.waits) break;
       c.fillStyle = 'rgba(2,14,9,.6)';
       c.fillRect(w / 2 - width / 2, y - 9, width, height);
       c.fillStyle = AMBER;

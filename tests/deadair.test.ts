@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import { NO_INPUT, type Battle } from '../src/sim/battle';
+import { defaultLoadout } from '../src/sim/loadout';
+import { alive } from '../src/sim/unit';
+import { DT, missionBattle } from './helpers';
+
+const start = () => missionBattle('deadair', defaultLoadout('kondor'), 1);
+/** Go on without anybody shooting at the player. */
+const wait = (b: Battle, seconds: number, each?: () => void) => {
+  for (let i = 0; i < seconds * 60 && b.phase === 'fighting'; i++) {
+    if (i % 30 === 0) each?.();
+    b.step(NO_INPUT, DT);
+    b.takeEvents();
+  }
+};
+const finish = (b: Battle, ...ids: string[]) => ids.forEach((id) => Object.assign(b.site(id), { worked: b.site(id).time, done: true }));
+const stage = (b: Battle) => b.objectives.filter((o) => o.step).at(-1)!;
+const remove = (b: Battle, tag?: string) => {
+  for (const u of b.hostiles(tag)) if (alive(u)) b.hurt(u, 'ct', 1e5, b.player);
+  for (const s of b.infantry.of(1, tag)) for (const p of s.soldiers) p.down ??= 0;
+};
+/** Everything up to the reactor under the tower, with nobody left */
+const toTheCrater = () => {
+  const b = start();
+  remove(b);
+  finish(b, 'town', 'crest', 'field');
+  wait(b, 3);
+  finish(b, 'battery', 'steam', 'fuel', 'yard', 'reactor');
+  wait(b, 6);
+  finish(b, 'codes');
+  wait(b, 12);
+  expect(stage(b).text).toContain('Hold the crater');
+  return b;
+};
+
+describe('Dead Air', () => {
+  it('every silent relay makes the outposts deafer', () => {
+    const b = start();
+    const reach = [[b.alarmReach, b.wordReach]];
+    for (const id of ['town', 'crest', 'field']) {
+      finish(b, id);
+      wait(b, 0.2);
+      reach.push([b.alarmReach, b.wordReach]);
+    }
+    for (let i = 1; i < 4; i++) for (const k of [0, 1]) expect(reach[i]![k]).toBeLessThan(reach[i - 1]![k]!);
+    expect(b.objective('unheard').state).toBe('done');
+  });
+
+  it('a transmitter stops only when all of its lines are cut', () => {
+    const b = start();
+    remove(b);
+    const wheel = (id: string) => b.arena.buildings.find((x) => x.tag === `mast:${id}`)!;
+    finish(b, 'battery');
+    wait(b, 0.2);
+    expect(wheel('west').idle).toBe(false);
+    finish(b, 'steam', 'reactor');
+    wait(b, 0.2);
+    expect([wheel('west').idle, wheel('north').idle, wheel('east').idle]).toEqual([true, true, false]);
+    // One pylon is as good as the station.
+    b.damageBuilding(b.arena.buildings.find((x) => x.kind === 'pylon' && x.tag === 'line:yard')!, 1e5);
+    finish(b, 'fuel');
+    wait(b, 0.2);
+    expect(wheel('east').idle).toBe(true);
+  });
+
+  it('the crater can be held, and three attacks come', () => {
+    const b = toTheCrater();
+    let most = 0;
+    wait(b, 420, () => {
+      most = Math.max(most, b.hostiles('relief').length);
+      if (b.time % 20 < 0.5) remove(b, 'relief');
+    });
+    expect(most).toBeGreaterThan(6);
+    expect(b.objective('ear').state).toBe('done');
+    expect(stage(b).text).toContain('extraction');
+  });
+
+  it('bringing down the masts ends the attacks', () => {
+    const b = toTheCrater();
+    b.arena.buildings.filter((x) => x.kind === 'transmitter').forEach((x) => b.damageBuilding(x, 1e5));
+    wait(b, 6);
+    expect(b.objective('ear').state).toBe('failed');
+    expect(stage(b).text).toContain('extraction');
+  });
+});

@@ -23,6 +23,8 @@ export const CREW = {
   heal: 11,
   /** Armor that they weld back on each second while the mech stands still, and how much of it they carry */
   repair: 2.2, plates: 170,
+  /** Speed of the last steps to the legs of the mech, and the longest time for them */
+  hop: 13, climb: 2.4,
   /** After this many seconds on the way back they turn up beside the mech, whatever river lies between */
   patience: 22,
 } as const;
@@ -37,6 +39,8 @@ export class Crew {
   private healing = 0;
   private lull = 0;
   private away = 0;
+  /** Seconds since they were told to climb in; the battle counts them as aboard at once */
+  private boarding = 0;
 
   constructor(readonly squad: Squad) {
     this.size = squad.soldiers.length;
@@ -45,6 +49,16 @@ export class Crew {
 
   get count(): number {
     return standing(this.squad);
+  }
+
+  /** Whether the next order to them matters more than any to others: there is work, or they are on foot. */
+  wanted(b: Battle): boolean {
+    return this.count > 0 && (!this.aboard || this.open(b) !== null);
+  }
+
+  /** The place to which they could be sent now */
+  offer(b: Battle): Site | null {
+    return this.count > 0 && this.order !== 'work' ? this.open(b) : null;
   }
 
   get aboard(): boolean {
@@ -86,7 +100,21 @@ export class Crew {
 
   private put(b: Battle, at: Vec2): void {
     Object.assign(this.squad, { x: at.x, z: at.z, route: [] });
-    for (const p of this.squad.soldiers) if (p.down === null) Object.assign(p, { x: at.x + p.dx * 0.6, z: at.z + p.dz * 0.6, y: b.arena.footing(at.x + p.dx * 0.6, at.z + p.dz * 0.6) });
+    for (const p of this.squad.soldiers) if (p.down === null) Object.assign(p, { x: at.x + p.dx * 0.6, z: at.z + p.dz * 0.6, y: b.arena.footing(at.x + p.dx * 0.6, at.z + p.dz * 0.6), inside: false });
+  }
+
+  /** They run to the legs of the mech and are gone one after another; the wounded are carried. */
+  private board(b: Battle, dt: number): void {
+    if (this.squad.soldiers.every((p) => p.inside)) return;
+    this.boarding += dt;
+    const { mech, chassis } = b.player;
+    for (const p of this.squad.soldiers) {
+      const d = distance2d(p, mech);
+      if (this.boarding > CREW.climb || d < chassis.radius + 0.6 || (p.down !== null && this.boarding > 1)) p.inside = true;
+      if (p.inside || p.down !== null) continue;
+      const [x, z] = [p.x + ((mech.x - p.x) / d) * CREW.hop * dt, p.z + ((mech.z - p.z) / d) * CREW.hop * dt];
+      Object.assign(p, { x, z, y: b.arena.footing(x, z), moving: true, heading: Math.atan2(p.x - mech.x, p.z - mech.z), walked: p.walked + (CREW.hop * dt) / 1.7 });
+    }
   }
 
   /** Walk to a place around cliffs and houses. */
@@ -106,6 +134,7 @@ export class Crew {
       this.order = 'aboard';
       squad.x = player.mech.x;
       squad.z = player.mech.z;
+      this.board(b, dt);
       this.tend(b, dt);
       return;
     }
@@ -124,6 +153,7 @@ export class Crew {
     if (this.order === 'work' && this.site) this.work(b, this.site, dt);
     if (this.order === 'come' && !player.mech.airborne && distance2d(squad, player.mech) < CREW.board && Math.abs(player.mech.speed) < 11) {
       squad.aboard = true;
+      this.boarding = 0;
       squad.route = [];
       squad.target = null;
       b.report({ type: 'notice', text: 'TEAM ABOARD' });

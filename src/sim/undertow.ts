@@ -105,11 +105,11 @@ function undertow(): MissionScript {
   const under = (b: Battle) => b.player.mech.y < LEVEL - 8 && !below(b);
   return staged([
     {
-      text: 'Take the harbour', say: 'Their station lies at the bottom of the sea, and this harbour feeds it. The blizzard hides you as well as it hides them. Take it.', marker: around('harbour', HARBOUR), progress: count('harbour'),
+      text: 'Take the harbour', how: 'Destroy the garrison.', say: 'Their station lies at the bottom of the sea, and this harbour feeds it. The blizzard hides you as well as it hides them. Take it.', marker: around('harbour', HARBOUR), progress: count('harbour'),
       done: (b) => left(b, 'harbour') === 0,
     },
     {
-      text: 'Walk down into the sea', say: 'Now walk into the water. Your cabin is tight. Down there bullets and beams lose half of their reach, only torpedoes do not, and you jump higher and fall slowly.', marker: SLIP, delay: 3,
+      text: 'Walk down into the sea', how: 'Take the slipway at the mark into the water.', say: 'Now walk into the water. Your cabin is tight. Down there bullets and beams lose half of their reach, only torpedoes do not, and you jump higher and fall slowly.', marker: SLIP, delay: 3,
       begin(b) {
         for (const x of [-40, 40]) b.addVehicle(0, 'sub', { x, z: 130 }, { tag: 'company' }).ai!.leader = b.player;
       },
@@ -119,7 +119,7 @@ function undertow(): MissionScript {
       },
     },
     {
-      text: 'Cut the cable at three junctions', say: 'A power cable runs along the bottom to the station. Cut it at three junctions, and the turrets at the lock go to sleep.', delay: 9,
+      text: 'Cut the cable at three junctions', how: 'Destroy the three junctions along the cable. The mark shows the nearest one.', say: 'A power cable runs along the bottom to the station. Cut it at three junctions, and the turrets at the lock go to sleep.', delay: 9,
       marker: (b) => intact(b, 'junction').sort((p, q) => distance2d(p, b.player.mech) - distance2d(q, b.player.mech))[0] ?? null, progress: (b) => `${3 - intact(b, 'junction').length}/3`,
       done: (b) => intact(b, 'junction').length === 0,
       after(b) {
@@ -127,24 +127,24 @@ function undertow(): MissionScript {
       },
     },
     {
-      text: 'Get into the station', say: 'The lock lies in front of you. Give both relays power at once, or force it. Inside there is air.', marker: (b) => (intact(b, 'outer').some((x) => !x.open) ? LOCK : { x: LOCK.x, z: -400 }),
+      text: 'Get into the station', how: 'Power both relays with energy weapons at the same time, or force the lock.', say: 'The lock lies in front of you. Give both relays power at once, or force it. Inside there is air.', marker: (b) => (intact(b, 'outer').some((x) => !x.open) ? LOCK : { x: LOCK.x, z: -400 }),
       done: (b) => below(b) && b.player.mech.z < -392,
     },
     {
-      text: 'Clear the dock', say: 'You are in, and you have dry feet. They heard the lock.', marker: around('dock', DOCK), progress: count('dock'), delay: 1,
+      text: 'Clear the dock', how: 'Destroy the guards.', say: 'You are in, and you have dry feet. They heard the lock.', marker: around('dock', DOCK), progress: count('dock'), delay: 1,
       done: (b) => left(b, 'dock') === 0 || b.player.mech.z < -540,
     },
     {
-      text: 'Find a way to the reactor', say: 'The door to the reactor is locked. A panel in the control room in the east opens it. The laboratory in the west has a passage behind a cracked wall.',
+      text: 'Find a way to the reactor', how: 'Panel in the control room in the east, or the cracked wall in the west.', say: 'The door to the reactor is locked. A panel in the control room in the east opens it. The laboratory in the west has a passage behind a cracked wall.',
       marker: (b) => (intact(b, 'heart').some((x) => !x.open) ? CONTROL : HEART),
       done: (b) => below(b) && b.player.mech.z < -668 && Math.abs(b.player.mech.x) < 88,
     },
     {
-      text: 'Destroy the reactor', say: 'That is it. Their guard will not leave it alone, so you will have to talk to him first.', marker: { x: 0, z: -712 }, delay: 1,
+      text: 'Destroy the reactor', how: 'Destroy its guard first, then the reactor.', say: 'That is it. Their guard will not leave it alone, so you will have to talk to him first.', marker: { x: 0, z: -712 }, delay: 1,
       done: (b) => intact(b, 'core').length === 0,
     },
     {
-      text: 'Get out before the station breaks', say: 'The pumps have stopped. Water is coming in, and the hull will not hold for long. Back to the lock!', marker: { x: LOCK.x, z: -310 }, progress: () => clock(pressure), delay: 1,
+      text: 'Get out before the station breaks', how: 'Do not fight. Run back to the lock.', say: 'The pumps have stopped. Water is coming in, and the hull will not hold for long. Back to the lock!', marker: { x: LOCK.x, z: -310 }, progress: () => clock(pressure), delay: 1,
       begin(b) {
         b.dark = true;
         for (const door of ['heart', 'side', 'outer']) b.moveDoors(door, true);
@@ -164,7 +164,7 @@ function undertow(): MissionScript {
       done: (b) => !below(b) && b.player.mech.z > -352,
     },
     {
-      text: 'Destroy the fuel in the submarine pen', say: 'The station is gone. Their boats are not: the pen lies in the east, four fuel tanks. That animal from the trench follows light and noise. It might like the pen.', delay: 3,
+      text: 'Destroy the fuel in the submarine pen', how: 'Four fuel tanks in the east. The animal follows light and noise.', say: 'The station is gone. Their boats are not: the pen lies in the east, four fuel tanks. That animal from the trench follows light and noise. It might like the pen.', delay: 3,
       marker: PEN, progress: (b) => `${4 - intact(b, 'pen').length}/4`,
       begin(b) {
         for (const [x, z] of [[-30, 60], [10, -20]] as const) drive(b.addVehicle(1, 'sub', { x: PEN.x + x, z: PEN.z + z }, { tag: 'boats', sight: 300 }), [{ x: PEN.x - 90, z: PEN.z + 70 }, { x: PEN.x + 10, z: PEN.z + 10 }], 0.4);
@@ -174,7 +174,7 @@ function undertow(): MissionScript {
       done: (b) => intact(b, 'pen').length === 0,
     },
     {
-      text: 'Climb out to the extraction point', say: 'Nothing is left down there that could follow you. Come up in the east, the dropship is on the shore. The storm has not become any better.', marker: PICKUP,
+      text: 'Climb out to the extraction point', how: 'Go up to the shore in the east.', say: 'Nothing is left down there that could follow you. Come up in the east, the dropship is on the shore. The storm has not become any better.', marker: PICKUP,
       begin(b) {
         party(b, ['scout', 'drone', 'drone'], { x: 560, z: 480 }, 'last');
         b.addVehicle(1, 'tank', { x: 470, z: 560 }, { sight: 300 });

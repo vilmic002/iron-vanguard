@@ -369,6 +369,13 @@ export class Sound {
           if (p.gain > 0.06) this.effect('step', 0.5 * p.gain * Math.min(1.3, 0.6 + k * 0.4), p, 1.2 - k * 0.25);
           break;
         }
+        case 'claw': {
+          const p = this.place(e.unit.mech, listener);
+          const k = e.unit.chassis.tons / 60;
+          this.effect(e.last ? 'land' : 'step', (e.unit.silent ? 0.25 : 0.6) * p.gain, p, e.last ? 1.3 : 1.7 - k * 0.5);
+          if (!e.last) this.hiss(2400, 0.12, 0.1 * p.gain, p, 'bandpass');
+          break;
+        }
         case 'land': {
           const p = this.place(e.unit.mech, listener);
           this.effect('land', 0.95 * Math.min(1, e.speed / 14) * p.gain, p);
@@ -405,11 +412,18 @@ export class Sound {
             break;
           }
           if (e.target?.player) this.effect('struck', 0.35 + big * 0.5);
-          if (e.spec.type === 'energy') this.effect('hitBeam', 0.65 * big * p.gain, p);
-          else if (e.spec.shot !== 'bullet' && e.spec.shot !== 'scatter') this.effect('hitBlast', 0.9 * big * p.gain, p);
+          if (e.spec.type === 'energy') {
+            // The melted spot sizzles for a moment.
+            this.effect('hitBeam', 0.65 * big * p.gain, p);
+            this.hiss(5200, 0.2 + big * 0.35, 0.1 * big * p.gain, p, 'highpass', 0.04);
+          } else if (e.spec.shot !== 'bullet' && e.spec.shot !== 'scatter') this.effect('hitBlast', 0.9 * big * p.gain, p);
           else if (e.target) this.effect('hitMetal', 0.35 * p.gain, p);
+          else this.hiss(900, 0.07, 0.12 * p.gain, p);
           break;
         }
+        case 'aiming':
+          if (e.first && e.at.player) this.tones([1180, 1180], 'square', 0.03, 0.06);
+          break;
         case 'rifle': {
           const p = this.place(e.from, listener);
           if (this.timers.rifle > 0 || p.gain < 0.08) break;
@@ -467,6 +481,16 @@ export class Sound {
           if (e.what === 'fire') this.hiss(2600, 0.35, 0.3, HERE, 'bandpass');
           else if (e.what === 'hit') this.effect('land', 0.45 * Math.max(0.3, p.gain), p, 1.7);
           else if (e.what === 'back') this.hiss(1900, 0.5, 0.14, HERE, 'bandpass');
+          else if (e.what === 'tight') {
+            // The cable cracks like a whip, and the winch howls.
+            this.effect('land', 0.2 + e.force * 0.3, HERE, 1.5);
+            this.tone('sawtooth', 210, 70, 0.28, 0.05 + e.force * 0.11);
+            this.tone('sawtooth', 120, 220 + e.force * 240, 0.5 + e.force, 0.05, 0, 0.05);
+            this.hiss(900, 0.6 + e.force, 0.22, HERE, 'bandpass', 0.05);
+          } else if (e.what === 'slam') {
+            this.effect('land', 0.6 + e.force * 0.6, HERE, 0.8);
+            this.hiss(420, 0.7, 0.2 + e.force * 0.25, HERE, 'lowpass');
+          } else if (e.what === 'drag') this.hiss(260, 0.4, 0.3 * p.gain, p, 'lowpass');
           else this.tone('sine', 2100, 1500, 0.16, 0.05 * p.gain, p.pan);
           break;
         }
@@ -565,7 +589,12 @@ export class Sound {
           break;
         }
         case 'deviceOver':
-          if (!e.unit.player) break;
+          if (!e.unit.player) {
+            // Somebody shows itself nearby.
+            const p = this.place(e.unit.mech, listener);
+            if (e.device === 'cloak' && p.gain > 0.05) this.hiss(3200, 0.7, 0.5 * p.gain, p, 'bandpass');
+            break;
+          }
           if (e.device === 'cloak') this.shimmer(false);
           else if (e.device === 'shield') this.tone('sine', 420, 80, 0.5, 0.14);
           break;
@@ -580,6 +609,9 @@ export class Sound {
           break;
         case 'silent':
           this.tone('sine', e.on ? 380 : 90, e.on ? 90 : 380, 0.6, 0.14);
+          break;
+        case 'warned':
+          this.tones([700, 700, 700], 'square', 0.025, 0.07);
           break;
         case 'spotted':
           this.tones([1500, 1500, 1950], 'square', 0.04, 0.07);

@@ -16,7 +16,8 @@ describe('third round of changes', () => {
       const shot = drop(b.arena, MISSIONS.canyon, 10, t);
       const ground = b.arena.terrain.height(MISSIONS.canyon.start.x, MISSIONS.canyon.start.z);
       expect(ground + shot.mech.y + 10).toBeLessThan(shot.ship.y);
-      expect(Math.hypot(shot.mech.x - shot.ship.x, shot.mech.z - shot.ship.z)).toBeLessThan(4);
+      // It hangs on a long frame and sways with the ship.
+      expect(Math.hypot(shot.mech.x - shot.ship.x, shot.mech.z - shot.ship.z)).toBeLessThan((shot.ship.y - ground - shot.mech.y) * 0.25);
     }
   });
 

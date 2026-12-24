@@ -86,6 +86,8 @@ export interface Building extends Vec3 {
   kind: BuildingKind;
   name: string;
   turned: boolean;
+  /** Pulled at its top it leans that way */
+  lean?: { x: number; z: number; angle: number };
   yaw: number;
   cos: number;
   sin: number;
@@ -176,7 +178,7 @@ export class Arena {
   private rays = 0;
   private readonly navSize: number;
   /** Side of a square of the path finding: smaller in the narrow streets of a city */
-  private readonly nav: number;
+  readonly nav: number;
   private open: Uint8Array | null = null;
   private fields = new Map<string, { at: number; cell: number; dist: Uint16Array; queue: Int32Array | null }>();
 

@@ -11,7 +11,7 @@ export type ToolId = 'sneak' | 'lamp' | 'hook' | 'ammo' | SupportId | DeviceId;
 const short = (name: string, text: string) => ({ name, text });
 /** Name and a few words for the wheel */
 export const TOOLS: Record<ToolId, { name: string; text: string }> = {
-  sneak: short('SNEAK', 'Crouch and walk quietly, again to stand up'),
+  sneak: short('SNEAK', 'Crouch behind cover. Slow steps are quiet anyway'),
   lamp: short('HEADLIGHT', 'On and off. Guards see you from farther away'),
   hook: short('CABLE', 'Climb, drag blocks, pull enemies and towers down'),
   ammo: short('AMMUNITION', 'Next kind for cannons, rockets and mortars'),
