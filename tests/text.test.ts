@@ -22,6 +22,12 @@ describe('texts', () => {
   it('every radio message is recorded or waits for its recording', () => {
     const source = ['missions', 'battle', 'highwater', 'dustline', 'crucible', 'undertow', 'divided', 'deadair', 'longhaul', 'candles', 'lastlight', 'lance', 'proving'].map((f) => readFileSync(`src/sim/${f}.ts`, 'utf8')).join('');
     const said = [...source.matchAll(/(?:radio\(|say: |gives: |confirm\(b, |settle\(b, units, '\w+', |(?:move|push|attack): )'((?:[^'\\]|\\.)+)'/g)].map((m) => m[1]!.replace("\\'", "'"));
+    // Lines chosen by a condition: `radio(x ? 'a' : 'b')` and `say: (b) => (x ? 'a' : 'b')`, also over several lines
+    for (const l of source.split('\n')) {
+      if (!/radio\(|once\(|say: |^\s+[?:] '/.test(l)) continue;
+      const rest = l.replace(/(?:how|text): '(?:[^'\\]|\\.)*'/g, '');
+      said.push(...[...rest.matchAll(/'((?:[^'\\]|\\.)+)'/g)].map((m) => m[1]!.replace(/\\'/g, "'")).filter((s) => !s.includes('{') && /^[A-Z].* .*[.!?]$/.test(s)));
+    }
     expect(said.length).toBeGreaterThan(15);
     // unrecorded.json lists the lines that wait for the next run of scripts/voice.py; until then they are only shown.
     expect(said.filter((s) => !WAITING.includes(s) && !(s in LINES))).toEqual([]);

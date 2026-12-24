@@ -18,9 +18,9 @@ const DAIS = 6;
 type ShipId = 'tallow' | 'wick' | 'taper';
 interface Pad extends Vec2 { id: ShipId; name: string; /** Seconds on its clock in the beginning */ clock: number; /** Where its power comes from */ pump: Vec2; /** Where the tower stands from which it is fuelled */ tower: Vec2 }
 const PADS: readonly Pad[] = [
-  { id: 'tallow', name: 'Tallow', x: -520, z: -40, clock: 330, pump: { x: -700, z: 130 }, tower: { x: -552, z: -40 } },
-  { id: 'wick', name: 'Wick', x: 20, z: -580, clock: 640, pump: { x: 220, z: -740 }, tower: { x: 52, z: -580 } },
-  { id: 'taper', name: 'Taper', x: 600, z: -150, clock: 760, pump: { x: 820, z: -20 }, tower: { x: 632, z: -150 } },
+  { id: 'tallow', name: 'Tallow', x: -520, z: -40, clock: 400, pump: { x: -700, z: 130 }, tower: { x: -552, z: -40 } },
+  { id: 'wick', name: 'Wick', x: 20, z: -580, clock: 700, pump: { x: 220, z: -740 }, tower: { x: 52, z: -580 } },
+  { id: 'taper', name: 'Taper', x: 600, z: -150, clock: 820, pump: { x: 820, z: -20 }, tower: { x: 632, z: -150 } },
 ];
 const [TALLOW, WICK, TAPER] = PADS as [Pad, Pad, Pad];
 /** How fast the clocks run: as long as nobody has raised the alarm, after that, and with the power of a pad cut */
@@ -164,6 +164,8 @@ function threeCandles(): MissionScript {
           once(b, 'cut', 'Its pumps are running on batteries now. The clock is not stopped, but it has become very slow.');
         }
         s.left -= dt * (b.alarms ? RATE.loud : RATE.quiet) * (cut ? RATE.dark : 1);
+        // The others are waiting for Tallow to be out of the way.
+        if (id !== 'tallow' && of('tallow').state === 'waiting') s.left = Math.max(s.left, 180);
         s.rig.thrust = Math.max(0, Math.min(0.3, (9 - s.left) / 20));
         if (s.left > 0) continue;
         s.state = 'lifting';
@@ -244,7 +246,9 @@ function threeCandles(): MissionScript {
       missed: () => of('tallow').state === 'lifting' || of('tallow').state === 'gone',
       after(b) {
         b.settle('tallow', of('tallow').state === 'burnt' ? 'done' : 'failed');
-        if (of('tallow').state === 'burnt') b.radio('That was one candle. They will have seen that on Maren.');
+        // Whoever has got this far has time for one of the other two, however long it took.
+        for (const s of ships) if (s.state === 'waiting') s.left = Math.max(s.left, 300);
+        b.radio(of('tallow').state === 'burnt' ? 'That was one candle. They will have seen that on Maren. The shock has stopped the other two clocks, and they are counting again from five minutes.' : 'The other two have to wait until the smoke has gone. You have five minutes, not more.');
       },
     },
     {
@@ -291,8 +295,8 @@ function threeCandles(): MissionScript {
         next = b.time + 10;
         if (choice === 'korrova') {
           const from = { x: WICK.x - 6, z: WICK.z + 66 };
-          korrova = mech(b, 'kolos', from, { armor: 1.15, skill: 0.6, sight: 2000, tag: 'korrova', name: 'Colonel Korrova' });
-          for (const s of [-1, 1]) mech(b, 'rys', { x: from.x + s * 34, z: from.z + 14 }, { armor: 0.95, skill: 0.5, sight: 2000, tag: 'korrova', name: 'Colonel\'s guard' });
+          korrova = mech(b, 'kolos', from, { armor: 1, skill: 0.55, sight: 2000, tag: 'korrova', name: 'Colonel Korrova' });
+          for (const s of [-1]) mech(b, 'rys', { x: from.x + s * 34, z: from.z + 14 }, { armor: 0.9, skill: 0.45, sight: 2000, tag: 'korrova', name: 'Colonel\'s guard' });
         } else if (choice === 'people') {
           Object.assign(engine(b), { hp: 700, maxHp: 700, team: 0 });
           for (let i = 0; i < 6; i++) {
@@ -304,9 +308,9 @@ function threeCandles(): MissionScript {
       },
       update(b, dt) {
         if (choice === 'korrova') {
-          if (wave === 0 && korrova && (!alive(korrova) || b.time > next + 50)) {
+          if (wave === 0 && korrova && (!alive(korrova) || b.time > next + 90)) {
             wave++;
-            if (alive(korrova)) send(b, 'west', ['heli', 'heli'], 'korrova');
+            if (alive(korrova)) send(b, 'west', ['heli', 'scout'], 'korrova');
           }
           return;
         }
@@ -355,8 +359,8 @@ function threeCandles(): MissionScript {
     mend: 0.3,
     start(b) {
       b.guarded = true;
-      b.alarmReach = 480;
-      b.wordReach = b.past.masts === 'down' ? 200 : 300;
+      b.alarmReach = 370;
+      b.wordReach = b.past.masts === 'down' ? 170 : 240;
       b.addCrew();
       lights = new Searchlights(b.arena);
       for (const p of PADS) b.addSite(`pump:${p.id}`, `${p.name.toUpperCase()} POWER`, { x: p.pump.x, z: p.pump.z + 21 }, 8);
@@ -373,7 +377,7 @@ function threeCandles(): MissionScript {
       drive(mech(b, 'rys', { x: 0, z: 110 }, { armor: 0.9, skill: 0.4, sight: 240, tag: 'yard' }), [{ x: 10, z: 20 }, { x: -140, z: 10 }, { x: -60, z: -160 }, { x: 150, z: -150 }], 0.26);
       b.addSquad(1, { x: 80, z: 40 }, { tag: 'yard' });
       // Tallow: soldiers who carry crates, and a gun carrier
-      for (const [x, z] of [[-40, 66], [30, 60]] as const) b.addSquad(1, { x: TALLOW.x + x, z: TALLOW.z + z }, { tag: 'tallow' });
+      for (const [x, z] of [[-40, 66]] as const) b.addSquad(1, { x: TALLOW.x + x, z: TALLOW.z + z }, { tag: 'tallow' });
       b.addVehicle(1, 'flak', { x: TALLOW.x + 66, z: TALLOW.z + 40 }, { tag: 'tallow', sight: 260 });
       post(mech(b, 'sakal', { x: TALLOW.x - 10, z: TALLOW.z + 92 }, { armor: 0.95, skill: 0.45, sight: 270, tag: 'tallow' }));
       patrol(b, 'tank', ring(TALLOW, 126), 0.25, 'tallow');

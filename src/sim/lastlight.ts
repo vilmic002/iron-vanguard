@@ -34,6 +34,9 @@ const POSTS: readonly Post[] = [
 const FROM = { west: { x: -840, z: 40 }, east: { x: 840, z: 10 }, south: { x: 130, z: 830 }, north: { x: 60, z: -800 } } as const;
 type Side = keyof typeof FROM;
 
+/** The way from the ship up to the northern guns, and on to the hills */
+const CLIMB = [{ x: -110, z: 0, level: LEVEL }, { x: -205, z: -140, level: 26 }, { x: -170, z: -270, level: 42 }, { x: 10, z: -334, level: 44 }, { x: 60, z: -640, level: 58 }, { x: 60, z: -800, level: 58 }];
+
 const LAND: Works = {
   rooms: [],
   mouth: 0,
@@ -51,6 +54,13 @@ const LAND: Works = {
     const side = smoothstep(0.12, 0.5, -dz / r);
     const wave = Math.sin(Math.atan2(dx, -dz) * 5) * 10;
     h += 15 * side * (smoothstep(172, 184, r + wave) + smoothstep(264, 278, r + wave) + smoothstep(372, 392, r - wave));
+    // The ore carriers have left a way up over the terraces.
+    for (let i = 1; i < CLIMB.length; i++) {
+      const [p, q] = [CLIMB[i - 1]!, CLIMB[i]!];
+      const t = clamp(((x - p.x) * (q.x - p.x) + (z - p.z) * (q.z - p.z)) / ((q.x - p.x) ** 2 + (q.z - p.z) ** 2), 0, 1);
+      const off = Math.hypot(x - p.x - (q.x - p.x) * t, z - p.z - (q.z - p.z) * t);
+      h += (p.level + (q.level - p.level) * t - h) * (1 - smoothstep(20, 34, off));
+    }
     // What came out of it lies in long heaps in the south: the outer line.
     for (const [px, pz, yaw, long, high] of [[-190, 236, 0.35, 74, 24], [176, 252, -0.3, 80, 26], [-20, 420, 0.05, 90, 20], [-372, 40, 1.35, 60, 20], [384, 0, -1.4, 66, 22]] as const) {
       const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
@@ -63,7 +73,7 @@ const LAND: Works = {
 
 const PLACES: Flat[] = [
   { ...START, radius: 56, level: 44 }, { x: 60, z: 300, radius: 34, level: 16 }, { x: 0, z: 90, radius: 60, level: LEVEL },
-  { x: -262, z: 94, radius: 44, level: 20 }, { x: 272, z: 74, radius: 44, level: 20 }, { x: 10, z: -334, radius: 44, level: 44 }, { x: -205, z: -140, radius: 30, level: 24 },
+  { x: -262, z: 94, radius: 44, level: 20 }, { x: 272, z: 74, radius: 44, level: 20 }, { x: 10, z: -334, radius: 44, level: 44 }, { x: -205, z: -140, radius: 30, level: 26 },
   { ...FROM.west, radius: 40, level: 20 }, { ...FROM.east, radius: 40, level: 20 }, { ...FROM.north, radius: 40, level: 58 }, { x: -170, z: -270, radius: 26, level: 42 },
 ];
 const ROADS: Road[] = [[0, 1], [1, 2], [2, 3], [2, 4], [2, 6], [6, 10], [10, 5], [5, 9], [3, 7], [4, 8]];
@@ -85,7 +95,7 @@ const BUILDINGS: BuildingSpec[] = [
   at('rampart', -78, 128, { team: 0, wide: 0.8, tall: 0.4, yaw: 0.35 }), at('rampart', 82, 134, { team: 0, wide: 0.8, tall: 0.4, yaw: -0.35 }), at('crates', -40, 104), at('crates', 44, 100, { turned: true }), at('shed', -150, 70), at('console', 60, 92, { tag: 'bay:light' }),
   // The outer posts
   ...POSTS.flatMap(({ site }) => [at('bunker', site.x, site.z - 24, { team: 0, wide: 0.6 }), at('watch', site.x + (site.x < 0 ? 26 : -26), site.z + 26, { team: 0 })]),
-  at('rampart', -310, 96, { team: 0, turned: true, wide: 0.9, tall: 0.45 }), at('rampart', 322, 74, { team: 0, turned: true, wide: 0.9, tall: 0.45 }), at('rampart', 10, -376, { team: 0, wide: 0.9, tall: 0.45 }),
+  at('rampart', -310, 96, { team: 0, turned: true, wide: 0.9, tall: 0.45 }), at('rampart', 322, 74, { team: 0, turned: true, wide: 0.9, tall: 0.45 }), at('rampart', 66, -384, { team: 0, wide: 0.8, tall: 0.45 }), at('rampart', -46, -384, { team: 0, wide: 0.8, tall: 0.45 }),
   // On the plain
   at('ruin', 20, 660, { wide: 0.6, tall: 0.4 }), at('ruin', -260, 520, { wide: 0.6, tall: 0.5, turned: true }), at('dome', 330, 620, { wide: 0.5, tall: 0.5 }), at('ruin', -620, 150, { wide: 0.6, tall: 0.5 }), at('ruin', 620, 110, { wide: 0.6, tall: 0.5 }),
   ...[0, 1, 2, 3].map((i) => at('pylon', 150 - i * 6, 740 - i * 150, { yaw: 0.05 })), at('wagon', 210, 560, { yaw: 0.7 }), at('wagon', 232, 538, { yaw: 1 }), at('dome', -480, -60, { wide: 0.6, tall: 0.6 }), at('cooler', 520, -90, { tall: 0.8 }),
@@ -195,12 +205,16 @@ function lastLight(): MissionScript {
   return staged([
     {
       text: 'Go down to the freighter', marker: FOOT, how: 'Go to the mark. The ship is at the bottom of the pit.',
-      say: (b) => `There she is, in the pit. She is sixty years old, she has carried ore all her life, and she is the only ship on Verdigris that is ours. ${b.past.candle === 'people' ? 'The people from Taper are already in the hold, and some of them have asked for rifles.' : 'Everybody from the mine is already in the hold.'} ${b.past.harvester === 'fuel' ? 'The fuel from the harvester is in her tanks. That is almost a third.' : 'Her tanks are empty.'} Come down, before the others do.`,
+      say: 'There she is, in the pit. She is sixty years old, she has carried ore all her life, and she is the only ship on Verdigris that is ours. Come down, before the others do.',
       begin(b) {
         rig = rigOf(b.arena, 'freighter');
         fuel = b.past.harvester === 'fuel' ? AHEAD : 0;
       },
       progress: () => `fuel ${Math.round(fuel * 100)} %`,
+      update(b) {
+        if (b.time > 14) once(b, 'hold', b.past.candle === 'people' ? 'The people from Taper are already in the hold, and some of them have asked for rifles.' : 'Everybody from the mine is already in the hold.');
+        if (b.time > 24) once(b, 'tanks', b.past.harvester === 'fuel' ? 'The fuel from the harvester is in her tanks. That is almost a third.' : 'Her tanks are empty, and the pumps have not run since the war.');
+      },
       done: (b) => near(b, SHIP, 260),
     },
     {
@@ -335,12 +349,12 @@ function lastLight(): MissionScript {
 
 export const LASTLIGHT: MissionDef = {
   id: 'lastlight', name: 'Last Light', place: 'Verdigris, the mine', type: 'Last stand', biome: 'verdigris', threat: 5, pay: 5_400_000,
-  brief: 'An old ore freighter at the bottom of the pit is the only way off Verdigris. It needs fuel and time, and the Directorate will give it neither. Wake the guns, keep the pumps running, and fall back towards the ship. When its engines are hot, nobody will come for you: you have to walk up that ramp yourself.',
+  brief: 'An old freighter at the bottom of the pit is the only way off Verdigris. It needs fuel and time. Wake the guns, keep the pumps running, and when its engines are hot, walk up that ramp yourself: nobody will come for you.',
   goals: ['Go down to the freighter', 'Wake the guns before they come', 'Hold them off until the tanks are full', 'Hold the ramp', 'Walk up the ramp before it closes', 'Bonus: keep all three pumps running', 'Bonus: wake all three gun posts'],
   echo: (c) => [
     ...(c.harvester === 'fuel' ? ['The fuel of the harvester is in the tanks, but its siege guns still shoot.'] : c.harvester === 'scrap' ? ['The harvester is scrap: no siege guns, and no fuel either.'] : []),
-    ...(c.candle === 'people' ? ['The people from Taper hold the walls with you. Korrova is still out there.'] : c.candle === 'korrova' ? ['Korrova is our prisoner. Nobody leads the last attack.'] : []),
-    ...(c.masts === 'down' ? ['The transmitters are down: no gunships.'] : c.masts === 'listening' ? ['We listen to their network: you hear where they come from before they arrive.'] : []),
+    ...(c.candle === 'people' ? ['The people from Taper fight with you. Korrova is still out there.'] : c.candle === 'korrova' ? ['Korrova is our prisoner. Nobody leads the last attack.'] : []),
+    ...(c.masts === 'down' ? ['The transmitters are down: no gunships.'] : c.masts === 'listening' ? ['We listen in: you know where they come from.'] : []),
   ],
   start: START, heading: 0.08, wingman: null, seed: 58, size: 2016, ease: 0.5, route: [{ x: 60, z: 300 }, FOOT],
   flats: PLACES, roads: ROADS, works: LAND, buildings: BUILDINGS,

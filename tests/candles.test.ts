@@ -45,7 +45,7 @@ describe('Three Candles', () => {
     const foot = r.y;
     wait(b, 200);
     expect(r.y).toBe(foot);
-    wait(b, 370);
+    wait(b, 480);
     expect(r.y).toBeGreaterThan(foot + 200);
     expect(b.objectives.find((o) => o.id === 'tallow')!.state).toBe('failed');
     expect(stage(b).text).toBe('Korrova, or the people');
@@ -58,7 +58,7 @@ describe('Three Candles', () => {
       remove(b);
       put(b, 40, 560);
       if (i) strike(b, 'line:tallow');
-      wait(b, 570);
+      wait(b, 680);
       return rigOf(b.arena, 'tallow').y;
     });
     expect(plain).toBeGreaterThan(200);

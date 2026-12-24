@@ -78,6 +78,11 @@ const [w = 874, h = 402, side = 62, bottom = 21] = process.argv.slice(2).map(Num
     };
     menus.open('title'); each('title');
     menus.open('missions'); each('missions');
+    // Everything that earlier decisions can add to a briefing
+    for (const choices of [{ masts: 'listening', harvester: 'fuel', candle: 'people' }, { masts: 'down', harvester: 'scrap', candle: 'korrova' }]) {
+      Object.assign(save, { choices });
+      menus.open('campaign'); each(`campaign ${choices.masts}`);
+    }
     const { tiles } = menus;
     for (const m of save.squad) m.on = true;
     for (const id of tiles) (menus.mission = id), menus.open('brief', -1), look(`brief ${id}`), walk(`brief ${id}`);

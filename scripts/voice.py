@@ -22,6 +22,10 @@ sound += (root / 'main.ts').read_text()
 orders = set(re.findall(r"(?:confirm\(b, |settle\(b, units, '\w+', |(?:move|push|attack): )" + quoted, (root / 'sim/lance.ts').read_text()))
 orders |= set(re.findall(r'radio\(' + quoted + r", 'wing'\)", battle))
 command = set(re.findall(r'(?:radio\(|say: |gives: )' + quoted, missions + battle)) - orders
+# Lines chosen by a condition, also over several lines; the same rule stands in tests/text.test.ts.
+for l in (missions + battle).splitlines():
+    if re.search(r"radio\(|once\(|say: |^\s+[?:] '", l):
+        command |= {s for s in re.findall(quoted, re.sub(r"(?:how|text): '(?:[^'\\]|\\.)*'", '', l)) if '{' not in s and re.match(r'[A-Z].* .*[.!?]$', s)} - orders
 command.add('The first opponent is entering the arena.')
 computer = {c for l in sound.splitlines() if 'say(' in l or 'warn(' in l for c in re.findall(quoted, l) if re.match('[A-Z][a-z]+ [^:]*$', c)}
 

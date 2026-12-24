@@ -35,13 +35,16 @@ export const deadair: Solve = {
   'Hold the crater': (b) => b.arena.buildings.filter((x) => x.kind === 'transmitter').forEach((x) => b.damageBuilding(x, 1e5)),
 };
 
-/** The pilot shoots at the belts until they are gone; it knows nothing of decks and bridges, those are in longhaul.test.ts. */
-export const longhaul: Solve = { 'blow it up': quietly('fuel') };
+/** The pilot aims at buildings only when nobody else is there, and the harvester never waits for that. Deck and bridge are tried in longhaul.test.ts. */
+export const longhaul: Solve = { 'Stop the harvester': unlock('track'), 'blow it up': quietly('fuel') };
 export const candles: Solve = {
-  // It would stay beside the ship and burn with it.
-  'Korrova, or': (b) => move(b, 40, -440),
+  // Somebody who has listened to the radio cuts the power first.
+  'Destroy Tallow': unlock('line:tallow'),
+  // It fights the guards of the pad for longer than the clock runs. The other choice is tried in candles.test.ts.
+  'Korrova, or': quietly('clamps'),
 };
-export const lastlight: Solve = {};
+// It is still behind somebody a long way off when the ramp opens.
+export const lastlight: Solve = { 'Walk up the ramp': (b) => move(b, 0, 110) };
 
 export const highwater: Solve = {
   'across the river': (b) => move(b, 70, 510),

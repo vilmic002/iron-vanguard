@@ -73,7 +73,7 @@ export function autoplay(b: Battle, limit: number, look?: () => void, solve: Sol
       ai.zone = { west: Math.min(from.x, marker.x) - r, east: Math.max(from.x, marker.x) + r, north: Math.min(from.z, marker.z) - r, south: Math.max(from.z, marker.z) + r };
     }
     const key = Object.keys(solve).find((k) => aim.includes(k) && !solved.has(k));
-    if (key && ((marker && distance2d(marker, b.player.mech) < 45) || /destroy|bring down/i.test(aim) || b.time - since > 45 || (marker && b.time - since > 3 && b.arena.pathLength('solve', b.player.mech, marker, b.time) === null))) {
+    if (key && ((marker && distance2d(marker, b.player.mech) < 45) || /destroy|bring down|up the ramp/i.test(aim) || b.time - since > 45 || (marker && b.time - since > 3 && b.arena.pathLength('solve', b.player.mech, marker, b.time) === null))) {
       solved.add(key);
       solve[key]!(b);
       b.arena.invalidatePaths();

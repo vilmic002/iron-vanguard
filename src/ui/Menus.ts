@@ -533,7 +533,7 @@ export class Menus {
       ['Won', done ? `${done}×` : t('not yet')],
     ].map(([k, v]) => `<span><small>${t(k!)}</small>${v}</span>`).join('');
     return `${this.tabs('missions')}<div class="atlas"><div class="tiles${area ? ' area' : ''}">${cards}</div><article><div class="photo" style="background-image:url(${photo(this.mission)})"><small>${t(m.type)}</small><h2>${t(m.name)}</h2><span>${t(m.place)}</span></div>`
-      + `<div class="facts">${facts}</div><p>${t(m.brief)}</p></article></div>${this.keys([[Btn.B, 'Back', () => this.back()]])}`;
+      + `<div class="facts">${facts}</div><p>${t(m.brief)}</p>${(m.echo?.(save.choices) ?? []).map((line) => `<p class="echo">${t(line)}</p>`).join('')}</article></div>${this.keys([[Btn.B, 'Back', () => this.back()]])}`;
   }
 
   private brief(): string {

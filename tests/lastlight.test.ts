@@ -79,7 +79,7 @@ describe('Last Light', () => {
     expect(helped.infantry.of(0, 'ours').length).toBe(b.infantry.of(0, 'ours').length + 3);
     remove(b);
     put(b, -250, 96);
-    wait(b, 16);
+    wait(b, 24);
     expect(awake(b)).toBe(3);
   }, 60_000);
 });
