@@ -70,7 +70,7 @@ Hotové, na iPhone ešte neskúšané:
 - [ ] nahrať hlasy: hlášky v `tests/unrecorded.json` (dve z výcviku a všetky z nových misií) sa zatiaľ iba zobrazujú; stačí spustiť `scripts/voice.py`
 - [ ] neskôr: riadená strela, korisť z vyradených mechov, pasívny štít, pilot mimo stroja
 - [ ] ďalší smer nie je uzavretý: skôr menšie priestory; predtým sa zvažovali väčšie bitky proti ľuďom, frakcie, misie v tyle a obsadzovanie základní
-- [ ] kampaň, v ktorej misie na seba nadväzujú a majú následky
+- [ ] kampaň, v ktorej misie na seba nadväzujú a majú následky; návrh rámca a prvej oblasti je v `docs/kampan.md`
 - [ ] vyváženie starších misií; vzorom je Timberline na Hard: ťažká, ale dobrá
 - [ ] prejsť na iPhone Silent Valley a Night Shift po prestavbe mapy mesta
 - [ ] natívna appka cez Capacitor (vyžaduje Mac, odložené)
