@@ -13,6 +13,7 @@ Každý má vlastnú session a vetvu `claude/…`. Pred začiatkom si pozri `git
 
 - Drž sa svojej oblasti. Ak potrebuješ zmeniť cudziu, povedz to najprv používateľovi.
 - `src/main.ts`, `src/i18n.ts`, `src/sim/battle.ts` a `PLAN.md` menia všetci: rob v nich malé zásahy a neupravuj, čo s úlohou nesúvisí.
+- Používateľ si skúšobnú verziu vyberá zo zoznamu na iPhone a názvy vetiev mu nič nehovoria. Pred každým pushom vetvy, ktorú má skúšať, daj do posledného commitu dva riadky po slovensky: `Test-Name: Zbrane: rotačný laser` (čo to je, najviac 48 znakov, inak ako ostatné v zozname) a `Test-What: Workshop, Condor, laser do ramena, potom Proving ground` (kde to v hre nájde). Číta ich `scripts/previews.mjs`, platí najnovší. Pri odovzdaní napíš používateľovi presne ten istý názov.
 - Z `main` sa zverejňuje jediná verzia hry, ktorú používateľ skúša na iPhone. Nasadzuj len na jeho pokyn. Predtým zlúč aktuálny `main` do svojej vetvy a spusti `npm test` a `npm run build`. Nikdy nepoužívaj force push do `main`.
 
 ## Inteligencia jednotiek
