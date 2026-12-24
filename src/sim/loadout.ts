@@ -114,19 +114,21 @@ export function install(l: Loadout, at: string, id: WeaponId | null): Loadout {
 }
 
 /** Width of a gun for each of its cells when several of them share a hardpoint, and height of a launcher */
-export const LANE = 0.42;
-const BAND = 0.5;
+export const LANE = 0.36;
+export const BAND = 0.42;
+/** Launchers stand on the shoulder: the more of them, the taller their box. */
+export const floorOf = (h: Hardpoint): number => h.at.y - h.size * 0.25;
 
-/** Every weapon in a hardpoint and where it is attached: guns side by side, launchers on top of each other. Together they are in its middle. */
+/** Every weapon in a hardpoint and where it is attached: guns side by side, launchers on top of each other. Guns together are in its middle. */
 export function fitted(h: Hardpoint, weapons: Loadout['weapons']): { place: string; id: WeaponId; at: Vec3 }[] {
   const list = placesOf(h.id).flatMap((p) => (weapons[p] ? [{ place: p, id: weapons[p] }] : []));
-  if (list.length === 1) return [{ ...list[0]!, at: h.at }];
+  if (list.length === 1 && h.type !== 'missile') return [{ ...list[0]!, at: h.at }];
   // From the upper end or from the left, in cells
   let from = -cells(list.map((w) => w.id)) / 2;
   return list.map((w) => {
     const middle = from + WEAPONS[w.id].size / 2;
     from += WEAPONS[w.id].size;
-    return { ...w, at: h.type === 'missile' ? { ...h.at, y: h.at.y - middle * BAND } : { ...h.at, x: h.at.x + middle * LANE } };
+    return { ...w, at: h.type === 'missile' ? { ...h.at, y: floorOf(h) + (cells(list.map((o) => o.id)) / 2 - middle) * BAND } : { ...h.at, x: h.at.x + middle * LANE } };
   });
 }
 

@@ -1,6 +1,6 @@
 import type { BufferGeometry } from 'three';
 import type { Chassis, ChassisId, VehicleId } from '../sim/chassis';
-import { LANE, fitted, type Loadout } from '../sim/loadout';
+import { BAND, LANE, fitted, floorOf, type Loadout } from '../sim/loadout';
 import { inside } from '../sim/sets';
 import { VEHICLE_WEAPONS } from '../sim/unit';
 import { weapon } from '../sim/weapons';
@@ -133,7 +133,8 @@ function legs(c: Chassis, p: Paint): Pick<MechParts, 'hips' | 'thigh' | 'shin' |
   return { hips: hips.build(), thigh: thigh.build(), shin: shin.build(), foot: foot.build() };
 }
 
-type Torso = (b: ShapeBuilder, g: ShapeBuilder, p: Paint) => void;
+/** `armed` tells whether a launcher stands on that shoulder */
+type Torso = (b: ShapeBuilder, g: ShapeBuilder, p: Paint, armed: (side: number) => boolean) => void;
 /** `bare` is an arm whose forearm makes way for a weapon */
 type Arm = (b: ShapeBuilder, side: number, p: Paint, bare: boolean) => void;
 const GLASS = 0xd07a1c;
@@ -206,7 +207,7 @@ const TORSO: Record<string, Torso> = {
     g.box(0.7, 0.17, 0.12, [0, 3.12, -1.75], { color: GLASS, rot: [0.3, 0, 0], bevel: 0.04 });
   },
   // A gun platform: long fuselage with a framed glasshouse, launchers on shrouds beside it
-  kondor(b, g, p) {
+  kondor(b, g, p, armed) {
     b.box(1.9, 0.9, 1.8, [0, 0.5, 0.1], { color: DARK })
       .hull(2.7, [[-3.5, 1.35], [-3.35, 1.78], [-1.9, 2.7], [-0.2, 3.3], [1.6, 3.15], [2.5, 2.4], [2.3, 1.25], [0.6, 0.8], [-2.3, 0.92]], 0, { color: p.main, nose: 0.4, tail: 0.9, crown: 0.74 })
       .hull(1.15, [[-3.3, 1.3], [-2.2, 1.0], [0.6, 0.55], [-1.9, 0.5]], 0, { color: p.second, nose: 0.55 })
@@ -215,10 +216,10 @@ const TORSO: Record<string, Torso> = {
       .cylinder(0.05, 2.2, [0.5, 4.5, 1.6], { color: METAL, sides: 5 }).cylinder(0.04, 1.5, [0.72, 4.2, 1.7], { color: METAL, sides: 5 });
     for (const s of [-1, 1]) {
       b.hull(1.35, [[-1.15, 1.3], [-0.95, 2.7], [-0.4, 3.35], [1.0, 3.45], [1.75, 2.7], [1.6, 1.2]], s * 1.78, { color: p.main, crown: 0.86 })
-        .hull(1.25, [[-0.75, 3.2], [-0.6, 3.75], [-0.1, 4.25], [0.9, 4.2], [1.3, 3.2]], s * 2.0, { color: p.second, crown: 0.86 })
-        .hull(1.5, [[-0.5, 3.45], [-0.4, 3.75], [0.6, 3.75], [0.7, 3.45]], s * 2.0, { color: DARK, bevel: 0.05 })
         .hull(0.16, [[-0.7, 1.65], [-0.5, 2.6], [0.9, 2.7], [1.2, 1.7]], s * 2.44, { color: p.second, bevel: 0.05 })
         .hull(0.24, [[-3.05, 1.5], [-1.7, 2.3], [-1.0, 2.35], [-1.0, 1.95], [-2.9, 1.25]], s * 0.92, { color: p.accent, yaw: s * 0.19, bevel: 0.05 });
+      // A cap closes the shoulder while no launcher stands there.
+      if (!armed(s)) b.hull(1.25, [[-0.75, 3.2], [-0.6, 3.75], [-0.1, 4.0], [0.9, 3.95], [1.3, 3.2]], s * 2.0, { color: p.second, crown: 0.86 });
       vent(b, s * 1.78, 2.05, -1.12, 0.8, 0.9);
       vent(b, s * 1.0, 1.95, 2.42, 0.9, 0.9, true);
       g.box(0.7, 0.14, 0.05, [s * 1.0, 1.95, 2.58], { color: EXHAUST }).box(0.2, 0.12, 0.05, [s * 0.34, 1.52, -3.5], { color: LAMP });
@@ -300,7 +301,7 @@ const ARM: Record<string, Arm> = {
 };
 
 /** Arms that carry their guns in covers, and how much room there is across */
-const CUFFS: Partial<Record<ChassisId, number>> = { kondor: 1.26 };
+const CUFFS: Partial<Record<ChassisId, number>> = { kondor: 1.08 };
 
 const cache = new Map<string, { parts: MechParts; spinners: Spinner[] }>();
 
@@ -318,7 +319,7 @@ export function mechParts(c: Chassis, l: Loadout, p: Paint): { parts: MechParts;
   const armL = new ShapeBuilder();
   const armR = new ShapeBuilder();
   const glow = new ShapeBuilder();
-  TORSO[c.id]!(torso, glow, p);
+  TORSO[c.id]!(torso, glow, p, (side) => c.hardpoints.some((h) => h.type === 'missile' && Math.sign(h.at.x) === side && inside(l.weapons, h.id).length > 0));
   const [glowL, glowR] = [new ShapeBuilder(), new ShapeBuilder()];
   // A blade, a saw or a hammer alone in an arm takes the place of the forearm.
   const bare = (section: string) => {
@@ -451,7 +452,7 @@ export function vehicleParts(c: Chassis, p: Paint): VehicleParts {
     head.box(2.0, 1.7, 2.6, [0, 1.05, 0.2], { color: p.main, front: [0.76, 0.8], top: [0.8, 0.8] }).box(0.3, 1.1, 1.9, [1.4, 1.1, 0], { color: p.second }).box(0.3, 1.1, 1.9, [-1.5, 1.1, 0], { color: p.second });
   }
   const weapons = VEHICLE_WEAPONS[c.id as VehicleId];
-  c.hardpoints.forEach((h, i) => (h.type === 'missile' ? rackShape(head, h, [{ id: weapons[i]!, at: h.at }], p) : gunShape(head, glow, weapons[i]!, h.at, p)));
+  c.hardpoints.forEach((h, i) => (h.type === 'missile' ? rackShape(head, h, [{ id: weapons[i]!, at: { ...h.at, y: floorOf(h) + (weapon(weapons[i]!).size * BAND) / 2 } }], p) : gunShape(head, glow, weapons[i]!, h.at, p)));
   if (c.kind === 'turret') glow.box(0.5, 0.16, 0.05, [0, 1.6, -1.1], { color: RED });
   const parts: VehicleParts = { hull: hull.build(), head: head.build(), glow: glow.build(), ...(rotor && { rotor }) };
   vehicles.set(key, parts);

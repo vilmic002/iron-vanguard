@@ -1,4 +1,5 @@
 import type { Hardpoint } from '../sim/chassis';
+import { BAND, floorOf } from '../sim/loadout';
 import { barrelLength } from '../sim/unit';
 import { WEAPONS, type WeaponId, type WeaponSpec } from '../sim/weapons';
 import { beamColor } from './Effects';
@@ -223,35 +224,32 @@ export function barrels(id: WeaponId, b: ShapeBuilder, heat: ShapeBuilder, room 
   heat.from();
 }
 
-/** Cover at the end of an arm: guns stick out of its dark opening, and without any it is closed. */
+/** Cover at the end of an arm: guns stick out of its dark opening, and without any there is only a plate. */
 export function cuff(b: ShapeBuilder, h: Hardpoint, wide: number, empty: boolean, p: Paint): void {
   b.from(h.at);
-  b.box(wide + 0.14, 0.72, 0.9, [0, 0, -0.32], { color: p.second, bevel: 0.09 }).box(wide - 0.06, 0.54, 0.1, [0, 0, -0.75], { color: empty ? p.main : BLACK, bevel: 0.03 });
-  if (empty) for (const s of [-1, 1]) for (const v of [-1, 1]) b.barrel(0.045, 0.05, [s * (wide / 2 - 0.14), v * 0.17, -0.79], { color: METAL, sides: 6 });
+  if (empty) {
+    b.box(wide * 0.8, 0.46, 0.2, [0, 0, -0.32], { color: p.second, bevel: 0.05 });
+    for (const s of [-1, 1]) for (const v of [-1, 1]) b.barrel(0.04, 0.05, [s * wide * 0.32, v * 0.15, -0.4], { color: METAL, sides: 6 });
+  } else b.box(wide + 0.1, 0.62, 0.6, [0, 0, -0.38], { color: p.second, bevel: 0.08 }).box(wide - 0.06, 0.48, 0.1, [0, 0, -0.66], { color: BLACK, bevel: 0.03 });
   b.from();
 }
 
-/** Width of a launcher for the cells of its hardpoint. Each cell is half a metre high. */
-const RACK = { 1: 1.1, 2: 1.45, 3: 1.76 } as const;
-export const RACK_CELL = 0.5;
+/** Width of a launcher for the cells of its hardpoint */
+const RACK = { 1: 1, 2: 1.26, 3: 1.46 } as const;
 const FACE = -0.95;
 
-/** Launchers of one hardpoint share a box that is always equally large. Armor covers what they leave free. */
+/** Launchers of one hardpoint share a box that is only as tall as they need. */
 export function rackShape(b: ShapeBuilder, h: Hardpoint, list: readonly { id: WeaponId; at: Spot }[], p: Paint): void {
   if (!list.length) return;
   const wide = RACK[h.size];
-  const tall = h.size * RACK_CELL;
-  b.from(h.at);
-  b.box(wide + 0.16, tall + 0.16, 2.1, [0, 0, FACE + 1.09], { color: p.main, bevel: 0.1 }).box(wide + 0.24, 0.12, 1.2, [0, tall / 2 + 0.06, 0.2], { color: p.second }).box(wide - 0.3, tall * 0.7, 0.2, [0, 0, FACE + 2.16], { color: DARK });
-  for (const s of [-1, 1]) b.box(0.1, tall * 0.62, 1.3, [s * (wide / 2 + 0.09), 0, 0.1], { color: p.second });
-  // Covers above and below
-  const used = list.reduce((n, w) => n + WEAPONS[w.id].size, 0);
-  const free = ((h.size - used) * RACK_CELL) / 2;
-  if (free > 0) for (const s of [-1, 1]) b.box(wide - 0.04, free - 0.05, 0.12, [0, s * (tall / 2 - free / 2), FACE], { color: p.second, bevel: 0.04 });
+  const tall = list.reduce((n, w) => n + WEAPONS[w.id].size, 0) * BAND;
+  b.from({ ...h.at, y: floorOf(h) + tall / 2 });
+  b.box(wide + 0.12, tall + 0.12, 1.75, [0, 0, FACE + 0.92], { color: p.main, bevel: 0.08 }).box(wide + 0.17, 0.08, 1.0, [0, tall / 2 + 0.05, 0.05], { color: p.second }).box(wide - 0.3, tall * 0.7, 0.2, [0, 0, FACE + 1.8], { color: DARK });
+  for (const s of [-1, 1]) b.box(0.08, tall * 0.6, 1.0, [s * (wide / 2 + 0.07), 0, 0], { color: p.second });
   for (const { id, at } of list) {
     const w = WEAPONS[id];
     b.from({ ...at, z: at.z + FACE });
-    front(b, id, w, wide - 0.06, w.size * RACK_CELL - 0.04, p);
+    front(b, id, w, wide - 0.06, w.size * BAND - 0.03, p);
   }
   b.from();
 }
