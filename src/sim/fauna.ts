@@ -31,7 +31,7 @@ export const NATURE: Record<AnimalKind, Nature> = {
 
 const WILD: Record<string, Partial<Record<AnimalKind, number>>> = {
   desert: { birds: 5, grazers: 6 }, mesa: { birds: 6, grazers: 5 }, arctic: { grazers: 5, birds: 4 }, forest: { birds: 9, grazers: 5 },
-  city: { birds: 7 }, highland: { birds: 9, grazers: 8 }, volcanic: { birds: 3 }, moon: {}, verdigris: {}, abyss: { fish: 14, jellies: 6 },
+  city: { birds: 7 }, highland: { birds: 9, grazers: 8 }, volcanic: { birds: 3 }, moon: {}, verdigris: {}, plain: { birds: 13, grazers: 6 }, abyss: { fish: 14, jellies: 6 },
 };
 
 /** Animals of a battlefield. Frightened birds betray whoever frightened them, on both sides. */

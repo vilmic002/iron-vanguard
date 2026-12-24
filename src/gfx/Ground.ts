@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry, DataTexture, Group, LinearFilter, Mesh, MeshStandardMaterial, Sphere, Vector3 } from 'three';
 import type { Terrain } from '../sim/terrain';
-import { fbm, smoothstep } from '../sim/terrain';
+import { fbm, noise, smoothstep } from '../sim/terrain';
 import type { Vec2 } from '../sim/vec';
 import { PLAN, QUAY, cityPlan } from '../sim/streets';
 import { roughLight } from './light';
@@ -15,7 +15,7 @@ export function buildGround(terrain: Terrain, surfaces: ReturnType<typeof ground
   const n = cells + 1;
   const cell = size / cells;
   const at = (i: number, j: number) => heights[Math.max(0, Math.min(cells, j)) * n + Math.max(0, Math.min(cells, i))]!;
-  const track = biome === 'forest' ? [1.5, 1.22, 0.95] : biome === 'arctic' ? [0.62, 0.56, 0.52] : [0.82, 0.78, 0.76];
+  const track = biome === 'forest' ? [1.5, 1.22, 0.95] : biome === 'arctic' ? [0.62, 0.56, 0.52] : biome === 'plain' ? [0.66, 0.58, 0.5] : [0.82, 0.78, 0.76];
   const material = biome === 'verdigris' ? regolith() : groundMaterial(surfaces, biome === 'city', biome === 'arctic');
   const group = new Group();
 
@@ -75,6 +75,14 @@ export function buildGround(terrain: Terrain, surfaces: ReturnType<typeof ground
             // Brown needles under the trees, lighter grass in the clearings
             const shade = terrain.wood(x, z);
             color.set([tone * (1 - shade * 0.38), tone * (1 - shade * 0.5), tone * (1 - shade * 0.42)], k);
+          }
+          if (biome === 'plain') {
+            // Strips of stubble, ploughed earth and pasture, their edges a little crooked
+            const [u, v] = [x + (fbm(x / 90, z / 90, 61, 2) - 0.5) * 30, z + (fbm(x / 90, z / 90, 71, 2) - 0.5) * 30];
+            const [row, turned] = [Math.floor(v / 168), Math.floor(v / 168) % 2 !== 0];
+            const lot = noise(Math.floor((turned ? u : u + 60) / (turned ? 62 : 96)) * 7.3, row * 5.7, 83);
+            const shade = lot < 0.3 ? [0.44, 0.4, 0.4] : lot < 0.52 ? [0.6, 0.84, 0.56] : lot < 0.75 ? [1.4, 1.26, 0.92] : [0.96, 0.92, 0.84];
+            color.set(shade.map((q) => q * tone), k);
           }
           if (biome === 'verdigris') {
             // Not colours, but what its material wants to know: how much salt, how much sulphur, how dark

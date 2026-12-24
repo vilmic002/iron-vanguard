@@ -4,6 +4,7 @@ import {
   ShaderMaterial, Vector3, type Texture,
 } from 'three';
 import { DECOY, SMOKE } from '../sim/abilities';
+import { STACKS } from './boilers';
 import type { Building } from '../sim/arena';
 import type { BattleEvent, Projectile } from '../sim/battle';
 import type { Mine } from '../sim/minefield';
@@ -483,6 +484,16 @@ export class Effects {
         for (let i = start ? 6 : 1; i > 0; i--) this.steam(u, at, v, { size: 0.8 * k, growth: 5 * k, life: 0.5, alpha: 0.8, drag: 2 });
         if (Math.random() < 0.16) this.steam(u, at, v, { size: 1.2 * k, growth: 2.4 * k, life: 1.9, alpha: 0.38, drag: 2.4 });
       }
+    }
+  }
+
+  /** Coal smoke from the walkers of the plain; it stays behind them and gives them away above the fog. */
+  stacks(units: readonly Unit[], dt: number): void {
+    for (const u of units) {
+      const at = STACKS[u.chassis.id];
+      if (!at || u.team !== 1 || !alive(u) || u.shutdown || Math.random() > dt * (5 + Math.abs(u.mech.speed) * 0.7)) continue;
+      const big = u.chassis.tons / 70;
+      this.emit(this.smoke, torsoPoint(u, at), 1, { color: 0x35312c, size: 1.5 * big, speed: 0.7, life: 8, growth: 2 * big, lift: 3.6, drag: 0.4, alpha: 0.6, scatter: 0.2 });
     }
   }
 

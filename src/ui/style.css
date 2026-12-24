@@ -83,7 +83,7 @@ q { quotes: none; font-style: normal; } q.energy { color: var(--energy); } q.bal
 
 /* Missions */
 .atlas { position: absolute; inset: 38px 0 36px; display: grid; grid-template-columns: 1fr 312px; gap: 12px; }
-.tiles { display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, 1fr); gap: 6px; }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 1fr; gap: 6px; }
 .tile { position: relative; min-height: 0; border: 1px solid var(--line); background: #1a2620 center / cover; }
 .tile::before { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 20%, rgba(3,8,5,.88)); }
 .tile b { position: absolute; left: 7px; bottom: 3px; font: 600 15px/1.1 var(--font); color: #fff; } .tile .threat { position: absolute; right: 6px; bottom: 5px; font-size: 9px; letter-spacing: 0; } .tile u { position: absolute; top: 2px; right: 6px; text-decoration: none; color: #7dff9a; font-weight: 700; text-shadow: 0 0 3px #000, 0 0 3px #000; }

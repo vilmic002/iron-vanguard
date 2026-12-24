@@ -20,7 +20,7 @@ describe('texts', () => {
   });
 
   it('every radio message is recorded or waits for its recording', () => {
-    const source = ['missions', 'battle', 'highwater', 'dustline', 'crucible', 'undertow', 'divided', 'deadair', 'longhaul', 'candles', 'lastlight', 'lance', 'proving'].map((f) => readFileSync(`src/sim/${f}.ts`, 'utf8')).join('');
+    const source = ['missions', 'battle', 'highwater', 'dustline', 'crucible', 'undertow', 'divided', 'deadair', 'longhaul', 'candles', 'lastlight', 'lance', 'proving', 'threshing'].map((f) => readFileSync(`src/sim/${f}.ts`, 'utf8')).join('');
     const said = [...source.matchAll(/(?:radio\(|say: |gives: |confirm\(b, |settle\(b, units, '\w+', |(?:move|push|attack): )'((?:[^'\\]|\\.)+)'/g)].map((m) => m[1]!.replace("\\'", "'"));
     // Lines chosen by a condition: `radio(x ? 'a' : 'b')` and `say: (b) => (x ? 'a' : 'b')`, also over several lines
     for (const l of source.split('\n')) {

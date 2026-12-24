@@ -5,10 +5,10 @@ const { execFileSync } = require('node:child_process');
 const { unlinkSync } = require('node:fs');
 
 /** Second of the flight that shows the most of the place */
-const MOMENTS = { canyon: 2.3, icefield: 0.6, harbor: 2.3, valley: 2.3, timber: 2.3, wildfire: 0.6, divided: 2.3, vault: 0.6, highwater: 2.3, crucible: 0.6, undertow: 2.3, dustline: 0.6, arena: 2.3, training: 2.3, deadair: 3.1, longhaul: 3.1, candles: 3.1, lastlight: 3.1, proving: 0.6 };
+const MOMENTS = { canyon: 2.3, icefield: 0.6, harbor: 2.3, valley: 2.3, timber: 2.3, wildfire: 0.6, divided: 2.3, vault: 0.6, highwater: 2.3, crucible: 0.6, undertow: 2.3, dustline: 0.6, arena: 2.3, training: 2.3, deadair: 3.1, longhaul: 3.1, candles: 3.1, lastlight: 3.1, proving: 0.6, threshing: 0.6 };
 
 /** Places that no flight shows well: eye, look, field of view */
-const VIEWS = { deadair: [[-70, 66, -190], [6, 84, -590], 54], longhaul: [[-1062, 34, -560], [-1200, 24, -566], 58], candles: [[470, 22, 60], [606, 62, -150], 62], lastlight: [[-92, 24, 150], [4, 30, -40], 56] };
+const VIEWS = { deadair: [[-70, 66, -190], [6, 84, -590], 54], longhaul: [[-1062, 34, -560], [-1200, 24, -566], 58], candles: [[470, 22, 60], [606, 62, -150], 62], lastlight: [[-92, 24, 150], [4, 30, -40], 56], threshing: [[-10, 38, 390], [-90, 38, 280], 55] };
 
 (async () => {
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });

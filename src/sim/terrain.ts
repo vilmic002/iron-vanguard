@@ -2,7 +2,7 @@ import { cityHeight } from './streets';
 import { clamp, type Vec2 } from './vec';
 import { floorOf, roofOf, roomAt, type Room, type Works } from './works';
 
-export type BiomeId = 'desert' | 'arctic' | 'city' | 'moon' | 'mesa' | 'forest' | 'highland' | 'volcanic' | 'abyss' | 'verdigris';
+export type BiomeId = 'desert' | 'arctic' | 'city' | 'moon' | 'mesa' | 'forest' | 'highland' | 'volcanic' | 'abyss' | 'verdigris' | 'plain';
 
 export interface Flat extends Vec2 {
   radius: number;
@@ -122,6 +122,8 @@ const SHAPES: Record<BiomeId, Shape> = {
     const folds = (1 - Math.abs(fbm((x * 0.83 + z * 0.55) / 62, (z * 0.83 - x * 0.55) / 190, s + 12, 3) * 2 - 1)) ** 3 * 5;
     return hills - (1 - smoothstep(0.24, 0.4, dent)) * 9 + bowls + folds + noise(x / 46, z / 46, s + 1) * 1.4;
   },
+  // Farmland: long low swells, nothing steep, and a sunken brook here and there
+  plain: (x, z, s) => fbm(x / 380, z / 380, s, 3) * 26 + fbm(x / 120 + 3, z / 120, s + 4, 2) * 5 - ditch(x, z, s, 3.5) + noise(x / 40, z / 40, s + 1) * 0.6,
   city: (x, z, s) => cityHeight(x, z, fbm(x / 150, z / 150, s, 4)),
   moon: (x, z, s) => {
     let h = fbm(x / 210, z / 210, s, 4) * 30;

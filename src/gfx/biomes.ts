@@ -22,6 +22,8 @@ export interface BiomeLook {
   dust: number;
   weather: 'none' | 'snow' | 'dust' | 'rain';
   night: boolean;
+  /** The finished picture is laid on with a broad brush; see Filter.ts */
+  painted?: boolean;
   /** What hangs in the sky of a moon: a planet with cities on its dark side, clouds of dust among the stars, and a ring of light around the sun */
   space?: { planet: Vector3; /** Half of its angle in radians */ size: number; day: number; nebula: number; ring: number };
 }
@@ -66,6 +68,12 @@ export const BIOMES: Record<BiomeId, BiomeLook> = {
     zenith: 0x2a3a50, horizon: 0x8a9cac, haze: 0x6c8094, sun: 0xd8e8f8, sunPower: 1.8, sunDir: new Vector3(0.3, 0.8, -0.3),
     skyLight: 0x9ab4cc, groundLight: 0x3a5058, ambient: 1.4, environment: 0.5, clouds: 1, cloudColor: 0x5c6c7c, stars: 0,
     fogNear: 60, fogFar: 620, exposure: 1, dust: 0x8a9a94, weather: 'snow', night: false,
+  },
+  // Late autumn on the plain: milk in the air, ochre stubble, a low sun behind it all
+  plain: {
+    zenith: 0x74828c, horizon: 0xd6ccb8, haze: 0xa3adb0, sun: 0xffe2b4, sunPower: 2.3, sunDir: new Vector3(-0.55, 0.3, -0.75),
+    skyLight: 0xb4c2cc, groundLight: 0x746a54, ambient: 1.35, environment: 0.5, clouds: 1, cloudColor: 0xc6c4ba, stars: 0,
+    fogNear: 34, fogFar: 540, exposure: 0.98, dust: 0xa89a7c, weather: 'none', night: false, painted: true,
   },
   verdigris: {
     zenith: 0x0b100d, horizon: 0x858b57, haze: 0x54593c, sun: 0xfff0d2, sunPower: 2.7, sunDir: new Vector3(-0.72, 0.27, -0.5),

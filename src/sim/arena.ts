@@ -72,6 +72,12 @@ export const BUILDINGS = {
   span: { name: 'Bridge', w: 72, d: 34, h: 5, hp: 700 },
   trestle: { name: 'Bridge pier', w: 58, d: 9, h: 40, hp: 320 },
   floe: { name: 'Ice', w: 13, d: 13, h: 1.6, hp: 60 },
+  // Houses of the plain
+  cottage: { name: 'Cottage', w: 13, d: 8, h: 8, hp: 24 },
+  barn: { name: 'Barn', w: 22, d: 13, h: 12, hp: 40 },
+  rick: { name: 'Hayrick', w: 7, d: 7, h: 6.5, hp: 8 },
+  mill: { name: 'Windmill', w: 11, d: 11, h: 21, hp: 70 },
+  chapel: { name: 'Chapel', w: 11, d: 20, h: 27, hp: 80 },
 } as const;
 export type BuildingKind = keyof typeof BUILDINGS;
 

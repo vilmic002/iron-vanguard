@@ -168,6 +168,13 @@ export class Scenery {
       scatter(spruces, 300, () => 0.9 + random() ** 1.4, 0.02, 26, wood);
       scatter(shrubs(5, 3), 700, () => 0.8 + random() ** 2 * 1.5, 0.05, 6, (_x, _z, slope) => slope < 0.6);
     }
+    if (terrain.biome === 'plain') {
+      // Bare trees in rows between the fields (their strips are 168 m wide, see Ground.ts), a few alone, and weeds
+      const lined = (x: number, z: number, slope: number) => slope < 0.3 && ((Math.abs((((z % 168) + 168) % 168) - 84) > 80 && Math.sin(x / 47 + Math.round(z / 168) * 2.1) > -0.1) || random() < 0.03);
+      scatter(bare(4, 13, 0x4c443a), 190, () => 0.8 + random() * 0.7, 0.02, 24, lined);
+      scatter(bare(9, 10, 0x5a5044), 150, () => 0.7 + random() * 0.6, 0.02, 24, lined);
+      scatter(shrubs(5, 3), 460, () => 0.6 + random() ** 2, 0.05, 6, (_x, _z, slope) => slope < 0.4);
+    }
     if (terrain.biome === 'volcanic') scatter(bare(4, 8, 0x2a2422), 210, () => 0.6 + random() * 0.8, 0.02, 24, (_x, _z, slope) => slope < 0.5);
     if (terrain.biome === 'abyss') {
       // Forests of weed, and corals

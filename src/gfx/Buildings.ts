@@ -7,6 +7,7 @@ import { FALL } from '../sim/hook';
 import { createRandom } from '../sim/vec';
 import { Detail, type Item, type Watcher } from './Detail';
 import { COLOSSI } from './colossi';
+import { FARM } from './farm';
 import { GIANTS } from './giants';
 import { ShapeBuilder, coarsely } from './shapes';
 import { armorSurface, facadeSurface } from './textures';
@@ -21,6 +22,7 @@ const DARK = 0x45474a;
 export const SHAPES: Record<BuildingKind, () => Parts> = {
   ...GIANTS,
   ...COLOSSI,
+  ...FARM,
   towerA() {
     const { w, d, h } = BUILDINGS.towerA;
     return {

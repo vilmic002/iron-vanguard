@@ -5,6 +5,7 @@ import { inside } from '../sim/sets';
 import { VEHICLE_WEAPONS } from '../sim/unit';
 import { weapon } from '../sim/weapons';
 import { ShapeBuilder } from './shapes';
+import { BOILER_ARM, BOILER_TORSO } from './boilers';
 import { BLACK, DARK, METAL, barrels, cuff, gunShape, rackShape } from './weaponShapes';
 
 export interface Paint {
@@ -12,6 +13,8 @@ export interface Paint {
   main: number;
   second: number;
   accent: number;
+  /** Built around a boiler instead of a reactor; only for chassis that boilers.ts knows */
+  steam?: boolean;
 }
 export const PAINTS: Paint[] = [
   { name: 'Forest', main: 0x76805a, second: 0x4c5440, accent: 0xc8892e },
@@ -23,6 +26,8 @@ export const PAINTS: Paint[] = [
 ];
 export const ENEMY_PAINT: Paint = { name: '', main: 0x7c4a40, second: 0x3b3a40, accent: 0xb8b0a0 };
 export const BOSS_PAINT: Paint = { name: '', main: 0x37363c, second: 0x7a2a22, accent: 0xd8a030 };
+/** Walkers of the plain: bare iron, and one plate in red lead */
+export const STEAM_PAINT: Paint = { name: '', main: 0x6a675c, second: 0x57503f, accent: 0x8c3a28, steam: true };
 
 
 /** Proportions of the legs in metres. */
@@ -319,15 +324,16 @@ export function mechParts(c: Chassis, l: Loadout, p: Paint): { parts: MechParts;
   const armL = new ShapeBuilder();
   const armR = new ShapeBuilder();
   const glow = new ShapeBuilder();
-  TORSO[c.id]!(torso, glow, p, (side) => c.hardpoints.some((h) => h.type === 'missile' && Math.sign(h.at.x) === side && inside(l.weapons, h.id).length > 0));
+  const [chest, limb] = [(p.steam && BOILER_TORSO[c.id]) || TORSO[c.id]!, (p.steam && BOILER_ARM[c.id]) || ARM[c.id]!];
+  chest(torso, glow, p, (side) => c.hardpoints.some((h) => h.type === 'missile' && Math.sign(h.at.x) === side && inside(l.weapons, h.id).length > 0));
   const [glowL, glowR] = [new ShapeBuilder(), new ShapeBuilder()];
   // A blade, a saw or a hammer alone in an arm takes the place of the forearm.
   const bare = (section: string) => {
     const list = c.hardpoints.filter((h) => h.section === section).flatMap((h) => inside(l.weapons, h.id));
     return list.length > 0 && list.every((id) => weapon(id).melee);
   };
-  ARM[c.id]!(armL, -1, p, bare('la'));
-  ARM[c.id]!(armR, 1, p, bare('ra'));
+  limb(armL, -1, p, bare('la'));
+  limb(armR, 1, p, bare('ra'));
   const spinners: Spinner[] = [];
   for (const h of c.hardpoints) {
     const list = fitted(h, l.weapons);

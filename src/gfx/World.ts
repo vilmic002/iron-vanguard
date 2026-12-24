@@ -27,7 +27,8 @@ import { Dropship } from './Dropship';
 import { Effects } from './Effects';
 import { Extras } from './Extras';
 import { buildGround, scorch } from './Ground';
-import { BOSS_PAINT, ENEMY_PAINT, PAINTS } from './mechShapes';
+import { BOSS_PAINT, ENEMY_PAINT, PAINTS, STEAM_PAINT } from './mechShapes';
+import { Mills } from './Mills';
 import { Interior } from './Interior';
 import { Scenery } from './Scenery';
 import { ShapeBuilder } from './shapes';
@@ -136,6 +137,7 @@ export class World {
   private readonly buildings: Buildings;
   private readonly machines: Machines;
   private readonly rigs: Rigs;
+  private readonly mills: Mills;
   private readonly effects: Effects;
   private readonly marks: Marks;
   private readonly scenery: Scenery;
@@ -190,6 +192,7 @@ export class World {
     this.buildings = new Buildings(arena, look.night);
     this.machines = new Machines(arena, look.fogFar);
     this.rigs = new Rigs(arena, this.machines.halo);
+    this.mills = new Mills(arena);
     this.effects = new Effects(sprites, { near: look.fogNear, far: look.fogFar }, look.dust, arena.woods !== null);
     this.marks = new Marks(arena);
     this.scene.add(this.marks.group);
@@ -215,7 +218,7 @@ export class World {
     }
     this.extras = new Extras(arena, this.effects, (this.scene.fog as Fog).color, this.look.weather === 'rain');
     this.scene.add(this.extras.group);
-    this.scene.add(this.troops.group, this.beacon, this.sky.mesh, this.ground, this.buildings.group, this.machines.group, this.rigs.group, this.scenery.group, this.effects.group, this.headlight.group, this.camera);
+    this.scene.add(this.troops.group, this.beacon, this.sky.mesh, this.ground, this.buildings.group, this.machines.group, this.rigs.group, this.mills.group, this.scenery.group, this.effects.group, this.headlight.group, this.camera);
   }
 
   /** Change what there is to draw, to measure what the device can do. */
@@ -348,6 +351,11 @@ export class World {
     }
   }
 
+  /** On the plain the enemy's machines run on coal. */
+  private get steamy(): boolean {
+    return this.arena.terrain.biome === 'plain';
+  }
+
   /** How fast the cable pulls the mech, 0..1 */
   private rush = 0;
 
@@ -367,7 +375,7 @@ export class World {
     for (const { unit, mech } of views) {
       let model = this.models.get(unit.id);
       if (!model) {
-        const paint = unit.team === 0 ? PAINTS[unit.loadout?.paint ?? 1]! : unit.tag === 'boss' ? BOSS_PAINT : ENEMY_PAINT;
+        const paint = unit.team === 0 ? PAINTS[unit.loadout?.paint ?? 1]! : this.steamy ? STEAM_PAINT : unit.tag === 'boss' ? BOSS_PAINT : ENEMY_PAINT;
         model = new UnitModel(unit.chassis, unit.loadout, paint);
         this.models.set(unit.id, model);
         this.scene.add(model.root);
@@ -384,6 +392,7 @@ export class World {
     if (dt > 0) this.rush = Math.abs(rush - this.rush) < 0.004 ? rush : this.rush + (rush - this.rush) * Math.min(1, dt * (rush > this.rush ? 9 : 5));
     this.effects.inside = mode === 'cockpit' && !shot;
     this.effects.units(battle.units, dt);
+    if (this.steamy) this.effects.stacks(battle.units, dt);
     this.effects.buildings(this.arena.buildings, dt);
     this.effects.vents(this.arena.terrain.works?.vents ?? [], this.arena.terrain, this.camera.position, dt);
     if (this.arena.woods) this.effects.wildfire(this.arena.woods, this.camera.position, dt);
@@ -405,6 +414,7 @@ export class World {
     this.buildings.update(dt);
     this.machines.update(battle.time, dt, this.renderer.domElement.height * 0.9, this.effects);
     this.rigs.update(dt, this.effects, this.camera.position);
+    this.mills.update(dt);
     this.extras.update(battle, this.camera.position, this.scene.fog as Fog, dt, this.vision);
 
     const player = views.find((v) => v.unit.player)!;
@@ -533,6 +543,7 @@ export class World {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
     this.filter.vision = this.vision;
+    this.filter.painted = this.look.painted ?? false;
     // Machines and people stand out from the ground, in night vision a little and in the thermal view a lot.
     glowWarm([0, blend(0.25, 0.16, 0.05, 0.12), blend(4, 1.6, 4)][this.vision]!);
     this.troops.warm([0, blend(0.3, 0.2, 0.06, 0.15), blend(3.4, 1.4, 3.4)][this.vision]!);
@@ -741,7 +752,7 @@ export class World {
   /** Compile shaders ahead of the first frame. */
   async prepare(player: UnitView): Promise<void> {
     // Draw every kind of machine once, otherwise the picture stalls when the first of a kind appears in the battle.
-    const models = [ENEMY_PAINT, PAINTS[1]!].flatMap((paint) => [
+    const models = [this.steamy ? STEAM_PAINT : ENEMY_PAINT, PAINTS[1]!].flatMap((paint) => [
       ...CHASSIS_IDS.map((id) => new UnitModel(CHASSIS[id], defaultLoadout(id), paint)), ...Object.values(VEHICLES).map((c) => new UnitModel(c, null, paint)),
     ]);
     for (const { root } of models) {
@@ -756,6 +767,7 @@ export class World {
   }
 
   dispose(): void {
+    this.filter.painted = false;
     this.cockpit.dispose();
     for (const p of this.parts) this.drop(p.mesh);
     for (const m of this.models.values()) this.scene.remove(m.root);

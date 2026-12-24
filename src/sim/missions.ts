@@ -18,13 +18,14 @@ import { LASTLIGHT } from './lastlight';
 import { LONGHAUL } from './longhaul';
 import { DUSTLINE } from './dustline';
 import { PROVING } from './proving';
+import { THRESHING } from './threshing';
 import { UNDERTOW } from './undertow';
 import { HIGHWATER } from './highwater';
 import type { WeaponId } from './weapons';
 import type { WoodsSpec } from './woods';
 import type { Works } from './works';
 
-export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber' | 'vault' | 'wildfire' | 'highwater' | 'dustline' | 'crucible' | 'undertow' | 'divided' | 'deadair' | 'longhaul' | 'candles' | 'lastlight' | 'proving';
+export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber' | 'vault' | 'wildfire' | 'highwater' | 'dustline' | 'crucible' | 'undertow' | 'divided' | 'deadair' | 'longhaul' | 'candles' | 'lastlight' | 'proving' | 'threshing';
 
 export interface MissionDef {
   id: MissionId;
@@ -945,6 +946,7 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   candles: CANDLES,
   lastlight: LASTLIGHT,
   proving: PROVING,
+  threshing: THRESHING,
   arena: {
     id: 'arena', name: 'Crater', place: 'Lunar arena', type: 'Survival', biome: 'moon', threat: 1, pay: 450_000,
     brief: 'Endless waves of opponents in low gravity, where jump jets carry you much further. The pay grows with every mech destroyed.',
@@ -956,7 +958,7 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
 /** Missions with pay; the training stands apart. */
 /** The scale of `threat` */
 export const THREATS = 5;
-export const MISSION_IDS: MissionId[] = ['canyon', 'timber', 'divided', 'wildfire', 'icefield', 'harbor', 'valley', 'vault', 'highwater', 'crucible', 'dustline', 'undertow', 'arena'];
+export const MISSION_IDS: MissionId[] = ['canyon', 'timber', 'divided', 'wildfire', 'icefield', 'harbor', 'valley', 'vault', 'highwater', 'crucible', 'dustline', 'undertow', 'arena', 'threshing'];
 
 /** The campaign goes from one area to the next, and each has a few missions of its own. `ahead` names those that are not made yet. */
 export const AREAS: readonly { name: string; text: string; missions: readonly MissionId[]; ahead: readonly string[] }[] = [
