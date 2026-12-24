@@ -18,7 +18,7 @@ import { Btn } from '../input/gamepad';
 import { GROUP_ORDER, TRIGGERS, groupLabel, setLabel } from '../input/layout';
 import { GROUPS, SET_NAMES, assign, buttonOf, place, tidy, unused, type Group } from '../sim/sets';
 import { chart } from './chart';
-import type { WeaponLine } from '../sim/battle';
+import { sourceName, type WeaponLine } from '../sim/battle';
 import { WEAPONS, type SlotType, type WeaponId } from '../sim/weapons';
 import type { Direction } from '../input/InputManager';
 import { ASSISTS, COMPUTERS, QUALITIES, SENSITIVITIES, type Settings } from './settings';
@@ -929,7 +929,7 @@ export class Menus {
 
   private result(): string {
     const { settlement: s, stats, weapons } = this.outcome!;
-    const list = weapons.length ? `<table class="guns"><tr><td></td><td>${t('hits')}</td><td>${t('damage')}</td></tr>${weapons.map((w) => `<tr><th>${t(WEAPONS[w.id].name)}</th><td>${w.shots ? Math.round((w.hits / w.shots) * 100) : 0} %</td><td>${Math.round(w.damage)}</td></tr>`).join('')}</table>` : '';
+    const list = weapons.length ? `<table class="guns"><tr><td></td><td>${t('hits')}</td><td>${t('damage')}</td></tr>${weapons.map((w) => `<tr><th>${t(sourceName(w.id))}</th><td>${w.shots ? Math.round((w.hits / w.shots) * 100) : 0} %</td><td>${Math.round(w.damage)}</td></tr>`).join('')}</table>` : '';
     return `<header><h2 class="${s.won ? 'won' : 'lost'}">${t(s.won ? 'Mission complete' : 'Mission failed')}</h2><span>${t(MISSIONS[this.mission].name)}</span></header><div class="sheet"><div class="two"><table class="pay">`
       + this.showLine('Pay', s.pay) + this.showLine('Bonus objectives', s.bonus) + this.showLine('Enemies destroyed', s.kills)
       + this.showLine('Repairs', -s.repair) + this.showLine('Total', s.total) + `</table>${list}</div><p class="small">${stats}</p></div>`

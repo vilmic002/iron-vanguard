@@ -519,7 +519,7 @@ function buttons({ pressed, tapped, held, wheel, move, player }: InputFrame): vo
   // A long press releases coolant.
   if (tapped.has(Btn.Left)) {
     if (!battle.sparring) {
-      if (battle.crew?.count) battle.orderNext();
+      if (battle.crewFirst) battle.orderNext();
       else if ((s.command = openCommand(battle))) {
         s.world.zoom = 0;
         sound.click('ok');

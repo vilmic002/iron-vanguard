@@ -17,6 +17,8 @@ export interface Soldier extends Vec3 {
   vx: number;
   vy: number;
   vz: number;
+  /** Has climbed into a mech */
+  inside?: boolean;
 }
 
 export interface Squad extends Vec2 {
@@ -293,6 +295,7 @@ export class Infantry {
   private flee(b: Battle): void {
     const woods = b.arena.woods!;
     for (const s of this.squads) {
+      if (s.aboard) continue;
       const near = woods.burning.find((p) => distance2d(p, s) < 26);
       if (!near) continue;
       this.scare(s, near);

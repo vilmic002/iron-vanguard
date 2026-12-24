@@ -170,6 +170,21 @@ const ABANDONED = 6;
 const KINDLING: Partial<Record<ShotKind, number>> = { flame: 0.09, plasma: 0.4, arc: 0.4, mortar: 0.35, rocket: 0.1, guided: 0.07, swarm: 0.05, beam: 0.04, laser: 0.12, prism: 0.05 };
 const COOLING: Record<string, number> = { desert: 0.85, arctic: 1.3, city: 1, moon: 0.8, mesa: 1, forest: 1.05, highland: 1.1, volcanic: 0.8, abyss: 1.1 };
 
+/** What did some damage: a weapon, or help from above */
+export type Source = WeaponId | SupportId;
+const SOURCES: readonly Source[] = [...WEAPON_IDS, 'strike', 'mines', 'shells'];
+export const sourceName = (id: Source): string => (id in SUPPORT ? SUPPORT[id as SupportId].label : WEAPONS[id as WeaponId].name);
+/** Whom the sniper mode follows, and the place on it relative to its middle */
+interface Held extends Vec3 {
+  unit: Unit;
+  /** The sight is still on its way there. */
+  seeking: boolean;
+  /** Seconds it has been out of sight */
+  hidden: number;
+}
+/** Following in the sniper mode: the angle in which it takes hold of the target by itself, seconds for which it tries, and seconds for which it waits for somebody who is hidden */
+const FOLLOW = { cone: 0.105, seek: 1.2, wait: 2 } as const;
+
 export class Battle {
   readonly arena: Arena;
   readonly player: Unit;
@@ -212,8 +227,8 @@ export class Battle {
   aimDistance = 0;
   readonly random: Random;
   readonly record = {
-    shots: {} as Partial<Record<WeaponId, number>>, hits: {} as Partial<Record<WeaponId, number>>,
-    damage: {} as Partial<Record<WeaponId, number>>,
+    shots: {} as Partial<Record<Source, number>>, hits: {} as Partial<Record<Source, number>>,
+    damage: {} as Partial<Record<Source, number>>,
     shutdowns: 0, kills: 0, infantry: 0, damageTaken: 0, wingmenLost: 0,
     /** What destroyed the player's mech */
     fatal: null as { part: string; by: string; weapon: string } | null,
@@ -248,7 +263,10 @@ export class Battle {
   /** Sniper mode: follow the target by itself, and keep aiming at the same place on it. */
   tracking = true;
   /** Unit that the sniper mode follows, and the place on it relative to its middle */
-  private held: { unit: Unit; x: number; y: number; z: number } | null = null;
+  private held: Held | null = null;
+  /** Seconds left in which it looks for the target by itself, and whether it was following a moment ago */
+  private seek = 0;
+  private following = false;
   /** Built-in abilities of the player: flares left, readiness 0..1 of scan and special, seconds the special still works. */
   readonly kit = { flares: FLARES.count as number, flareTimer: 0, flaring: 0, scan: 1, special: 1, working: 0, support: SUPPORT_CHARGES.count as number, supportTimer: 0 };
   /** Mines on the ground; they wait until an enemy comes near. */
@@ -517,6 +535,11 @@ export class Battle {
 
   // ---- Player commands --------------------------------------------------------------------
 
+  /** Whether the button for orders is meant for the engineers: they have work or are on foot, or there is nobody else. */
+  get crewFirst(): boolean {
+    return !!this.crew?.count && (this.crew.wanted(this) || !this.lance.roster(this).length);
+  }
+
   /** The engineers get their next order at once; everybody else is commanded from above. */
   orderNext(): void {
     if (this.crew?.count && this.phase === 'fighting') this.crew.command(this);
@@ -745,8 +768,9 @@ export class Battle {
       if (d.time > 0) continue;
       const { x, z } = d.at;
       const y = this.arena.ground(x, z, 999);
+      this.count(d.kind);
       if (d.kind === 'mines') this.mines.push({ x, y, z, age: 0 });
-      else this.fall({ x, y, z }, { ...WEAPONS.mortar, damage: BOMBS.damage, blast: BOMBS.blast }, 60);
+      else this.fall({ x, y, z }, { ...WEAPONS.mortar, damage: BOMBS.damage, blast: BOMBS.blast, source: 'strike' }, 60);
     }
     this.drops = this.drops.filter((d) => d.time > 0);
     for (const m of this.mines) {
@@ -756,9 +780,14 @@ export class Battle {
       if (!near) continue;
       m.age = Infinity;
       this.events.push({ type: 'mine', at: { ...m } });
-      this.impact('mortar', { ...WEAPONS.mortar, damage: MINES.damage, blast: MINES.blast }, { x: m.x, y: m.y + 0.5, z: m.z }, this.player, null, null);
+      this.impact('mortar', { ...WEAPONS.mortar, damage: MINES.damage, blast: MINES.blast, source: 'mines' }, { x: m.x, y: m.y + 0.5, z: m.z }, this.player, null, null);
     }
     this.mines = this.mines.filter((m) => m.age < MINES.time);
+  }
+
+  /** One more bomb, mine or shell, for the report */
+  private count(kind: SupportId): void {
+    this.record.shots[kind] = (this.record.shots[kind] ?? 0) + 1;
   }
 
   /** Enemy artillery: a shell that falls from `height` metres. */
@@ -884,7 +913,8 @@ export class Battle {
       barrage.timer += BARRAGE.gap;
       barrage.shells--;
       const [a, r] = [this.random() * 6.28, Math.sqrt(this.random()) * BARRAGE.spread];
-      this.fall({ x: barrage.at.x + Math.cos(a) * r, y: barrage.at.y, z: barrage.at.z + Math.sin(a) * r }, { ...WEAPONS.mortar, damage: 9, blast: 15 }, BARRAGE.height);
+      this.fall({ x: barrage.at.x + Math.cos(a) * r, y: barrage.at.y, z: barrage.at.z + Math.sin(a) * r }, { ...WEAPONS.mortar, damage: 9, blast: 15, source: 'shells' }, BARRAGE.height);
+      this.count('shells');
     }
     if (barrage.shells === 0) this.barrage = null;
   }
@@ -1011,6 +1041,7 @@ export class Battle {
   }
 
   setTarget(u: Unit | null): void {
+    if (u && u !== this.player.target) this.seek = FOLLOW.seek;
     this.player.target = u;
     this.player.lock = 0;
   }
@@ -1039,6 +1070,10 @@ export class Battle {
         if (u.mech.y > ground) {
           u.mech.vy -= this.arena.gravity * dt;
           u.mech.y = Math.max(ground, u.mech.y + u.mech.vy * dt);
+        }
+        if (u.crashed === null && u.mech.y <= ground) {
+          u.crashed = u.deadFor;
+          if (u.chassis.kind === 'air') this.events.push({ type: 'thud', at: { x: u.mech.x, y: ground + 0.5, z: u.mech.z }, weight: 0.45 });
         }
         continue;
       }
@@ -1139,12 +1174,12 @@ export class Battle {
   private stepPlayer(u: Unit, input: PlayerInput, dt: number): void {
     const active = this.phase === 'fighting' && !u.shutdown;
     const controls = active ? this.assistControls(u, input.controls) : NO_CONTROLS;
-    if (this.held && active) this.keepAim(u, controls, dt);
+    if (this.held && this.held.hidden === 0 && active) this.keepAim(u, controls, dt);
     else this.move(u, controls, dt);
     // Whoever has not been noticed for a while cannot stay selected.
     if (u.target && (!alive(u.target) || (!u.ai && !this.contacts.get(u.target)))) this.setTarget(null);
     if (this.structure && !standsThere(this.structure)) [this.structure, this.pointed] = [null, false];
-    this.aimPlayer();
+    this.aimPlayer(dt);
     this.spot(dt);
     if (!u.target && this.aimed) {
       this.contacts.report(this.aimed, true);
@@ -1200,7 +1235,7 @@ export class Battle {
     const c = centre(unit);
     const pose = cameraPose(m, u.chassis, this.cameraMode, this.arena);
     const { dir } = towards(pose, { x: c.x + x, y: c.y + y, z: c.z + z });
-    const most = torsoRate * dt;
+    const most = torsoRate * dt * (this.held!.seeking ? 0.6 : 1);
     const yaw = clamp(wrapAngle(Math.atan2(-dir.x, -dir.z) - pose.yaw), -most, most) - controls.torsoYaw * most;
     const pitch = clamp(Math.asin(dir.y) - pose.pitch, -most, most) + controls.torsoPitch * most * 0.6;
     m.torsoYaw = clamp(m.torsoYaw + yaw, -yawLimit, yawLimit);
@@ -1208,23 +1243,56 @@ export class Battle {
   }
 
   /** Take hold of whoever is under the sight, or let go of who is not near it any more. */
-  private hold(origin: Vec3, dir: Vec3): void {
-    const old = this.held?.unit;
+  private hold(origin: Vec3, dir: Vec3, dt: number): void {
+    const old = this.held;
     this.held = null;
-    if (!this.precise || !this.tracking || !alive(this.player)) return;
-    const unit = this.aimed ?? old;
-    if (!unit || !alive(unit)) return;
-    const c = centre(unit);
-    const { distance } = towards(origin, c);
-    const at = along(origin, dir, distance);
-    const [x, y, z] = [at.x - c.x, at.y - c.y, at.z - c.z];
-    if (Math.hypot(x, y, z) > unit.chassis.height * 0.9 + 1 || !this.arena.clear(origin, c)) return;
-    this.held = { unit, x, y, z };
+    const on = this.precise && this.tracking && alive(this.player);
+    if (on && !this.following) this.seek = FOLLOW.seek;
+    this.following = on;
+    if (!on) return;
+    this.seek = Math.max(0, this.seek - dt);
+    const seen = (u: Unit) => alive(u) && !this.unseen(u) && this.arena.clear(origin, centre(u));
+    const off = (u: Unit) => {
+      const to = towards(origin, centre(u)).dir;
+      return Math.acos(clamp(to.x * dir.x + to.y * dir.y + to.z * dir.z, -1, 1));
+    };
+    if (!this.aimed && old && alive(old.unit) && !seen(old.unit)) {
+      // Behind a tree or in smoke for a moment
+      if (old.hidden + dt < FOLLOW.wait) this.held = { ...old, hidden: old.hidden + dt };
+      return;
+    }
+    const unit = this.aimed ?? old?.unit;
+    if (unit && old?.unit === unit && (old.seeking || old.hidden > 0) && off(unit) < FOLLOW.cone * 1.3) {
+      const c = centre(unit);
+      const goal = towards(origin, { x: c.x + old.x, y: c.y + old.y, z: c.z + old.z }).dir;
+      const there = Math.acos(clamp(goal.x * dir.x + goal.y * dir.y + goal.z * dir.z, -1, 1)) < 0.003;
+      this.held = { ...old, hidden: 0, seeking: !there };
+      if (!there) return;
+    }
+    if (unit && seen(unit)) {
+      const c = centre(unit);
+      const at = along(origin, dir, towards(origin, c).distance);
+      const [x, y, z] = [at.x - c.x, at.y - c.y, at.z - c.z];
+      if (Math.hypot(x, y, z) <= unit.chassis.height * 0.9 + 1) {
+        this.held = { unit, x, y, z, seeking: false, hidden: 0 };
+        this.seek = 0;
+        return;
+      }
+    }
+    this.held = null;
+    // Nobody under the sight: the selected enemy will do, if it is near enough.
+    const { target } = this.player;
+    if (this.seek > 0 && target && seen(target) && off(target) < FOLLOW.cone) this.held = { unit: target, x: 0, y: 0, z: 0, seeking: true, hidden: 0 };
+  }
+
+  /** Whether a cloak hides an enemy from the player. */
+  unseen(u: Unit): boolean {
+    return cloaked(u) && distance2d(u.mech, this.player.mech) > cloakReach(u);
   }
 
   /** Unit that the sniper mode is following. */
   get followed(): Unit | null {
-    return this.held?.unit ?? null;
+    return this.held && this.held.hidden === 0 ? this.held.unit : null;
   }
 
   /** Slows the torso down over a target and pulls it gently along. */
@@ -1327,7 +1395,7 @@ export class Battle {
   }
 
   /** Find what the centre of the screen points at, so that every weapon converges there. */
-  private aimPlayer(): void {
+  private aimPlayer(dt: number): void {
     const { mech, chassis } = this.player;
     const pose = cameraPose(mech, chassis, this.cameraMode, this.arena);
     const dir = direction(pose.yaw, pose.pitch);
@@ -1364,7 +1432,7 @@ export class Battle {
       this.player.aim = along(origin, dir, person);
       this.aimed = null;
     }
-    this.hold(origin, dir);
+    this.hold(origin, dir, dt);
     this.aimedPart = this.precise && this.aimed?.sections.head ? hitSection(this.aimed, this.player.aim, this.random, true) : null;
     if (this.precise) return;
     const cone = ASSIST_CONE[this.assist] ?? 0;
@@ -1734,9 +1802,10 @@ export class Battle {
     // Buildings of the enemy and soldiers count as hits, houses in the way do not.
     const hostile = building?.team === 1 && !building.dead;
     const counts = (target !== null && alive(target)) || hostile;
-    if (owner.player && counts) this.record.damage[weapon] = (this.record.damage[weapon] ?? 0) + damage;
+    const by = spec.source ?? weapon;
+    if (owner.player && counts) this.record.damage[by] = (this.record.damage[by] ?? 0) + damage;
     const struck = this.infantry.hit(this, at, spec, owner) || counts;
-    if (owner.player && struck) this.record.hits[weapon] = (this.record.hits[weapon] ?? 0) + 1;
+    if (owner.player && struck) this.record.hits[by] = (this.record.hits[by] ?? 0) + 1;
     if (building?.kind === 'relay' && spec.type === 'energy') charge(this, building);
     if (building) this.damageBuilding(building, damage * (building.kind === 'door' || building.kind === 'gate' ? Math.min(3, spec.siege ?? 1) : spec.siege ?? 1));
     if (spec.shot === 'vortex') {
@@ -1745,7 +1814,7 @@ export class Battle {
     }
     if (target && spec.shot === 'cryo') target.chill = Math.min(1, target.chill + 0.07 * (30 / Math.max(20, target.chassis.tons)) * (spec.level ?? 1));
     if (target && alive(target) && spec.shot === 'thermite') this.embers.push({ unit: target, section: section!, left: EMBER.time, owner });
-    if (spec.blast) this.blast(weapon, spec.blast, at, owner, target, damage, struck);
+    if (spec.blast) this.blast(weapon, spec, spec.blast, at, owner, target, damage, struck);
     if (!target) return;
     if (target.player) this.record.damageTaken += damage;
     if (alive(target)) this.provoke(target, owner, spec);
@@ -1766,15 +1835,16 @@ export class Battle {
   }
 
   /** Damage to enemies near an explosion, less with distance. */
-  private blast(weapon: WeaponId, radius: number, at: Vec3, owner: Unit, struck: Unit | null, damage: number, counted: boolean): void {
+  private blast(weapon: WeaponId, spec: WeaponSpec, radius: number, at: Vec3, owner: Unit, struck: Unit | null, damage: number, counted: boolean): void {
     for (const u of this.units) {
       if (u === struck || u.team === owner.team || !alive(u)) continue;
       const gap = Math.max(0, towards(at, { x: u.mech.x, y: clamp(at.y, u.mech.y, u.mech.y + u.chassis.height), z: u.mech.z }).distance - u.chassis.radius);
       if (gap >= radius) continue;
       const share = damage * (1 - gap / radius);
       if (owner.player) {
-        this.record.damage[weapon] = (this.record.damage[weapon] ?? 0) + share;
-        if (!counted) this.record.hits[weapon] = (this.record.hits[weapon] ?? 0) + 1;
+        const by = spec.source ?? weapon;
+        this.record.damage[by] = (this.record.damage[by] ?? 0) + share;
+        if (!counted) this.record.hits[by] = (this.record.hits[by] ?? 0) + 1;
         counted = true;
       }
       if (u.player) this.record.damageTaken += share;
@@ -1929,21 +1999,20 @@ export class Battle {
     if (!m.airborne) m.y = y;
   }
 
-  /** Accuracy per weapon, for the report. */
   /** What the player's weapons achieved, the most useful first. */
   weaponReport(): WeaponLine[] {
     const { shots, hits, damage } = this.record;
-    return WEAPON_IDS.filter((id) => shots[id]).map((id) => ({ id, shots: shots[id]!, hits: hits[id] ?? 0, damage: damage[id] ?? 0 })).sort((a, b) => b.damage - a.damage);
+    return SOURCES.filter((id) => shots[id]).map((id) => ({ id, shots: shots[id]!, hits: hits[id] ?? 0, damage: damage[id] ?? 0 })).sort((a, b) => b.damage - a.damage);
   }
 
   accuracy(): string {
-    return WEAPON_IDS.filter((id) => this.record.shots[id])
+    return SOURCES.filter((id) => this.record.shots[id])
       .map((id) => `${id} ${this.record.hits[id] ?? 0}/${this.record.shots[id]} (${Math.round(this.record.damage[id] ?? 0)})`).join(', ');
   }
 }
 
 export interface WeaponLine {
-  id: WeaponId;
+  id: Source;
   shots: number;
   hits: number;
   damage: number;

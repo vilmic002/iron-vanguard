@@ -26,9 +26,9 @@ export const FLARES = { count: 2, reload: 20, pack: 4, packReload: 11, time: 1.5
 /** Help from above, aimed in a view from the sky. */
 export type SupportId = 'strike' | 'mines' | 'shells';
 export const SUPPORT = {
-  strike: { name: 'AIR STRIKE', text: 'Eight bombs in a line', delay: 2.4 },
-  mines: { name: 'MINEFIELD', text: 'Nine mines wait for three minutes', delay: 1 },
-  shells: { name: 'BARRAGE', text: 'Nine shells on one place', delay: 0 },
+  strike: { name: 'AIR STRIKE', label: 'Air strike', text: 'Eight bombs in a line', delay: 2.4 },
+  mines: { name: 'MINEFIELD', label: 'Mines', text: 'Nine mines wait for three minutes', delay: 1 },
+  shells: { name: 'BARRAGE', label: 'Barrage', text: 'Nine shells on one place', delay: 0 },
 } as const;
 export const SUPPORT_CHARGES = { count: 2, reload: 50, range: 520 } as const;
 /** Bombs of a strike fall along a line of this length. */

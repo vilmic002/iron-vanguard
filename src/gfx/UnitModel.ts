@@ -278,12 +278,16 @@ export class UnitModel {
       }
       root.rotation.set(pitch, m.heading, roll, 'YXZ');
     } else if (chassis.kind === 'air') {
-      const falling = unit?.deadFor ?? 0;
+      // It spins on its way down, and lies crooked where it came down.
+      const down = unit?.crashed ?? null;
+      const falling = down ?? unit?.deadFor ?? 0;
+      const still = down === null ? 0 : Math.min(1, (unit!.deadFor! - down) * 5);
+      body.position.y = chassis.hip * (1 - still * 0.55);
       root.rotation.set(
-        this.lean.step(clamp(-m.speed * 0.007 - acceleration * 0.008, -0.28, 0.22), dt) + nod * 0.3 - Math.min(0.6, falling * 0.4),
-        m.heading + falling * 3.2, this.roll.step(clamp(this.turning * 0.42, -0.5, 0.5), dt) + rock * 0.3 + Math.sin(this.time * 1.7) * 0.02, 'YXZ',
+        this.lean.step(clamp(-m.speed * 0.007 - acceleration * 0.008, -0.28, 0.22), dt) + nod * 0.3 - Math.min(0.6, falling * 0.4) * (1 - still * 0.7),
+        m.heading + falling * 3.2, this.roll.step(clamp(this.turning * 0.42, -0.5, 0.5), dt) + rock * 0.3 + Math.sin(this.time * 1.7) * 0.02 * (1 - still) + still * ((unit?.id ?? 0) % 2 ? 0.32 : -0.27), 'YXZ',
       );
-      if (this.rotor) this.rotor.rotation.y += dt * (unit?.deadFor != null ? 9 : 31);
+      if (this.rotor) this.rotor.rotation.y += dt * (unit?.deadFor != null ? 9 * (1 - still) : 31);
     } else top.rotation.x += nod;
     const dead = unit?.deadFor ?? null;
     if (dead === null) return;

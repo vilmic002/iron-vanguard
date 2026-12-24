@@ -1,35 +1,13 @@
 import { expect, it } from 'vitest';
-import { Arena, type BuildingSpec, type Pool } from '../src/sim/arena';
-import { Battle, NO_INPUT, type PlayerInput } from '../src/sim/battle';
+import type { Pool } from '../src/sim/arena';
+import { NO_INPUT } from '../src/sim/battle';
 import { freeze, weather } from '../src/sim/hazards';
-import { defaultLoadout, type Loadout } from '../src/sim/loadout';
-import { Terrain, type Flat } from '../src/sim/terrain';
 import { alive, centre } from '../src/sim/unit';
 import { distance2d } from '../src/sim/vec';
 import { WEAPONS } from '../src/sim/weapons';
 import type { Works } from '../src/sim/works';
-import { idle, run } from './helpers';
-
-const FLOOR = 10;
-/** A level field; `shape` can cut something into it. */
-function field(buildings: BuildingSpec[] = [], o: { shape?: Works['shape']; pools?: Pool[]; loadout?: Loadout; start?: { x: number; z: number } } = {}): Battle {
-  const flats: Flat[] = [{ x: 0, z: 0, radius: 420, level: FLOOR }];
-  const terrain = new Terrain('desert', 3, flats, [], 1152, o.shape ? { rooms: [], mouth: 0, shape: o.shape } : null);
-  const b = new Battle({ arena: new Arena(terrain, buildings, null, [], o.pools), loadout: o.loadout ?? defaultLoadout('kondor'), start: o.start ?? { x: 0, z: 0 }, heading: 0, script: idle, enemyPower: 1, seed: 2 });
-  b.fauna.herds.length = 0;
-  return b;
-}
-const go = (throttle: number, turn = 0): PlayerInput => ({ ...NO_INPUT, controls: { ...NO_INPUT.controls, throttle, turn } });
-const texts = (events: ReturnType<typeof run>) => events.flatMap((e) => (e.type === 'notice' || e.type === 'denied' ? [e.text] : []));
-
-/** Aim by hand and fire the cable. */
-function shoot(b: Battle, at: { x: number; y: number; z: number }): void {
-  const { mech, chassis } = b.player;
-  mech.torsoYaw = Math.atan2(mech.x - at.x, mech.z - at.z) - mech.heading;
-  mech.torsoPitch = Math.atan2(at.y - mech.y - chassis.hip - chassis.eye.y, distance2d(mech, at));
-  run(b, NO_INPUT, 0.05);
-  b.hook.use(b);
-}
+import { FLOOR, field, go, shoot, texts } from './field';
+import { run } from './helpers';
 
 it('a block follows on the cable, holds a plate down and keeps its door open', () => {
   const b = field([{ kind: 'block', x: 0, z: -50 }, { kind: 'plate', x: 0, z: 26 }, { kind: 'door', x: 120, z: 0, tag: 'way' }]);

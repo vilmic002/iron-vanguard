@@ -146,15 +146,17 @@ export function open(b: Battle, id: string): void {
 export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, Math.ceil(s % 60)) % 60).padStart(2, '0')}`;
 /** 1 around `middle`, 0 farther away than `width`; for drawing land */
 export const bump = (v: number, middle: number, width: number) => 1 - smoothstep(width * 0.5, width, Math.abs(v - middle));
-/** Without the engineers the player has to do their work: slower, and standing right there. */
+/** Whoever has no engineers at a place does their work: slower than they would, and standing right there. */
 export function labour(b: Battle, dt: number): void {
-  if (!b.crew || b.crew.count > 0) return;
+  if (!b.crew) return;
   for (const s of b.sites) {
-    if (!s.open || s.done || !near(b, s, 26)) continue;
-    s.worked = Math.min(s.time, s.worked + dt * 0.45);
+    if (!s.open || s.done || !near(b, s, LABOUR.reach) || (b.crew.count > 0 && b.crew.order === 'work' && b.crew.site === s)) continue;
+    s.worked = Math.min(s.time, s.worked + dt * LABOUR.pace);
     s.done = s.worked >= s.time;
     if (s.done) b.report({ type: 'notice', text: 'WORK DONE' });
   }
 }
+/** How near the mech has to stand for that, and its share of the speed of the team */
+export const LABOUR = { reach: 26, pace: 0.45 } as const;
 /** How far the work at a place has come */
 export const worked = (id: string) => (b: Battle) => `${Math.round((b.site(id).worked / b.site(id).time) * 100)} %`;

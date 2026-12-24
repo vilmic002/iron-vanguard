@@ -20,6 +20,7 @@ import { AMMO } from '../sim/ammo';
 import type { Crew } from '../sim/crew';
 import type { Battle, BattleEvent, Objective } from '../sim/battle';
 import { standing } from '../sim/infantry';
+import { LABOUR } from '../sim/stages';
 import { SECTION_NAMES, type ChassisId, type SectionId } from '../sim/chassis';
 import { awake } from '../sim/sparring';
 import { CURIOUS, HUNTER, signature } from '../sim/stealth';
@@ -594,7 +595,7 @@ export class Hud {
       }
     }
     for (const s of b.infantry.squads) {
-      if (!standing(s) || (s.team === 1 && s.seen > 3)) continue;
+      if (!standing(s) || s.aboard || (s.team === 1 && s.seen > 3)) continue;
       const [x, y, near] = spot(s);
       if (!near) continue;
       c.fillStyle = s.team === 0 ? BLUE : RED;
@@ -814,9 +815,19 @@ export class Hud {
   /** What the cable would do to whatever is under the reticle */
   private cable(b: Battle): void {
     const { hook } = b;
-    if (b.tool !== 'hook' && !hook.work) return;
+    if (b.tool !== 'hook' && !hook.work) return this.errand(b);
     const offer = hook.work ? { out: null, drag: 'DRAGGING: D-PAD ↓ LETS GO', reel: null, yank: 'PULLING', tear: 'PULLING', topple: 'PULLING' }[hook.work] : hook.charge < 1 ? null : hook.offer(b);
     if (typeof offer === 'string') this.text(hook.work ? offer : `⚓ ${t(offer)}`, this.w / 2, this.h * 0.61, 10, hook.work ? AMBER : GREEN, 'center', true);
+    else this.errand(b);
+  }
+
+  /** Work nearby: what the mech itself has done of it, and that the team would be faster */
+  private errand(b: Battle): void {
+    const { crew } = b;
+    const site = crew?.offer(b);
+    const own = crew && b.sites.find((s) => s.open && !s.done && distance2d(s, b.player.mech) < LABOUR.reach && !(crew.order === 'work' && crew.site === s));
+    if (own) this.text(`${t(own.name)} ${Math.round((own.worked / own.time) * 100)} %`, this.w / 2, this.h * 0.58, 10, GREEN, 'center', true);
+    if (site) this.text('D-PAD ←: SEND THE TEAM', this.w / 2, this.h * 0.61, 10, AMBER, 'center', true);
   }
 
   /** Name, condition and present order of the wingman, or of every mech of the lance in a cell of its own. */
@@ -914,7 +925,7 @@ export class Hud {
     const special = SPECIALS[player.chassis.id as ChassisId];
     const wait = (k: number, reload: number) => (k < 1 ? ` ${Math.ceil((1 - k) * reload)}` : '');
     const lance = b.lance.roster(b).length > 0;
-    const crew = b.crew?.count ? { aboard: 'TEAM: BOARD', come: 'TEAM: RETURN', work: 'TEAM: WORK', wait: 'TEAM: GET OFF' }[b.crew.next(b)] : null;
+    const crew = b.crew && b.crewFirst ? { aboard: 'TEAM: BOARD', come: 'TEAM: RETURN', work: 'TEAM: WORK', wait: 'TEAM: GET OFF' }[b.crew.next(b)] : null;
     const tool = toolState(b, b.tool);
     const tone = (ready: boolean, on = false) => (on ? BLUE : ready ? GREEN : AMBER);
     const rows: [number, number, string, string, string, string][] = [
@@ -1074,7 +1085,7 @@ export class Hud {
       c.globalAlpha = 1;
     };
     for (const s of b.infantry.squads) {
-      if (!standing(s) || (s.team === 1 && s.seen > 3)) continue;
+      if (!standing(s) || s.aboard || (s.team === 1 && s.seen > 3)) continue;
       const [x, y] = spot(s);
       c.fillStyle = s.team === 0 ? BLUE : RED;
       for (const [i, j] of [[0, -2], [-2, 1.4], [2, 1.4]] as const) c.fillRect(x + i - 0.9, y + j - 0.9, 1.8, 1.8);
@@ -1331,7 +1342,7 @@ export class Hud {
       c.strokeRect(LENS.x * this.w, LENS.y * this.h, LENS.w * this.w, LENS.h * this.h);
       this.text(`${zoom}×`, (LENS.x + LENS.w) * this.w - 6, LENS.y * this.h + 9, 10, GREEN, 'right');
       this.text('SNIPER', LENS.x * this.w + 6, LENS.y * this.h + 9, 10, GREEN);
-      this.text(b.tracking ? 'R3 · AUTO FOLLOW' : 'R3 · MANUAL', LENS.x * this.w + 6, LENS.y * this.h + 22, 8.5, b.followed ? AMBER : b.tracking ? GREEN : DIM);
+      this.text(b.followed ? 'R3 · FOLLOWING' : b.tracking ? 'R3 · NO TARGET TO FOLLOW' : 'R3 · MANUAL', LENS.x * this.w + 6, LENS.y * this.h + 22, 8.5, b.followed ? AMBER : b.tracking ? GREEN : DIM);
       if (b.followed) for (const [i, j] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) this.line(AMBER, 1.5, x + i * 44, y + j * 34, x + i * 44, y + j * 44, x + i * 34, y + j * 44);
       if (friend) this.crossed(x, y);
       else this.crosshair(b, x, y, color);
@@ -1462,7 +1473,7 @@ export class Hud {
       // Squads that somebody sees: a thin bar for each person that still stands
       const n = standing(s);
       const d = distance2d(s, player.mech);
-      if (!n || (s.team === 1 ? s.seen > 3 : d > 220) || zoom) continue;
+      if (!n || s.aboard || (s.team === 1 ? s.seen > 3 : d > 220) || zoom) continue;
       const p = project({ x: s.x, y: b.arena.terrain.height(s.x, s.z) + 4, z: s.z });
       if (!p || p.x < 0 || p.x > 1) continue;
       const color = s.team === 0 ? BLUE : RED;
