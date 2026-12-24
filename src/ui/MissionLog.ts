@@ -15,7 +15,7 @@ export interface LogView {
 export const openLog = (): LogView => ({ tab: 'goals', goal: null, back: 0 });
 
 const [GREEN, AMBER, RED, BLUE, DIM, PALE] = ['#74e6a0', '#ffc04a', '#ff5a44', '#6cc4ff', '#7f9a8b', '#d9efe1'];
-const SIGN = { done: '✓', failed: '✕', active: '▶', ahead: '·' } as const;
+const SIGN = { done: '✓', failed: '✕', active: '►', ahead: '·' } as const;
 const tone = (c: Chapter) => (c.state === 'done' ? GREEN : c.state === 'failed' ? RED : c.state === 'ahead' ? DIM : c.bonus ? BLUE : AMBER);
 const STATE = { done: 'DONE', failed: 'MISSED', active: 'NOW', ahead: 'AHEAD' } as const;
 

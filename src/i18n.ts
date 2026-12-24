@@ -401,7 +401,7 @@ export const SLOVAK: Record<string, string> = {
   "other weapon set": "druhá sada zbraní",
   "hold: weapon wheel": "podržať: kruh zbraní",
   "Press RT, LT, LB or B for {0}": "Stlač RT, LT, LB alebo B pre sadu {0}",
-  "D-pad ◀ ▶: the other set": "D-pad ◀ ▶: druhá sada",
+  "← → other set": "← → druhá sada",
   "No button fires it.": "Nie je na žiadnom tlačidle.",
   "X puts it on a button, A changes the weapon": "X ju dá na tlačidlo, A mení zbraň",
   "To change it, press X on a weapon": "Zmeníš to cez X na zbrani",

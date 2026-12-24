@@ -2,6 +2,7 @@ import type { Battle } from './battle';
 import { CHASSIS, CHASSIS_IDS, SECTIONS, type ChassisId } from './chassis';
 import { defaultLoadout, modernize, playerLoadout, problems, sameKit, type Loadout } from './loadout';
 import { defaultSets, tidy } from './sets';
+import { parsePresets, type Preset } from './presets';
 import { newSquad, parseSquad, type Member } from './squad';
 import { MISSIONS, type MissionDef, type MissionId } from './missions';
 
@@ -21,6 +22,8 @@ export interface Save {
   loadouts: Record<ChassisId, Loadout>;
   /** Pilots who can go with the player */
   squad: Member[];
+  /** Loadouts that the player stored under a name */
+  presets: Preset[];
   completed: Partial<Record<MissionId, number>>;
   difficulty: number;
 }
@@ -32,7 +35,7 @@ export function newSave(): Save {
   return {
     version: 2, credits: 6_000_000, owned: ['rys', 'sakal'], current: 'sakal',
     loadouts: Object.fromEntries(CHASSIS_IDS.map((id) => [id, playerLoadout(id)])) as Record<ChassisId, Loadout>,
-    squad: newSquad(), completed: {}, difficulty: 1,
+    squad: newSquad(), presets: [], completed: {}, difficulty: 1,
   };
 }
 
@@ -56,6 +59,7 @@ export function parseSave(text: string | null): Save {
       else l.sets = defaultSets(l.weapons);
     }
     s.squad = parseSquad(s.squad);
+    s.presets = parsePresets(s.presets);
     if (!DIFFICULTIES[s.difficulty]) s.difficulty = 1;
     for (const id of Object.keys(s.completed)) if (!(id in MISSIONS)) delete s.completed[id as MissionId];
     return s;

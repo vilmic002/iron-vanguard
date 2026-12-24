@@ -26,8 +26,10 @@ const [w = 874, h = 402, side = 62, bottom = 21] = process.argv.slice(2).map(Num
       pages++;
       const say = (text) => problems.push(`${name}: ${text}`);
       const all = root.getBoundingClientRect();
+      const emoji = root.textContent.match(/(?![0-9#*©®])\p{Emoji}/u);
+      if (emoji) say(`a phone draws ${emoji[0]} as an emoji`);
       // The list has to belong to the highlighted slot, and to say what is in it.
-      if (menus.page === 'arms') {
+      if (menus.page === 'arms' && !menus.shelf) {
         const slot = menus.controls[menus.focus]?.slot;
         const h = slot && menus.bay(slot);
         const list = root.querySelector('.arsenal');
@@ -43,7 +45,8 @@ const [w = 874, h = 402, side = 62, bottom = 21] = process.argv.slice(2).map(Num
         if (r.left < all.left - 9 * menus.scale || r.right > all.right + 9 * menus.scale || r.top < all.top - 1 || r.bottom > all.bottom + 1) say(`outside ${what}`);
         if (keys && !e.closest('.keys') && !e.matches('.tip') && r.bottom > keys.top + 1) say(`under the bottom line ${what}`);
         if (e.scrollHeight > e.clientHeight + 2 && e.clientHeight && getComputedStyle(e).display !== 'inline' && e.matches('.sheet, .panel, article, .seat, .item, .bay, .socket, .detail, .about, .say, .b, .grid, .rows, .board, .columns, .plan, .arsenal, .scheme, .slots, .place, .gun')) say(`too high by ${e.scrollHeight - e.clientHeight} ${what}`);
-        if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth && e.matches('.sheet, .panel, article, .seat, .item, .socket, .bay, .b, .v, .l, .key, .tabs, .keys, .detail, .cell, .bar, .detail p, .gun, .gun b, .arsenal, .legend, .place, .trigger, .facts, .who, .what, .slots')) say(`too wide by ${e.scrollWidth - e.clientWidth} ${what}`);
+        // Names of presets are the player's own; long ones end in dots.
+        if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth && !e.matches('.shelf .gun b') && e.matches('.sheet, .panel, article, .seat, .item, .socket, .bay, .b, .v, .l, .key, .tabs, .keys, .detail, .cell, .bar, .detail p, .gun, .gun b, .arsenal, .legend, .place, .trigger, .facts, .who, .what, .slots')) say(`too wide by ${e.scrollWidth - e.clientWidth} ${what}`);
       }
     };
     /** Can the D-pad get everywhere from the first control? Left and right change values, so there it uses only up and down. */
@@ -97,6 +100,13 @@ const [w = 874, h = 402, side = 62, bottom = 21] = process.argv.slice(2).map(Num
             each(`picker ${who} ${chassis} ${page} ${i}`);
           }
         }
+        // Presets, as many and with names as long as allowed
+        save.presets.length = 0;
+        const now = who ? save.squad[who - 1].loadouts[chassis] : save.loadouts[chassis];
+        for (let i = 0; i < 8; i++) save.presets.push({ name: `WWWWWWWWWWWWWWWWWWW${i}`, loadout: { ...structuredClone(now), armor: now.armor - i / 2 } });
+        menus.open('arms'); menus.openShelf(); each(`presets ${who} ${chassis}`);
+        menus.focus = 0; menus.confirm(); look(`name ${who} ${chassis}`);
+        save.presets.length = 0;
         if (!who) menus.open('arms', 0), menus.other(2), look(`mapping ${chassis}`), menus.map(2);
       }
     }
