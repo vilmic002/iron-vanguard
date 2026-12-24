@@ -6,7 +6,7 @@ import { defaultLoadout } from '../src/sim/loadout';
 import { FIELD, FUEL, razes } from '../src/sim/minefield';
 import { MISSIONS, createArena, type MissionId } from '../src/sim/missions';
 import { alive, condition, type Unit } from '../src/sim/unit';
-import { distance2d } from '../src/sim/vec';
+import { distance2d, wrapAngle } from '../src/sim/vec';
 import { WEAPONS, type WeaponId } from '../src/sim/weapons';
 import { FLOOR, field, go } from './field';
 import { missionBattle, run } from './helpers';
@@ -49,22 +49,22 @@ describe('mines', () => {
     expect(loss[0]).toBeGreaterThan(MINES.damage * 0.5);
   });
 
-  it.each(['lelek', 'rys', 'sakal', 'kondor', 'kolos'] as const)('%s: one takes most of the armor of a leg and stops the mech', (id) => {
+  it.each(['lelek', 'rys', 'sakal', 'kondor', 'kolos'] as const)('%s: one takes most of the armor of a leg and does not slow the mech down', (id) => {
     const b = field([], { loadout: defaultLoadout(id) });
     const { player: u } = b;
     const leg = Math.max(...LEGS.map((l) => u.sections[l as 'll']!.maxArmor));
     const before = armor(u, LEGS);
     mine(b, 0, -16);
-    let fastest = 0;
+    let speed = 0;
     for (let i = 0; i < 80 && b.mines.length; i++) {
-      fastest = Math.max(fastest, u.mech.speed);
+      speed = u.mech.speed;
       run(b, go(1), 0.05);
     }
     const lost = before - armor(u, LEGS);
     expect(lost).toBeGreaterThan(leg * 0.45);
     expect(lost).toBeLessThan(leg * 2.4);
     expect(alive(u)).toBe(true);
-    expect(u.mech.speed).toBeLessThan(fastest * 0.5);
+    expect(u.mech.speed).toBeGreaterThan(speed * 0.9);
   });
 
   it('scrub hides a field, thins out where one goes off, and grows no second time', () => {
@@ -137,21 +137,43 @@ describe('mines', () => {
 });
 
 describe('minefields of missions', () => {
-  it.each(['dustline', 'valley'] as MissionId[])('%s: they lie on open ground, the radio warns, and there is a way round', (id) => {
+  it.each(['dustline', 'valley'] as MissionId[])('%s: they lie on open ground, and the radio only speaks once one has gone off', (id) => {
     const b = missionBattle(id, defaultLoadout('kondor'), 1);
     const m = MISSIONS[id];
     const arena = createArena(m);
     expect(b.mines.length).toBeGreaterThan(8);
-    expect(b.mines.length).toBeLessThan(110);
+    expect(b.mines.length).toBeLessThan(220);
     for (const p of b.mines) {
       expect(p.team).toBe(1);
       expect(Math.abs(p.y - arena.ground(p.x, p.z, 999))).toBeLessThan(0.6);
       expect(distance2d(p, m.start)).toBeGreaterThan(150);
     }
     const first = b.mines[0]!;
-    Object.assign(b.player.mech, { x: first.x + 60, z: first.z + 30 });
-    const said = run(b, NO_INPUT, 1).filter((e) => e.type === 'radio').map((e) => JSON.stringify(e)).join();
-    expect(said).toContain('Mines ahead');
+    const said = () => run(b, NO_INPUT, 1).filter((e) => e.type === 'radio').map((e) => JSON.stringify(e)).join();
+    Object.assign(b.player.mech, { x: first.x + 40, z: first.z + 30 });
+    expect(said()).not.toContain('Mines');
+    first.fuse = 0;
+    expect(said()).toContain('Mines! They are buried');
+  });
+
+  it.each([
+    ['dustline', [[-60, 1080], [-300, 809]]], ['dustline', [[-290, 330], [270, 420]]], ['dustline', [[270, 420], [640, -140]]], ['dustline', [[330, -400], [20, -526]]], ['dustline', [[-414, -190], [-201, -681]]], ['dustline', [[-201, -681], [-960, -560]]],
+    ['valley', [[0, 940], [0, -540]]], ['valley', [[-560, 430], [-600, -200]]], ['valley', [[600, 430], [680, -140]]], ['valley', [[-600, 160], [-860, 640]]],
+  ] as [MissionId, [number, number][]][])('%s: whoever runs the shortest way %j treads on them and loses his legs', (id, [from, to]) => {
+    const b = missionBattle(id, defaultLoadout('kondor'), 1);
+    run(b, NO_INPUT, 0.1);
+    const u = b.player;
+    b.units = [u];
+    const goal = { x: to![0], z: to![1] };
+    Object.assign(u.mech, { x: from![0], z: from![1], y: b.arena.footing(from![0], from![1]) });
+    const [mines, legs] = [b.mines.length, armor(u, LEGS)];
+    for (let t = 0; t < 120 && b.phase === 'fighting' && distance2d(u.mech, goal) > 20; t += 0.1) {
+      const h = b.arena.pathHeading('shortest', u.mech, goal, b.time);
+      const off = wrapAngle((h ?? u.mech.heading) - u.mech.heading);
+      run(b, go(Math.abs(off) > 1 ? 0.2 : 1, Math.max(-1, Math.min(1, -off * 3))), 0.1);
+    }
+    expect(mines - b.mines.length).toBeGreaterThan(1);
+    expect(armor(u, LEGS)).toBeLessThan(legs * 0.55);
   });
 });
 

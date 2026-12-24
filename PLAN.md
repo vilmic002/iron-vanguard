@@ -72,7 +72,7 @@ Hotové, na iPhone ešte neskúšané:
 - druhé kolo opráv po Proving ground (24. 12. 2026):
   - lano je závažie na lane: kým hráč neťahá (ľavá páčka dopredu), je voľné a prevísa; po rovine len pomáha nohám, cez priekopu sa mech zhupne a narazí do steny pod hranou, bez ťahania si ublíži na nohách; Colossus sa nezdvihne
   - blok sa hýbe, len kým mech cúva; zasiahnutý za roh sa otáča, vysoko zasiahnutý sa zarýva (`grab`, `dig` a `lean`), veža spadne len po zásahu v hornej časti
-  - cudzie míny sú pod porastom (`bite` a `FIELD` v `minefield.ts`), porast rastie aj tam, kde míny nie sú; ukáže ich nočné videnie, termovízia a scan, na mapu sa nezapíšu
+  - cudzie míny sú pod porastom (`bite` a `FIELD` v `minefield.ts`), porast rastie aj tam, kde míny nie sú; ukáže ich len termovízia a scan, na mapu sa nezapíšu; ležia na najkratších cestách medzi cieľmi (`MINED` v `dustline.ts`, `valley` v `missions.ts`), nespomaľujú a rádio sa ozve až po prvom výbuchu
   - nálet vopred označí všetky budovy, ktoré zasiahne, aj tie bez majiteľa
   - kto videl hráča maskovať sa, vie o ňom ďalej: do 14 s, 35 m alebo kým sa neskryje (`TRACE` v `stealth.ts`); lovec útočí čepeľou z blízka (`HUNT` v `foes.ts`)
 - živý les a skúšobná misia Wildfire (kópia Timberline, tá ostáva nezmenená); zmerať treba hlavne dym a oheň

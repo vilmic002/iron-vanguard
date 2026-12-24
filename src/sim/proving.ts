@@ -29,7 +29,7 @@ const INFANTRY = 'proving-infantry';
 /** The pressure plate of the yard */
 const PLATE = { x: -150, z: 112 };
 const POST = { x: 0, z: -480 };
-const MINES: Field = { x: -330, z: 110, yaw: 0, long: 20, wide: 60 };
+const MINES: Field = { x: -330, z: 110, yaw: 0, long: 40, wide: 60 };
 
 interface Guest extends Vec2 {
   kind: VehicleId | ChassisId;
@@ -116,7 +116,7 @@ const STATIONS: readonly Station[] = [
   {
     name: 'Mines and bombs', x: -330, z: 190, radius: 150,
     tasks: [
-      { how: 'Mines lie under the scrub to the north. Night or thermal vision (View) and a scan show them; the eye finds loose earth.', done: (b) => b.mines.some((m) => m.team === 1 && distance2d(m, b.player.mech) < 60) },
+      { how: 'Mines lie under the scrub to the north. Thermal vision (View) and a scan show them; the eye finds loose earth from near.', done: (b) => b.mines.some((m) => m.team === 1 && distance2d(m, b.player.mech) < 60) },
       { how: 'Shoot a mine from a distance. Under your feet, one takes most of the armor of a leg.', done: (b, _, was) => laid(b) < was.mines },
       { how: 'Hold D-pad ↓ and draw an air strike over the houses. The view from above says what will fall, and what the rest will lose.', done: (b) => dead(b, 'house') },
       { how: 'Fire at the bunker behind the houses with every weapon: each of them leaves a mark of its own.', done: (b) => b.arena.buildings.some((x) => x.tag === 'butt' && x.hp < x.maxHp) },

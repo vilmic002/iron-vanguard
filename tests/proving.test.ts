@@ -11,8 +11,8 @@ import { WEAPONS } from '../src/sim/weapons';
 import { go, shoot } from './field';
 import { missionBattle, run } from './helpers';
 
-const visit = (id: ChassisId = 'kondor') => {
-  const b = missionBattle('proving', defaultLoadout(id), 1);
+const visit = (id: ChassisId = 'kondor', seed = 1) => {
+  const b = missionBattle('proving', defaultLoadout(id), seed);
   run(b, NO_INPUT, 0.5);
   return b;
 };
@@ -203,14 +203,19 @@ describe('proving ground', () => {
 
   it('the hunter comes close and hurts even a mech that stands still beside it', () => {
     for (const far of [20, 45]) {
-      const b = visit('kondor');
-      put(b, { x: 0, z: 400 });
-      run(b, NO_INPUT, 1);
-      const hunter = b.hostiles().find((u) => u.name === 'Hunter')!;
-      put(b, { x: hunter.mech.x, z: hunter.mech.z - far }, hunter.mech);
-      const before = b.record.damageTaken;
-      run(b, NO_INPUT, 12);
-      expect(b.record.damageTaken - before, `from ${far} m`).toBeGreaterThan(20);
+      // One fight alone depends on luck.
+      const seeds = [1, 2, 3, 4, 5, 6];
+      const damage = seeds.map((seed) => {
+        const b = visit('kondor', seed);
+        put(b, { x: 0, z: 400 });
+        run(b, NO_INPUT, 1);
+        const hunter = b.hostiles().find((u) => u.name === 'Hunter')!;
+        put(b, { x: hunter.mech.x, z: hunter.mech.z - far }, hunter.mech);
+        const before = b.record.damageTaken;
+        run(b, NO_INPUT, 12);
+        return b.record.damageTaken - before;
+      });
+      expect(damage.reduce((a, d) => a + d) / seeds.length, `from ${far} m`).toBeGreaterThan(20);
     }
   });
 

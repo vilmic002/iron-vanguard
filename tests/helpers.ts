@@ -77,6 +77,8 @@ export function autoplay(b: Battle, limit: number, look?: () => void, solve: Sol
       solve[key]!(b);
       b.arena.invalidatePaths();
     }
+    // It never looks through the thermal view; a player would see the mines there and go round them.
+    if (Object.keys(solve).length) b.mines = b.mines.filter((m) => m.team === 0 || distance2d(m, b.player.mech) > 60);
     const { crew, player: { target } } = b;
     // Nor does it know that bunkers fall to breaching rounds.
     if (Object.keys(solve).length && target?.chassis.id === 'pillbox' && distance2d(target.mech, b.player.mech) < 160) b.hurt(target, 'ct', 6 * DT, b.player);

@@ -38,6 +38,11 @@ const FLATS: Flat[] = [
   { x: FORTRESS.x, z: FORTRESS.z, radius: 246, level: 14 }, { x: 330, z: -400, radius: 46, level: 10 }, { ...EAST, radius: 46, level: 12 }, { ...HOME, radius: 60, level: 12 }, { x: -60, z: 640, radius: 42, level: 10 }, { x: -430, z: -330, radius: 46, level: 10 },
 ];
 const ROADS: Road[] = [[0, 11], [11, 1], [11, 3], [11, 4], [1, 2], [3, 2], [4, 5], [5, 6], [6, 9], [6, 8], [8, 7], [3, 12], [12, 7], [12, 10]];
+/** Mines on the shortest ways: to the listening post, the motor pool, the airfield, both gates of the fortress, and out of there */
+const MINED = [
+  { x: -160, z: 873, yaw: 0.8 }, { x: 60, z: 498, yaw: -1.6 }, { x: 648, z: -30, yaw: 0.15 },
+  { x: 160, z: -518, yaw: 1.45 }, { x: -284, z: -500, yaw: -0.1 }, { x: -500, z: -618, yaw: 1.6 },
+];
 const CONVOY: Vec2[] = [EAST, { x: 640, z: -262 }, { x: 330, z: -400 }, { x: 160, z: -505 }];
 
 const [depot, battery, pool, radar, field] = OUTPOSTS as [Outpost, Outpost, Outpost, Outpost, Outpost];
@@ -253,9 +258,7 @@ function dustLine(): MissionScript {
       wire(b);
       b.addCrew();
       b.beast = new Beast({ x: 60, z: -160 }, 'sand', loose(b.arena.terrain));
-      // Across the road to the motor pool, and across the western road to the fortress
-      b.fields.lay(b, { x: 105, z: 530, yaw: -0.98, long: 28, wide: 40 });
-      b.fields.lay(b, { x: -205, z: -528, yaw: -0.83, long: 28, wide: 40 });
+      for (const f of MINED) b.fields.lay(b, { ...f, long: 40, wide: 50 });
       b.addSite('codes', 'CODES', CODES, 9);
       for (const o of OUTPOSTS) b.addSite(o.id, o.name.toUpperCase(), o, 6, false);
       b.addSite('plans', 'PLANS', PLANS, 14, false);

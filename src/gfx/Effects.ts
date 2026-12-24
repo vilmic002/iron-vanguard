@@ -648,7 +648,7 @@ export class Effects {
     }
   }
 
-  /** Mines and decoys. Those of the player blink; those of the enemy are buried, and only `glow` above 0 makes them stand out, in night vision and in the thermal view. */
+  /** Mines and decoys. Those of the player blink; those of the enemy are buried, and only `glow` above 0 makes them stand out, in the thermal view. */
   mines(all: readonly Mine[], decoys: readonly (Vec3 & { age: number })[], eye: Vec2, seen: number, glow: number): void {
     const { o } = this;
     // From farther away they are too small to be seen.

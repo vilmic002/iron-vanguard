@@ -384,7 +384,7 @@ export class World {
     this.effects.vents(this.arena.terrain.works?.vents ?? [], this.arena.terrain, this.camera.position, dt);
     if (this.arena.woods) this.effects.wildfire(this.arena.woods, this.camera.position, dt);
     this.moveParts(dt);
-    this.effects.mines(battle.mines, battle.decoys, battle.player.mech, this.vision && (this.zoom || battle.precise) ? FIELD.scoped : [FIELD.bare, FIELD.night, FIELD.thermal][this.vision]!, [0, 2.4, 9][this.vision]!);
+    this.effects.mines(battle.mines, battle.decoys, battle.player.mech, this.vision !== 2 ? FIELD.bare : this.zoom || battle.precise ? FIELD.scoped : FIELD.thermal, this.vision === 2 ? 9 : 0);
     this.troops.update(battle.infantry, this.camera.position);
     this.guide(battle, shot !== null);
     for (const p of this.planes) {

@@ -16,7 +16,7 @@ export interface Mine extends Vec3 {
   by?: Unit;
 }
 
-/** Part of a mission: mines across a road or in a narrow place. There is always a way round. */
+/** Part of a mission: mines right where one would run, on the shortest way between two goals. Whoever sees them in time can go round. */
 export interface Field extends Vec2 {
   /** Direction of the road, and how far the mines reach along it and across it */
   yaw: number;
@@ -30,8 +30,8 @@ export interface Field extends Vec2 {
  */
 export const FIELD = {
   struck: 1.5, spacing: 9.5, step: 1.6, heard: 350,
-  /** They lie under loose earth among dry scrub: how far the bare eye sees the earth, and how far night vision and the thermal view see the mines, also with the zoom */
-  bare: 26, night: 100, thermal: 140, scoped: 260,
+  /** They lie under loose earth among dry scrub: how far the eye sees the earth, by day and in night vision, and how far the thermal view sees the mines, also with the zoom */
+  bare: 26, thermal: 140, scoped: 260,
   /** While a scan runs, they are marked in the view this far. They never come onto the map or the radar. */
   scan: 220,
   /** A second blast at about the same place within so many seconds makes guards less curious. */
@@ -120,7 +120,6 @@ export class Minefields {
 
   step(b: Battle, dt: number): void {
     if (!b.mines.length) return;
-    const { player } = b;
     for (const m of b.mines) {
       m.age += dt;
       if (m.fuse !== undefined) {
@@ -131,17 +130,9 @@ export class Minefields {
       // Friends of the player follow in his tracks. Only he has to watch his step.
       const steps = (u: Unit) => u.team !== m.team && (m.team === 0 || u.player) && alive(u) && u.hologram === null && u.chassis.kind !== 'air' && !u.mech.airborne
         && Math.abs(u.mech.y - m.y) < 4 && distance2d(u.mech, m) < (m.team === 0 ? MINES.trigger : FIELD.step) + u.chassis.radius;
-      const victim = b.units.find(steps);
-      if (!victim) continue;
-      // It stops whoever runs over it.
-      if (m.team === 1) victim.mech.speed *= 0.2;
-      this.blow(b, m);
+      if (b.units.some(steps)) this.blow(b, m);
     }
     b.mines = b.mines.filter((m) => m.age < (m.team === 0 ? MINES.time : Infinity));
-    if (this.warned || !b.mines.some((m) => m.team === 1 && distance2d(m, player.mech) < 85)) return;
-    this.warned = true;
-    if (b.arena.terrain.biome === 'verdigris') b.radio('Mines ahead, buried where the salt blooms. Thermal and night vision show them, and so does a scan. Go round them, or set them off with a shot.');
-    else b.radio('Mines ahead, buried under the scrub. Thermal and night vision show them, and so does a scan. Go round them, or set them off with a shot. Every guard around will hear that and come to look.');
   }
 
   private blow(b: Battle, m: Mine): void {
@@ -153,6 +144,11 @@ export class Minefields {
     if (left.length < this.scrub.length) {
       this.scrub.splice(0, this.scrub.length, ...left);
       this.changes++;
+    }
+    // Nobody warns of a field before the first of its mines goes off.
+    if (m.team === 1 && !this.warned && distance2d(m, b.player.mech) < 85) {
+      this.warned = true;
+      b.radio('Mines! They are buried where people like to run. Stop, and look with thermal vision or a scan. A shot sets them off as well. Every guard around has heard that.');
     }
     // Guards go to the mine. Nobody learns from it where the player is.
     const again = this.heard.some((h) => b.time - h.at < FIELD.bored && distance2d(h, m) < FIELD.same);
