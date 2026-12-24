@@ -750,16 +750,19 @@ export class Hud {
     const { player: u } = b;
     const { w } = r;
     const device = b.quick;
-    const step = Math.min(14, (r.h - 15) / (u.mounts.length + (device ? 1 : 0)));
-    const size = Math.min(10, step - 1);
     this.panel(r);
     this.text(SET_NAMES[b.set]!, r.x + 42 + this.nook * 0.5, r.y + 6.5, 8.5, AMBER, 'left', true);
     this.text(setLabel(), r.x + 13 + this.nook * 0.5, r.y + 6.5, 8.5, AMBER, 'center', true);
     this.text('RANGE', r.x + w - 5 - this.nook, r.y + 6.5, 8.5, PALE, 'right');
     const distance = b.aimed ? b.aimDistance : u.target && alive(u.target) ? distance2d(u.target.mech, u.mech) : null;
     const inSet = GROUPS.flatMap((g) => b.mountOn(g) ?? []);
-    const rest = u.mounts.filter((m) => !inSet.includes(m));
-    [...inSet, ...rest].forEach((m, i) => {
+    // What no button fires would only take up room here.
+    const { sets } = u.loadout!;
+    const rest = u.mounts.filter((m) => !inSet.includes(m) && buttonOf(sets[1 - b.set]!, m.slot.id));
+    const lines = [...inSet, ...rest];
+    const step = Math.min(14, (r.h - 15) / (lines.length + (device ? 1 : 0)));
+    const size = Math.min(10, step - 1);
+    lines.forEach((m, i) => {
       const y = r.y + 13 + step * (i + 0.5);
       // Below the line: what the present set does not fire
       const active = i < inSet.length;
@@ -773,12 +776,12 @@ export class Hud {
       c.fillRect(r.x + 26, y - 4, 10, 8);
       c.fillStyle = color;
       if (ok) c.fillRect(r.x + 26, y + 4 - 8 * k, 10, 8 * k);
-      this.text(m.spec.short, r.x + 42, y, size, color);
+      this.text(m.barrels.length > 1 ? `${m.barrels.length}× ${m.spec.short}` : m.spec.short, r.x + 42, y, size, color);
       this.text(ok ? `${m.spec.range}` : 'LOST', r.x + w - 5, y, size - 0.5, ok && active && !near ? RED : color, 'right');
       if (!ok) this.line(color, 1, r.x + 41, y, r.x + w - 34, y);
     });
     if (!device) return;
-    const y = r.y + 13 + step * (u.mounts.length + 0.5);
+    const y = r.y + 13 + step * (lines.length + 0.5);
     const { state, level, text } = toolState(b, device);
     const color = state === 'on' ? BLUE : state === 'waiting' ? AMBER : GREEN;
     this.text(usesRightBumper() ? 'Y' : 'X', r.x + 13, y, size - 0.5, color, 'center', true);

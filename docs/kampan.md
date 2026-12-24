@@ -1,6 +1,6 @@
 # Kampaň (24. 12. 2026)
 
-Návrh je schválený. Hotová je prvá misia Dead Air a stránka kampane v menu; ostatné tri a následky volieb ešte nie sú. Každá oblasť má vlastnú session, v ktorej sa preberie jej svet. Tu je rámec a prvá oblasť.
+Návrh je schválený. Hotové sú všetky štyri misie prvej oblasti aj následky volieb (24. 12. 2026), na iPhone ešte neskúšané. Každá oblasť má vlastnú session, v ktorej sa preberie jej svet. Tu je rámec a prvá oblasť.
 
 ## Rámec
 
@@ -50,57 +50,40 @@ Všetci čakajú, že Direktoriát na Maren niečo vozí. Lode však letia dole 
 
 ### Misie
 
-**1. Dead Air** (prienik, 2880 m, hotová)
-Tri vysielače v starom kráteri, každý s vlastným elektrickým vedením. Štart je asi 1,5 km južne na vyvýšenine: vysielače sú odtiaľ siluety s lúčmi do neba. Cesta klesne do opusteného osídlenia, kde vidno len lúče, prejde cez hrebeň popri odpočúvacom stanovisku a otvorenou pláňou až na okraj krátera. Každé prerušené vedenie (stožiar, stanica, alebo potichu ženisti) uspí jeden vysielač aj svetlá a vežu, ktoré z neho žijú. V riadiacej veži ženisti skopírujú kódy, potom sa zapne reaktor pod vežou.
-*Navyše:* svetlomety hľadajú po zemi, a kým vysielač vysiela, poplach privolá vrtuľník.
+**1. Dead Air** (prienik, `deadair.ts`)
+Tri vysielače v starom kráteri. Štart je ďaleko na juhu, vysielače sú odtiaľ siluety s lúčmi do neba. Najprv treba umlčať tri odlišné stanoviská, ktoré si medzi sebou posielajú správy: každé ďalšie ticho skráti, ako ďaleko sa poplach dostane. Potom sa odpojí napájanie vysielačov, v riadiacej veži ženisti skopírujú kódy a hráč drží kráter.
+*Navyše:* svetlomety a dorozumievanie stráží.
 *Voľba:* zhodiť všetky tri, alebo ich nechať vysielať a počúvať.
 
-**2. Long Haul** (prenasledovanie, 3456 m, asi 15 minút)
-Po soľnej pláni ide k bani pojazdný závod, 90 m dlhý, s delami na palube. Za jedenásť minút bude mať baňu na dostrel. Dá sa zastaviť pásmi, zvnútra po vystúpení lanom na palubu, alebo zhodením mosta pred ním. Okolo jazdí sprievod.
-*Navyše:* bojisko sa hýbe a dá sa naň vyliezť.
-*Voľba:* zničiť ho, alebo zastaviť a vziať jeho palivo.
+**2. Long Haul** (prenasledovanie, 3456 m, `longhaul.ts`)
+Po soľnej pláni ide k bani pojazdný závod, 128 m dlhý, s dvoma delami na palube. Za jedenásť minút bude mať baňu na dostrel. Dá sa zastaviť štyrmi pásmi, z paluby (po rampe na zadku a k riadeniu pod mostíkom) alebo mostom cez trhlinu: ak padne pred ním, závod zastaví, ak pod ním (nálože ženistov), zrúti sa. Okolo jazdí sprievod, delá strieľajú na toho, kto stojí ďaleko na otvorenom.
+*Navyše:* bojisko sa hýbe a dá sa naň vyjsť.
+*Voľba:* prečerpať palivo a ubrániť pri tom závod, alebo odstreliť kotol.
 
-**3. Three Candles** (prepad, 2592 m, asi 20 minút)
-Tri štartovacie plošiny so zvislými loďami v tvare zvona, vysokými 120 m, medzi nimi potrubia, veže a koľajisko. Lode sa zohrievajú, každá má viditeľný odpočet, napájanie ho spomalí. Prvá vezie strelivo, druhá Korrovú, pri tretej sa ukáže, že sú v nej ľudia.
-*Navyše:* tri ciele naraz, nestihnú sa všetky ľahko.
-*Voľba:* zadržať Korrovú, alebo tretiu loď.
+**3. Three Candles** (prepad, 2592 m, `candles.ts`)
+Tri lode vysoké 122 m odpočítavajú. Bez poplachu idú hodiny pomalšie, s odpojeným napájaním plošiny skoro stoja. Tallow vezie strelivo, Wick Korrovú, Taper ľudí. Po Tallow sa dá stihnúť len jedna z ostatných dvoch, druhá hneď odletí.
+*Voľba:* zamknúť Wick a vyhrať súboj s Korrovou (jej ľudia zatiaľ nestrieľajú), alebo otvoriť Taper, ubrániť nástup do vlaku a doprevadiť ho do tunela.
 
-**4. Last Light** (obrana a odchod, 2016 m, asi 15 minút)
-Pri bani stojí stará nákladná loď, jediná cesta preč. Potrebuje palivo, napájanie a čas. Útok prichádza z troch smerov a obrana sa po etapách sťahuje od vonkajších svahov k rampe. Na konci hráč nečaká na výhru: musí dôjsť na rampu sám, kým sa zatvára.
-*Navyše:* bráni sa miesto, ktoré sa zmenšuje.
-*Koniec:* štart, zelený opar ostane dole a pred loďou je Maren.
+**4. Last Light** (obrana a odchod, 2016 m, `lastlight.ts`)
+Na dne povrchovej bane stojí stará nákladná loď. Hráč najprv prebudí delostrelecké stanoviská na troch stranách, potom bráni tri čerpadlá, kým sa plnia nádrže. Útočí sa zo štyroch smerov. Nakoniec musí sám vyjsť na rampu, kým sa zavrie; kto to nestihne, prehral.
+*Koniec:* loď vzlietne s hráčom v podpalubí a cez otvorenú rampu vidno, ako baňa klesá.
 
 ### Následky
 
 | Rozhodnutie | Čo zmení |
 | --- | --- |
-| Vysielače zničené | v misii 2 nepríde letecká podpora nepriateľa |
-| Vysielače bežia | v misii 2 je na mape celá trasa a sprievod, v misii 3 je od začiatku známe, čo je v ktorej lodi |
+| Vysielače zničené | v misii 2 a 4 nepríde letecká podpora, v misii 3 sa poplach šíri na menšiu vzdialenosť |
+| Vysielače bežia | v misii 2 je sprievod od začiatku na mape, v misii 3 je známy náklad lodí, v misii 4 smer ďalšej vlny |
 | Závod zničený | v misii 4 chýba nepriateľovi delostrelectvo |
-| Palivo zo závodu | v misii 4 je štart o dve minúty skôr |
-| Korrová zadržaná | ďalšia oblasť začne bez jej prípravy, ľudia z tretej lode sú preč |
-| Ľudia zachránení | sú v bani a v misii 4 pomáhajú, Korrová čaká dole |
+| Palivo zo závodu | v misii 4 sú nádrže od začiatku na 30 %, delá závodu však strieľajú |
+| Korrová zadržaná | v misii 4 nepríde; ďalšia oblasť má začať bez jej prípravy (ešte nie je) |
+| Ľudia zachránení | v misii 4 bojujú a jedno stanovisko už beží, Korrová však príde osobne |
 
-### Čo na to treba
+### Čo ešte chýba
 
-Už je v hre: etapy, ženisti, lano a lezenie, panely, veže s dvoma časťami, čata, výsadková loď, nízka gravitácia (len pre `moon`), plošina, ktorá vozí stroje na sebe (`Platform` v `src/sim/hazards.ts`).
-
-Odvtedy pribudlo prostredie `verdigris`, obloha, vysielače a stránka kampane v menu.
-
-Chýba:
-
-- veľké stavby ďalších misií: plošina so zvislou loďou, pojazdný závod, nákladná loď. Kolízia len pri zemi a na plošinách, zvyšok je obraz
-- pohyb závodu po trase so zákrutami (plošina dnes ide medzi zastávkami rovno a neotáča sa) a jeho časti, ktoré sa dajú zničiť zvlášť
-- uložené voľby a ich následky (`campaign.ts`)
-
-Výkon: dlhá bitka so 60 strojmi v lese klesla na iPhone na 27 fps (`docs/vykon.md`). Naraz preto najviac asi 25 strojov. Opar pomáha: čo je ďaleko, stačí ako obrys.
-
-### Poradie práce
-
-1. Prostredie a obloha na prázdnej mape s jednou veľkou stavbou, vyskúšať na iPhone.
-2. Dead Air celá.
-3. Základ kampane s jednou voľbou, ktorá niečo zmení.
-4. Three Candles, Last Light, nakoniec Long Haul (najviac nových vecí).
+- nahrávky rádia pre nové misie (`tests/unrecorded.json`), zatiaľ sa hlášky len zobrazujú
+- hranie na iPhone: obtiažnosť overil len automatický pilot, výkon pri veľkých strojoch meraný nebol. Naraz má byť najviac asi 25 strojov (`docs/vykon.md`)
+- druhá oblasť (Maren), kde sa má prejaviť voľba z Three Candles
 
 ### Rozhodnuté
 

@@ -186,7 +186,7 @@ const GIVE_UP = { alone: 20, unarmed: 3 } as const;
 /** Abandoned mechs that stay on the map; beyond that the oldest are cleared away. */
 const ABANDONED = 6;
 /** Heat that weapons bring to the wood where they hit; fires begin at 1. Flames are counted along their whole way. */
-const KINDLING: Partial<Record<ShotKind, number>> = { flame: 0.09, plasma: 0.4, arc: 0.4, mortar: 0.35, rocket: 0.1, guided: 0.07, swarm: 0.05, beam: 0.04, laser: 0.12, prism: 0.05 };
+const KINDLING: Partial<Record<ShotKind, number>> = { flame: 0.09, plasma: 0.4, arc: 0.4, mortar: 0.35, rocket: 0.1, guided: 0.07, swarm: 0.05, beam: 0.04, laser: 0.12, rotary: 0.03, prism: 0.05 };
 const COOLING: Record<string, number> = { desert: 0.85, arctic: 1.3, city: 1, moon: 0.8, mesa: 1, forest: 1.05, highland: 1.1, volcanic: 0.8, abyss: 1.1, verdigris: 1 };
 
 /** What did some damage: a weapon, or help from above */
@@ -1561,9 +1561,9 @@ export class Battle {
     if (m.cooldown > 0 || m.pending > 0 || u.shutdown || !mountAlive(u, m)) return;
     const { spec } = m;
     // A light blow is over sooner than a heavy one.
-    m.cooldown = (spec.cooldown + (spec.salvo - 1) * spec.interval) * (spec.variable ? 0.45 + 0.55 * m.level : 1);
+    m.cooldown = (spec.cooldown + (spec.salvo - 1) * spec.interval) * (spec.variable ? 0.45 + 0.55 * m.level : spec.spin ? 2.5 - 1.5 * m.warm : 1);
     m.pending = spec.salvo;
-    m.warm = Math.min(1, m.warm + 0.045);
+    m.warm = Math.min(1, m.warm + (spec.spin ? 0.12 : 0.045));
     // Firing gives a cloaked mech away.
     if (working(u, 'cloak')) this.stopDevice(u, 'cloak');
     if (u.team === 0) {
@@ -1582,10 +1582,10 @@ export class Battle {
       }
       this.events.push({ type: 'swing', unit: u, weapon: m.id, spec: { ...spec, level: m.level }, side: Math.sign(m.slot.at.x) });
     }
-    u.heat += spec.heat * m.level;
+    u.heat += spec.heat * m.level * m.barrels.length;
     // Other teams learn where a shot came from.
     if (u.team === 1 && distance2d(u.mech, this.player.mech) < 1100) this.contacts.report(u, false);
-    if (u.player) this.record.shots[m.id] = (this.record.shots[m.id] ?? 0) + m.spec.salvo;
+    if (u.player) this.record.shots[m.id] = (this.record.shots[m.id] ?? 0) + m.spec.salvo * m.barrels.length;
     this.overheat(u);
   }
 
@@ -1610,7 +1610,7 @@ export class Battle {
       while (m.pending > 0 && m.timer <= 0) {
         m.pending--;
         m.timer += m.spec.interval || 1;
-        this.shoot(u, m);
+        for (const barrel of m.barrels) this.shoot(u, m, barrel);
       }
     }
   }
@@ -1698,13 +1698,14 @@ export class Battle {
     if (stopped) this.impact(m.id, spec, end, u, null, wall);
   }
 
-  private shoot(u: Unit, m: Mount): void {
+  private shoot(u: Unit, m: Mount, barrel: Vec3): void {
     if (m.spec.melee) return this.strike(u, m);
     let { spec } = m;
     if (spec.variable || spec.flow) spec = { ...spec, level: m.level, damage: spec.damage * m.level * (spec.shot === 'beam' ? 0.6 + 0.9 * m.warm : 1) };
     if (spec.shot === 'beam') spec.ray = m.warm;
+    if (spec.spin) spec = { ...spec, ray: m.warm };
     if (spec.shot === 'prism') spec = { ...spec, ray: m.pending };
-    const from = muzzle(u, m);
+    const from = muzzle(u, m, barrel);
     if (u.player) spec = loaded(spec, this.ammo);
     // Water stops nearly everything that was not made for it, and torpedoes sink on land.
     const below = this.arena.pools.length > 0 && this.arena.pool(from.x, from.z)?.kind === 'water' && from.y < this.arena.pool(from.x, from.z)!.level;

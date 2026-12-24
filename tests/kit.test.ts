@@ -283,6 +283,26 @@ describe('new weapons', () => {
     expect(blow('prism', 1).events.filter((e) => e.type === 'fire').length).toBe(7);
   });
 
+  it('the rotary laser runs up, does the most damage of all lasers and shuts its own mech down within seconds', () => {
+    const b = field('kondor', { ra1: 'laserR' });
+    const u = foe(b, 0, -150);
+    aim(b, u);
+    run(b, pull(1), 0.5);
+    const first = damage(u);
+    run(b, pull(1), 1);
+    expect(damage(u) - first).toBeGreaterThan(first * 2);
+    let time = 1.5;
+    for (; !b.player.shutdown && time < 20; time += 0.1) run(b, pull(1), 0.1);
+    if (process.env.SHOW) console.log(`${time.toFixed(1)} s, ${Math.round(damage(u))} damage`);
+    expect(time).toBeGreaterThan(3);
+    expect(time).toBeLessThan(8);
+    const c = field('kondor', { ra1: 'laserL' });
+    const v = foe(c, 0, -150);
+    aim(c, v);
+    run(c, pull(1), time);
+    expect(damage(u)).toBeGreaterThan(damage(v) * 2);
+  });
+
   it('the swarm shares out marked enemies', () => {
     const b = field('kolos', { lt1: 'swarm' });
     const list = [foe(b, -60, -250), foe(b, 0, -250), foe(b, 60, -250)];

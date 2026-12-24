@@ -7,7 +7,7 @@ import type { Choices } from '../src/sim/choices';
 import { defaultLoadout, type Loadout } from '../src/sim/loadout';
 import { MISSIONS, createArena, type MissionId } from '../src/sim/missions';
 import { deploy, usual } from '../src/sim/squad';
-import { condition } from '../src/sim/unit';
+import { condition, mountAlive } from '../src/sim/unit';
 import { standing } from '../src/sim/infantry';
 import { levelFor } from '../src/sim/tactics';
 import { WEAPONS } from '../src/sim/weapons';
@@ -154,7 +154,8 @@ export function testWinnable(id: MissionId, minimum = 2, limit = 1000, seeds = [
       const b = missionBattle(id, loadout, seed, power);
       autoplay(b, limit, undefined, solve);
       return {
-        seed, phase: b.phase, time: Math.round(b.time), armor: +condition(b.player).toFixed(2), kills: b.record.kills,
+        // Without any weapon left it cannot destroy anything; that is a defeat and not a pilot who lost his way.
+        seed, phase: b.phase === 'fighting' && !b.player.mounts.some((m) => mountAlive(b.player, m)) ? 'disarmed' : b.phase, time: Math.round(b.time), armor: +condition(b.player).toFixed(2), kills: b.record.kills,
         wing: b.wingmen.length, off: b.record.shutdowns, taken: Math.round(b.record.damageTaken),
         stage: b.objectives.filter((o) => o.step).at(-1)?.text, at: `${Math.round(b.player.mech.x)},${Math.round(b.player.mech.y)},${Math.round(b.player.mech.z)}`, team: b.crew?.count,
         left: b.hostiles().map((u) => `${u.name}@${Math.round(u.mech.x)},${Math.round(u.mech.z)}`).join(' '),

@@ -68,7 +68,7 @@ export interface Squad extends Vec2 {
 /** Radius around a hit in which people fall. */
 const SPLASH: Record<ShotKind, number> = {
   laser: 2.8, pulse: 2.6, bullet: 2.4, shell: 5, slug: 3, plasma: 6, rocket: 6.4, guided: 5, scatter: 2, arc: 7, mortar: 10,
-  beam: 2.2, prism: 2.4, flame: 4.2, swarm: 4.5, lance: 3, blade: 6, saw: 4, hammer: 9, buster: 10, torpedo: 6, cryo: 4, vortex: 8, disc: 2.5, thermite: 5, pulsar: 5,
+  beam: 2.2, rotary: 2.4, prism: 2.4, flame: 4.2, swarm: 4.5, lance: 3, blade: 6, saw: 4, hammer: 9, buster: 10, torpedo: 6, cryo: 4, vortex: 8, disc: 2.5, thermite: 5, pulsar: 5,
 };
 /** How far people on foot see a machine that is as easy to notice as can be, and how much farther once they know of it */
 const SIGHT = { eyes: 165, sharp: 1.6, most: 210 } as const;

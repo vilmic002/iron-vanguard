@@ -1,7 +1,8 @@
-import { GROUPS, defaultSets, type Sets } from './sets';
+import { GROUPS, defaultSets, inside, lead, place, placesOf, slotOf, tidy, type Sets } from './sets';
 import { t } from '../i18n';
 import { CHASSIS, type Chassis, type ChassisId, type Hardpoint } from './chassis';
 import { WEAPONS, WEAPON_IDS, weapon, type WeaponId } from './weapons';
+import type { Vec3 } from './vec';
 
 export const MODULES = {
   radar: { name: 'Advanced radar', tons: 1, text: 'Radar range 900 m instead of 600 m' },
@@ -78,7 +79,64 @@ export function usedTons(l: Loadout): number {
 export const freeTons = (l: Loadout) => CHASSIS[l.chassis].tons - usedTons(l);
 
 export const fits = (h: Hardpoint, id: WeaponId) => WEAPONS[id].type === h.type && WEAPONS[id].size <= h.size && (!weapon(id).melee || h.section === 'la' || h.section === 'ra');
-export const weaponsFor = (h: Hardpoint) => WEAPON_IDS.filter((id) => fits(h, id));
+export const weaponsFor = (h: Hardpoint, room: number = h.size) => WEAPON_IDS.filter((id) => fits(h, id) && WEAPONS[id].size <= room);
+
+const cells = (list: readonly WeaponId[]) => list.reduce((n, id) => n + WEAPONS[id].size, 0);
+/** Cells that a weapon at this place may take: its own and the free ones */
+export const roomAt = (h: Hardpoint, weapons: Loadout['weapons'], at: string): number => h.size - cells(inside(weapons, h.id)) + (weapons[at] ? WEAPONS[weapons[at]].size : 0);
+
+/** The loadout with another weapon at a place of a hardpoint, or without the one that is there. The buttons follow. */
+export function install(l: Loadout, at: string, id: WeaponId | null): Loadout {
+  const slot = slotOf(at);
+  const places = placesOf(slot);
+  const old = l.weapons[at] ?? null;
+  const list = inside(l.weapons, slot);
+  const i = places.filter((p) => l.weapons[p]).indexOf(at);
+  if (i < 0) list.push(...(id ? [id] : []));
+  else list.splice(i, 1, ...(id ? [id] : []));
+  const weapons = { ...l.weapons, [slot]: null };
+  for (const p of places.slice(1)) delete weapons[p];
+  list.forEach((x, n) => (weapons[places[n]!] = x));
+  const first = (x: WeaponId | null) => (x ? (places.find((p) => weapons[p] === x) ?? null) : null);
+  const sets = structuredClone(l.sets);
+  for (const s of sets) {
+    for (const g of GROUPS) {
+      if (!s[g] || slotOf(s[g]) !== slot) continue;
+      const was = l.weapons[s[g]] ?? null;
+      // A changed weapon hands its button on to the new one.
+      s[g] = first(was) ?? (was === old ? first(id) : null);
+    }
+  }
+  tidy(sets, weapons);
+  const gun = first(id);
+  if (id && gun && !sets.some((s) => GROUPS.some((g) => s[g] === gun))) place(sets, gun, id);
+  return { ...l, weapons, sets };
+}
+
+/** Width of a gun for each of its cells when several of them share a hardpoint, and height of a launcher */
+export const LANE = 0.36;
+export const BAND = 0.42;
+/** Launchers stand on the shoulder: the more of them, the taller their box. */
+export const floorOf = (h: Hardpoint): number => h.at.y - h.size * 0.25;
+
+/** Every weapon in a hardpoint and where it is attached: guns side by side, launchers on top of each other. Guns together are in its middle. */
+export function fitted(h: Hardpoint, weapons: Loadout['weapons']): { place: string; id: WeaponId; at: Vec3 }[] {
+  const list = placesOf(h.id).flatMap((p) => (weapons[p] ? [{ place: p, id: weapons[p] }] : []));
+  if (list.length === 1 && h.type !== 'missile') return [{ ...list[0]!, at: h.at }];
+  // From the upper end or from the left, in cells
+  let from = -cells(list.map((w) => w.id)) / 2;
+  return list.map((w) => {
+    const middle = from + WEAPONS[w.id].size / 2;
+    from += WEAPONS[w.id].size;
+    return { ...w, at: h.type === 'missile' ? { ...h.at, y: floorOf(h) + (cells(list.map((o) => o.id)) / 2 - middle) * BAND } : { ...h.at, x: h.at.x + middle * LANE } };
+  });
+}
+
+/** What fires as one: a weapon, or all of the same kind in one hardpoint */
+export function batteries(h: Hardpoint, weapons: Loadout['weapons']): { place: string; id: WeaponId; barrels: Vec3[] }[] {
+  const all = fitted(h, weapons);
+  return all.filter((w) => lead(weapons, w.place) === w.place).map(({ place: p, id }) => ({ place: p, id, barrels: all.filter((w) => w.id === id).map((w) => w.at) }));
+}
 
 type Preset = Omit<Loadout, 'sets' | 'paint'>;
 const PRESETS: Record<ChassisId, Preset> = {
@@ -108,7 +166,7 @@ export const playerLoadout = (chassis: ChassisId): Loadout =>
 /** Whether two loadouts of the same mech carry the same, whatever their paint */
 export function sameKit(a: Loadout, b: Loadout): boolean {
   const kit = (l: Loadout) => JSON.stringify([
-    l.engine, l.armor, l.sinks, l.jets, l.modules, l.tools, l.sets.map((s) => GROUPS.map((g) => s[g])), CHASSIS[l.chassis].hardpoints.map((h) => l.weapons[h.id] ?? null),
+    l.engine, l.armor, l.sinks, l.jets, l.modules, l.tools, l.sets.map((s) => GROUPS.map((g) => s[g])), CHASSIS[l.chassis].hardpoints.map((h) => inside(l.weapons, h.id)),
   ]);
   return a.chassis === b.chassis && kit(a) === kit(b);
 }
@@ -130,8 +188,8 @@ export function problems(l: Loadout): string[] {
   if (l.armor > c.maxArmor || l.jets > c.maxJets || l.modules.length > c.moduleSlots || l.modules.some((m) => !(m in MODULES)) 
     || l.tools.length > c.toolSlots || l.tools.some((x, i) => !(x in GEAR) || l.tools.indexOf(x) !== i)) list.push('Invalid loadout');
   for (const h of c.hardpoints) {
-    const id = l.weapons[h.id];
-    if (id && !fits(h, id)) list.push('Invalid loadout');
+    const here = inside(l.weapons, h.id);
+    if (here.some((id) => !fits(h, id)) || cells(here) > h.size) list.push('Invalid loadout');
   }
   return list;
 }

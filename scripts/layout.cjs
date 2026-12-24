@@ -34,7 +34,8 @@ const [w = 874, h = 402, side = 62, bottom = 21] = process.argv.slice(2).map(Num
         const h = slot && menus.bay(slot);
         const list = root.querySelector('.arsenal');
         if (!h || !root.querySelector(`.bay.mine[data-slot="${slot}"]`) || !list.classList.contains(h.type) || !list.querySelector('.gun.now')) say('the list does not belong to the slot');
-        if (list.dataset.of !== slot) say(`the list is of ${list.dataset.of}, highlighted is ${slot}`);
+        // Where a weapon is taken out, the others move up and the free cells are the last ones of the same slot.
+        if (list.dataset.of !== slot && (list.dataset.of.split('.')[0] !== slot.split('.')[0] || menus.controls[menus.focus].does !== 'Remove')) say(`the list is of ${list.dataset.of}, highlighted is ${slot}`);
       }
       const keys = root.querySelector('.keys')?.getBoundingClientRect();
       for (const e of root.querySelectorAll('*')) {
@@ -105,6 +106,14 @@ const [w = 874, h = 402, side = 62, bottom = 21] = process.argv.slice(2).map(Num
             each(`picker ${who} ${chassis} ${page} ${i}`);
           }
         }
+        // Every slot full of the smallest weapons
+        const kit = who ? save.squad[who - 1].loadouts[chassis] : save.loadouts[chassis];
+        const usual = kit.weapons;
+        const small = { energy: 'laserM', ballistic: 'gun', missile: 'rockets6' };
+        kit.weapons = Object.fromEntries(Object.keys(usual).map((id) => menus.bay(id)).flatMap((h) => ['', '.2', '.3'].slice(0, h.size).map((n) => [h.id + n, small[h.type]])));
+        menus.open('arms'); each(`full ${who} ${chassis}`);
+        for (let i = menus.controls.length - 1; i >= 0; i--) menus.open('arms', i), menus.confirm(), each(`full picker ${who} ${chassis} ${i}`);
+        kit.weapons = usual;
         // Presets, as many and with names as long as allowed
         save.presets.length = 0;
         const now = who ? save.squad[who - 1].loadouts[chassis] : save.loadouts[chassis];

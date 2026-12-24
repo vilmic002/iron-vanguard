@@ -41,7 +41,7 @@ const SHOTS: Record<WeaponId, readonly [effect: Effect, gain: number, pitch?: nu
   gun: ['gun', 0.42], gunH: ['gunH', 0.62], cannonL: ['cannonL', 0.85], cannonH: ['cannonH', 1.05], gauss: ['gauss', 0.95],
   arc: ['plasma', 0.6, 1.7], scatter: ['cannonL', 1, 0.82], sniper: ['gauss', 1.15, 0.72], rifle: ['hitBeam', 0.5, 0.6], mortar: ['cannonH', 0.6, 1.35],
   // Those with no loudness here are synthesised in `working`.
-  beam: ['pulse', 0], flame: ['rockets', 0], saw: ['tear', 0], prism: ['laserL', 0.34, 1.35], lance: ['gauss', 1.2, 0.85],
+  laserR: ['laserS', 0], beam: ['pulse', 0], flame: ['rockets', 0], saw: ['tear', 0], prism: ['laserL', 0.34, 1.35], lance: ['gauss', 1.2, 0.85],
   saber: ['pulse', 0], hammer: ['land', 0], swarm: ['missiles', 0.17, 1.5],
   buster: ['cannonH', 0.95, 0.7], torpedo: ['missiles', 0.5, 0.6], cryo: ['rockets', 0], vortex: ['plasma', 0.9, 0.6], pulsar: ['gauss', 0.7, 0.5], disc: ['tear', 0.4, 1.6], thermite: ['rockets', 0.6, 0.8],
   rockets6: ['rockets', 0.5], guided10: ['missiles', 0.36], guided20: ['missiles', 0.4],
@@ -385,8 +385,14 @@ export class Sound {
           // All pellets of a scatter cannon leave at once and make one bang.
           if (e.spec.shot === 'scatter' && blasted.has(e.unit)) break;
           blasted.add(e.unit);
+          // Weapons that share a slot fire at the same moment; on top of each other they would only be louder.
+          if (e.spec.shot !== 'prism') {
+            const shot = `${e.unit.id} ${e.weapon}`;
+            if (blasted.has(shot)) break;
+            blasted.add(shot);
+          }
           const p = this.place(e.from, listener);
-          if (e.spec.flow) {
+          if (e.spec.flow || e.spec.spin) {
             this.working(e.spec, p);
             break;
           }
@@ -400,7 +406,7 @@ export class Sound {
             this.timers.mark = 0.07;
             this.effect(e.breach ? 'breach' : 'mark', e.breach ? 0.4 : 0.2);
           }
-          if (e.spec.flow && e.spec.shot !== 'saw') break;
+          if ((e.spec.flow || e.spec.spin) && e.spec.shot !== 'saw') break;
           if (hits++ > 4) break;
           const p = this.place(e.at, listener);
           if (p.gain < 0.03) break;
@@ -674,6 +680,15 @@ export class Sound {
   private working(w: WeaponSpec, p: Place): void {
     if (p.gain < 0.05) return;
     const level = w.level ?? 1;
+    if (w.shot === 'rotary') {
+      // The motor climbs with the barrels, each of them adds a short chirp.
+      const warm = w.ray ?? 0;
+      const f = 90 + warm * 190;
+      this.tone('sawtooth', f, f * 1.04, 0.22 - warm * 0.08, 0.1 * p.gain, p.pan);
+      this.tone('sawtooth', 1500 + warm * 900, 320, 0.09, 0.13 * p.gain, p.pan);
+      this.hiss(5200, 0.07, 0.1 * p.gain, p, 'highpass');
+      return;
+    }
     if (w.shot === 'cryo') this.hiss(3200, 0.24, 0.22 * p.gain, p);
     if (w.shot === 'flame') this.hiss(1100 + level * 500, 0.24, 0.3 * p.gain, p);
     else if (w.shot === 'beam') {

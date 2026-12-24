@@ -14,6 +14,8 @@ import type { WeaponSpec } from '../sim/weapons';
 import { PLOT, strength, type Woods } from '../sim/woods';
 
 const BEAM_LIFE = 0.42;
+/** Length of a bolt of the rotary laser. It flies about 12 m in a frame, so it is seen as a streak and not as a line. */
+const BOLT = 7;
 /** Mines and decoys that are drawn at once */
 const MINED = 120;
 /**
@@ -141,7 +143,7 @@ interface Style {
 /** Small lasers are red, medium ones green, large ones blue. */
 export const LASER_COLORS = [0xff3522, 0x3dff55, 0x3f8cff] as const;
 const HOT = new Color(0xc8a0ff);
-export const beamColor = (w: WeaponSpec) => (w.shot === 'pulse' ? 0xb060ff : w.shot === 'beam' ? 0xff5a28 : w.shot === 'prism' ? 0xffffff : w.shot === 'flame' ? 0xff8a30 : LASER_COLORS[w.damage < 5 ? 0 : w.damage < 10 ? 1 : 2]);
+export const beamColor = (w: WeaponSpec) => (w.shot === 'pulse' ? 0xb060ff : w.shot === 'beam' ? 0xff5a28 : w.shot === 'prism' ? 0xffffff : w.shot === 'rotary' ? 0xffb020 : w.shot === 'flame' ? 0xff8a30 : LASER_COLORS[w.damage < 5 ? 0 : w.damage < 10 ? 1 : 2]);
 
 /** Where coolant leaves each mech: the grilles on its back, and the gaps between the torso and the arms. In torso space. */
 const VENTS: Record<string, { back: Vec3; side: Vec3 }> = {
@@ -161,9 +163,13 @@ export class Effects {
   private readonly blaze: SpriteBatch | null = null;
   private readonly haze: SpriteBatch | null = null;
   private readonly shells: InstancedMesh;
+  /** Shine around the bolts of rotary lasers */
+  private readonly bolts: InstancedMesh;
   private readonly debris: InstancedMesh;
   private readonly mined: InstancedMesh;
   private readonly chunks: { p: Vector3; v: Vector3; r: Vector3; size: number; age: number; life: number }[] = [];
+  /** Angle of the barrel of a rotary laser that fires next */
+  private turn = 0;
   private readonly beams: { core: Mesh<BoxGeometry, MeshBasicMaterial>; halo: Mesh<BoxGeometry, MeshBasicMaterial>; age: number; width: number; life: number }[] = [];
   private readonly lights: { light: PointLight; age: number; life: number; power: number }[] = [];
   private readonly o = new Object3D();
@@ -190,9 +196,10 @@ export class Effects {
       return mesh;
     };
     this.shells = pool(new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ toneMapped: false }), 160));
+    this.bolts = pool(new InstancedMesh(new IcosahedronGeometry(0.5, 2), new MeshBasicMaterial({ transparent: true, blending: AdditiveBlending, depthWrite: false, toneMapped: false }), 300));
     this.debris = pool(new InstancedMesh(new IcosahedronGeometry(1, 0), new MeshStandardMaterial({ roughness: 0.9, flatShading: true }), 120));
     this.mined = pool(new InstancedMesh(new CylinderGeometry(0.75, 1, 0.45, 10), new MeshStandardMaterial({ roughness: 0.6 }), MINED));
-    this.group.add(this.smoke.mesh, this.fire.mesh, this.shells, this.debris, this.mined);
+    this.group.add(this.smoke.mesh, this.fire.mesh, this.shells, this.bolts, this.debris, this.mined);
     for (let i = 0; i < 36; i++) {
       const make = () => {
         const mesh = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
@@ -529,6 +536,19 @@ export class Effects {
         this.flash(from, color, 120 + warm * 260, 0.16);
         break;
       }
+      case 'rotary': {
+        // The bolts themselves are drawn on their way; here only the barrel flashes that is on top.
+        const warm = w.ray ?? 0;
+        const { dir } = towards(from, to);
+        this.turn += 1.05;
+        const [s, c] = [Math.sin(this.turn) * 0.2, Math.cos(this.turn) * 0.2];
+        const start = { x: from.x + c * dir.z, y: from.y + s, z: from.z - c * dir.x };
+        this.emit(this.fire, start, 2, { color: 0xffb040, power: 1.8, size: 1.5 + warm * 1.3, speed: 0.5, life: 0.07 });
+        this.emit(this.fire, start, 1 + Math.round(warm * 2), { color: 0xffa030, power: 1.6, size: 0.35, speed: 7, life: 0.3, drag: 2 });
+        if (warm > 0.6 && Math.random() < 0.25) this.emit(this.smoke, from, 1, { color: 0xd8d4cc, size: 0.8, speed: 1, life: 1.1, growth: 2, lift: 3, alpha: 0.3 });
+        this.flash(from, 0xffb040, 90 + warm * 200, 0.09);
+        break;
+      }
       case 'prism': {
         const color = this.color.setHSL(((w.ray ?? 1) - 1) / 8.5, 1, 0.55).getHex();
         this.beam(from, to, color, 1.05, 0.55);
@@ -755,6 +775,11 @@ export class Effects {
         this.sparks(at, 3, 0xffc090);
         this.emit(this.fire, at, 1, { color: 0xff9a50, power: 1.8, size: 1.8 + (w.ray ?? 0) * 1.6, speed: 0.6, life: 0.2 });
         if (Math.random() < 0.5) this.emit(this.smoke, at, 1, { color: 0x4a4540, size: 1.1, speed: 1, life: 1.2, growth: 1.8, lift: 2, alpha: 0.5 });
+        return;
+      case 'rotary':
+        this.sparks(at, metal ? 3 : 1, 0xffd080);
+        this.emit(this.fire, at, 1, { color: 0xffc060, power: 1.9, size: 1.5 + (w.ray ?? 0), speed: 0.4, life: 0.12 });
+        if (Math.random() < 0.2) this.emit(this.smoke, at, 1, { color: 0x4a4540, size: 1.1, speed: 1, life: 1.2, growth: 1.8, lift: 2, alpha: 0.5 });
         return;
       case 'prism':
         this.emit(this.fire, at, 3, { color: this.color.setHSL(((w.ray ?? 1) - 1) / 8.5, 1, 0.55).getHex(), power: 1.7, size: 2.2, speed: 3, life: 0.35, growth: 2 });
@@ -1000,6 +1025,7 @@ export class Effects {
     const { o } = this;
     this.venting -= dt;
     let n = 0;
+    let glowing = 0;
     for (const p of projectiles) {
       if (n >= 160) break;
       const { shot, size } = p.spec;
@@ -1007,12 +1033,22 @@ export class Effects {
       o.position.set(p.x, p.y, p.z);
       const ahead = along(p, p.dir, 1);
       o.lookAt(ahead.x, ahead.y, ahead.z);
-      const w = shot === 'mortar' ? 0.42 : missile ? (shot === 'swarm' ? 0.11 : 0.17) : shot === 'plasma' || shot === 'vortex' ? 0.55 : shot === 'disc' ? 0.9 : shot === 'thermite' ? 0.3 : 0.12 + size * 0.07;
-      o.scale.set(shot === 'buster' || shot === 'torpedo' ? 0.42 : w, shot === 'disc' ? 0.14 : shot === 'buster' || shot === 'torpedo' ? 0.42 : w, shot === 'buster' || shot === 'torpedo' ? 2.6 : shot === 'disc' ? 0.9 : shot === 'vortex' || shot === 'thermite' ? 0.6 : missile ? 1 : shot === 'plasma' ? 2.2 : shot === 'slug' ? 12 : 4.5);
+      const w = shot === 'rotary' ? 0.085 : shot === 'mortar' ? 0.42 : missile ? (shot === 'swarm' ? 0.11 : 0.17) : shot === 'plasma' || shot === 'vortex' ? 0.55 : shot === 'disc' ? 0.9 : shot === 'thermite' ? 0.3 : 0.12 + size * 0.07;
+      o.scale.set(shot === 'buster' || shot === 'torpedo' ? 0.42 : w, shot === 'disc' ? 0.14 : shot === 'buster' || shot === 'torpedo' ? 0.42 : w, shot === 'buster' || shot === 'torpedo' ? 2.6 : shot === 'disc' ? 0.9 : shot === 'vortex' || shot === 'thermite' ? 0.6 : missile ? 1 : shot === 'plasma' ? 2.2 : shot === 'slug' ? 12 : shot === 'rotary' ? BOLT : 4.5);
       o.updateMatrix();
       this.shells.setMatrixAt(n, o.matrix);
-      this.shells.setColorAt(n, this.color.set(shot === 'vortex' ? 0xc090ff : shot === 'thermite' ? 0xfff0c0 : p.spec.ammo === 'incendiary' ? 0xff7a30 : p.spec.ammo === 'piercing' ? 0x9ad8ff : p.spec.ammo === 'cluster' ? 0xa0ff80 : shot === 'mortar' ? 0x5a5048 : missile ? 0xd8d0c4 : shot === 'plasma' ? 0xb8dcff : shot === 'slug' ? 0xd0e0ff : 0xffdf90));
+      this.shells.setColorAt(n, this.color.set(shot === 'vortex' ? 0xc090ff : shot === 'thermite' ? 0xfff0c0 : p.spec.ammo === 'incendiary' ? 0xff7a30 : p.spec.ammo === 'piercing' ? 0x9ad8ff : p.spec.ammo === 'cluster' ? 0xa0ff80 : shot === 'mortar' ? 0x5a5048 : missile ? 0xd8d0c4 : shot === 'plasma' ? 0xb8dcff : shot === 'slug' ? 0xd0e0ff : shot === 'rotary' ? 0xfff0b8 : 0xffdf90));
       n++;
+      if (shot === 'rotary') {
+        // Three skins around the core that fade outwards
+        for (const [wide, color] of [[0.24, 0xb06a20], [0.42, 0x5c2a06], [0.72, 0x2c1202]] as const) {
+          if (glowing >= 300) break;
+          o.scale.set(wide, wide, BOLT * (1.25 + wide * 0.4));
+          o.updateMatrix();
+          this.bolts.setMatrixAt(glowing, o.matrix);
+          this.bolts.setColorAt(glowing++, this.color.set(color));
+        }
+      }
       if (dt <= 0) continue;
       if (shot === 'torpedo') {
         if (Math.random() < dt * 40) this.emit(this.smoke, p, 1, { color: 0xd8f0f8, size: 0.5, speed: 0.6, life: 1.4, growth: 0.6, lift: 2, alpha: 0.45, scatter: 0.2 });
@@ -1028,6 +1064,7 @@ export class Effects {
       }
     }
     this.commit(this.shells, n);
+    this.commit(this.bolts, glowing);
 
     let c = 0;
     for (const k of this.chunks) {

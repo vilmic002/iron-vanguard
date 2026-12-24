@@ -28,6 +28,7 @@ export const NOTES: Record<WeaponId, string> = {
   rockets6: 'Unguided, best at short range', gauss: 'Almost no heat',
   flame: 'Heats its target up; hold the trigger, pull it lightly to save heat',
   beam: 'Hold it on one spot: it grows hotter and cuts faster and faster',
+  laserR: 'Runs up to a storm of light, but overheats you within seconds: fire in bursts',
   prism: 'Seven coloured rays side by side, all hit a big target up close',
   saber: 'Leaps at an enemy in front. Pull the trigger lightly for a quick cut, deep for a heavy one',
   plasma: 'The deeper the trigger, the stronger the shot, its heat and its reload',

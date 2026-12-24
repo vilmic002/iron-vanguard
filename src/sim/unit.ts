@@ -1,7 +1,7 @@
 import type { Arena } from './arena';
 import type { AiState } from './ai';
 import { CHASSIS, SECTIONS, VEHICLES, type Chassis, type Hardpoint, type SectionId, type VehicleId } from './chassis';
-import { isDevice, mechStats, type DeviceId, type Loadout, type ModuleId } from './loadout';
+import { batteries, isDevice, mechStats, type DeviceId, type Loadout, type ModuleId } from './loadout';
 import { DUCK, createMech, type MechState, type Mobility } from './mech';
 import { clamp, type Vec2, type Vec3 } from './vec';
 import { WEAPONS, type WeaponId, type WeaponSpec } from './weapons';
@@ -15,6 +15,8 @@ export interface Section {
 
 export interface Mount {
   slot: Hardpoint;
+  /** Where its shots leave: more than one if weapons of the same kind share a hardpoint. All of them fire at once. */
+  barrels: Vec3[];
   id: WeaponId;
   spec: WeaponSpec;
   cooldown: number;
@@ -104,8 +106,8 @@ const CORE: Record<SectionId, number> = { head: 0.16, ct: 0.62, lt: 0.42, rt: 0.
 
 const section = (armor: number, core: number): Section => ({ armor, maxArmor: armor, core, maxCore: core });
 
-const mount = (slot: Hardpoint, id: WeaponId): Mount =>
-  ({ slot, id, spec: WEAPONS[id], cooldown: 0, pending: 0, timer: 0, level: 1, warm: 0 });
+const mount = (slot: Hardpoint, id: WeaponId, barrels: Vec3[] = [slot.at]): Mount =>
+  ({ slot, barrels, id, spec: WEAPONS[id], cooldown: 0, pending: 0, timer: 0, level: 1, warm: 0 });
 
 function base(id: number, team: Team, chassis: Chassis, mech: MechState) {
   return {
@@ -123,8 +125,7 @@ export function createMechUnit(
   for (const s of SECTIONS) sections[s] = section(loadout.armor * ARMOR_PER_TON * SHARE[s], chassis.tons * CORE[s]);
   const mounts: Mount[] = [];
   for (const slot of chassis.hardpoints) {
-    const w = loadout.weapons[slot.id];
-    if (w) mounts.push(mount(slot, w));
+    for (const { place, id: w, barrels } of batteries(slot, loadout.weapons)) mounts.push(mount({ ...slot, id: place }, w, barrels));
   }
   return {
     ...base(id, team, chassis, createMech(arena, at.x, at.z, heading)),
@@ -202,9 +203,8 @@ export function torsoPoint(u: Unit, local: Vec3): Vec3 {
 
 const BARREL: Record<WeaponSpec['type'], number> = { energy: 2.2, ballistic: 2.5, missile: 0.9 };
 /** Length of a weapon model in front of its hardpoint. Shared with the renderer. */
-export const barrelLength = (w: WeaponSpec) => BARREL[w.type] * (0.65 + w.size * 0.22);
-export const muzzle = (u: Unit, m: Mount) =>
-  torsoPoint(u, { ...m.slot.at, z: m.slot.at.z - barrelLength(m.spec) });
+export const barrelLength = (w: WeaponSpec) => BARREL[w.type] * (0.65 + w.size * 0.22) * (w.barrel ?? 1);
+export const muzzle = (u: Unit, m: Mount, at: Vec3 = m.barrels[0]!) => torsoPoint(u, { ...at, z: at.z - barrelLength(m.spec) });
 
 /** Section hit by a shot that struck the unit at the given point. */
 /** `exact` is for aimed shots, which hit the head whenever they go there. */
