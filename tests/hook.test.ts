@@ -8,7 +8,7 @@ import { distance2d } from '../src/sim/vec';
 import { WEAPONS } from '../src/sim/weapons';
 import type { Works } from '../src/sim/works';
 import { FLOOR, field, go, shoot, texts } from './field';
-import { run } from './helpers';
+import { missionBattle, run } from './helpers';
 
 it('a block follows on the cable, holds a plate down and keeps its door open', () => {
   const b = field([{ kind: 'block', x: 0, z: -50 }, { kind: 'plate', x: 0, z: 26 }, { kind: 'door', x: 120, z: 0, tag: 'way' }]);
@@ -160,4 +160,18 @@ it('a bunker opens up to breaching rounds only', () => {
   };
   const [plain, breach] = [hit('standard'), hit('breaching')];
   expect(breach).toBeGreaterThan(plain * 1.8);
+});
+
+it('a comms tower comes down on the cable', () => {
+  const b = missionBattle('dustline', defaultLoadout('sakal'), 1);
+  run(b, NO_INPUT, 1);
+  const tower = b.arena.buildings.find((x) => x.kind === 'comms')!;
+  const { mech } = b.player;
+  Object.assign(mech, { x: tower.x + 20, z: tower.z + 45, heading: Math.atan2(20, 45), torsoPitch: 0.05 });
+  mech.y = b.arena.terrain.height(mech.x, mech.z);
+  run(b, NO_INPUT, 0.3);
+  expect(b.hook.offer(b)).toBe('PULL DOWN');
+  b.hook.use(b);
+  run(b, NO_INPUT, 5);
+  expect(tower.dead).toBe(true);
 });

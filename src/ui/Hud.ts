@@ -327,7 +327,7 @@ export class Hud {
     }
     if (s.aim) {
       this.support(s, s.aim);
-      this.radio();
+      this.hush();
       return;
     }
     if (this.flash > 0.01) {
@@ -376,9 +376,10 @@ export class Hud {
     const near = cloaked(player) ? ` < ${Math.round(cloakReach(player))} m` : '';
     if (modes.length) this.text(modes.map((m) => t(m)).join('  ·  ') + near, w / 2, h * 0.67, 9, AMBER, 'center');
     c.globalAlpha = 1;
-    // The wheel needs the room of the radio.
-    if (s.wheel) this.chooser(battle, s.wheel.tool);
-    else this.radio();
+    if (s.wheel) {
+      this.chooser(battle, s.wheel.tool);
+      this.hush();
+    } else this.radio();
     this.warnings(battle);
     if (s.intro !== null) this.boot(s.intro - FLYOVER - DROP);
     if (s.speed) {
@@ -1069,7 +1070,8 @@ export class Hud {
       const { kit } = b;
       const wait = kind === 'shells' ? (1 - kit.special) * SPECIALS.kondor.reload : kit.support ? 0 : SUPPORT_CHARGES.reload - kit.supportTimer;
       this.text(wait > 0 ? `${Math.ceil(wait)} s` : kind === 'shells' ? '1×' : `${kit.support}×`, at + wide - 8, high + 11, 10, wait > 0 ? AMBER : '#fff', 'right', true);
-      this.text(SUPPORT[kind].text, at + 34, high + 25, 8, on ? '#ffeec0' : DIM);
+      c.font = `8px ${FONT}`;
+      this.text(SUPPORT[kind].text, at + 34, high + 25, Math.min(8, (8 * (wide - 40)) / c.measureText(t(SUPPORT[kind].text)).width), on ? '#ffeec0' : DIM);
     });
     const keys: [string, string][] = aim.drawing
       ? [['RT', 'let go: call the strike'], ['L', 'draw the direction'], ['B', 'cancel']]
@@ -1669,6 +1671,11 @@ export class Hud {
   // ---- Messages ------------------------------------------------------------------------------
 
   /** `above` keeps to the upper edge, so that the ground stays free. */
+  /** The view from above and the tool wheel need the room of the radio: its messages wait and go on afterwards. */
+  private hush(): void {
+    for (const m of this.messages) m.waits = true;
+  }
+
   private radio(above = false): void {
     const { c, w } = this;
     let y = this.inset.top + (above ? 32 : 50);
