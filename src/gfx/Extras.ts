@@ -207,8 +207,8 @@ export class Extras {
     const { fields } = b;
     if (fields.scrub.length + this.grown.changes > 0 && (fields.changes !== this.grown.changes || vision !== this.grown.vision || Math.hypot(eye.x - this.grown.x, eye.z - this.grown.z) > 15)) {
       this.grown = { x: eye.x, z: eye.z, changes: fields.changes, vision };
-      // Dry twigs hide nothing warm, nor what shines through them.
-      const thin = vision ? 0.3 : 1;
+      // Dry twigs hide nothing warm.
+      const thin = vision === 2 ? 0.3 : 1;
       const count = this.scrub.map(() => 0);
       for (const [i, p] of fields.scrub.entries()) {
         const kind = i % this.scrub.length;

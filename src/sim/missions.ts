@@ -535,8 +535,9 @@ function valley(): MissionScript {
       const officer = b.addVehicle(1, 'scout', { x: 10, z: -640 }, { tag: 'officer', name: 'Command vehicle', sight: 200 });
       Object.assign(officer.ai!, { patrol: [{ x: 10, z: -640 }, { x: 40, z: -610 }, { x: -25, z: -660 }], pace: 0.09 });
       Object.assign(officer.sections.ct!, { armor: 16, maxArmor: 16, core: 10, maxCore: 10 });
+      // In each of the three valleys, and on the way home
+      for (const f of [{ x: -42, z: 90, yaw: 0 }, { x: -594, z: -30, yaw: 0 }, { x: 665, z: 100, yaw: 0 }, { x: -810, z: 460, yaw: 0 }]) b.fields.lay(b, { ...f, long: 40, wide: 50 });
       // The middle valley is the shortest and the best guarded one.
-      b.fields.lay(b, { x: -35, z: 90, yaw: 0, long: 28, wide: 28 });
       guard(b, 'scout', [{ x: 0, z: 400 }, { x: -60, z: -170 }, { x: -10, z: -440 }, { x: -60, z: -170 }], 380);
       guard(b, 'tank', [{ x: -60, z: -180 }], 360);
       const lynx = b.addMech(1, variant('rys'), { x: -590, z: 60 }, { skill: 0.35, sight: 400 });
