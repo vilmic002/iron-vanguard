@@ -320,7 +320,7 @@ function lastLight(): MissionScript {
       b.addVehicle(1, 'tank', { x: 130, z: 470 }, { tag: 'picket', sight: 280 });
       mech(b, 'rys', { x: -70, z: 480 }, { armor: 0.9, skill: 0.4, sight: 280, tag: 'picket' });
       b.addSquad(1, { x: 40, z: 610 }, { tag: 'picket' });
-      b.fields.lay(b, { x: -40, z: 330, yaw: 0.1, long: 22, wide: 60 });
+      b.fields.lay(b, { x: 4, z: 335, yaw: 0, long: 40, wide: 50 });
       b.panels.push({ console: b.arena.buildings.find((x) => x.tag === 'bay:light')!, door: 'service', held: 0 });
     },
     update(b, dt, stage) {

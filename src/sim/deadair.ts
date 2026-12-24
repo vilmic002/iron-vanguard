@@ -388,8 +388,8 @@ function deadAir(): MissionScript {
       b.addVehicle(1, 'scout', { x: steam.x - 40, z: steam.z + 62 }, { tag: 'steam', sight: 200 });
       drive(b.addMech(1, hunter(0.9), { x: steam.x + 60, z: steam.z - 80 }, { skill: 0.45, sight: 300, tag: 'steam', name: 'Hunter' }), ring(steam, 120), 0.3);
       // Mines on the short ways: across the field to the batteries, and before the southern gap of the switchyard
-      b.fields.lay(b, { x: -330, z: 100, yaw: 1.55, long: 28, wide: 48 });
-      b.fields.lay(b, { x: YARD.x - 6, z: YARD.z + 125, yaw: 0.1, long: 28, wide: 40 });
+      b.fields.lay(b, { x: -400, z: 5, yaw: 1.55, long: 40, wide: 50 });
+      b.fields.lay(b, { x: 540, z: -12, yaw: 1.57, long: 40, wide: 50 });
       // Fuel: a Jackal walks around the tanks, and does not shoot carefully
       drive(mech(b, 'sakal', { x: fuel.x + 80, z: fuel.z }, { armor: 0.9, skill: 0.45, sight: 260, tag: 'fuel' }), ring(fuel, 78), 0.28);
       b.addVehicle(1, 'flak', { x: fuel.x - 58, z: fuel.z + 10 }, { tag: 'fuel', sight: 260 });

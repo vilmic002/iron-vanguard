@@ -159,6 +159,8 @@ describe('minefields of missions', () => {
   it.each([
     ['dustline', [[-60, 1080], [-300, 809]]], ['dustline', [[-290, 330], [270, 420]]], ['dustline', [[270, 420], [640, -140]]], ['dustline', [[330, -400], [20, -526]]], ['dustline', [[-414, -190], [-201, -681]]], ['dustline', [[-201, -681], [-960, -560]]],
     ['valley', [[0, 940], [0, -540]]], ['valley', [[-560, 430], [-600, -200]]], ['valley', [[600, 430], [680, -140]]], ['valley', [[-600, 160], [-860, 640]]],
+    ['deadair', [[-150, -45], [-560, 111]]], ['deadair', [[-150, -45], [770, -19]]], ['longhaul', [[-470, 720], [236, -72]]], ['longhaul', [[-330, 330], [236, -72]]],
+    ['candles', [[40, 560], [-520, 40]]], ['candles', [[40, 560], [600, -92]]], ['lastlight', [[70, 850], [0, 90]]],
   ] as [MissionId, [number, number][]][])('%s: whoever runs the shortest way %j treads on them and loses his legs', (id, [from, to]) => {
     const b = missionBattle(id, defaultLoadout('kondor'), 1);
     run(b, NO_INPUT, 0.1);

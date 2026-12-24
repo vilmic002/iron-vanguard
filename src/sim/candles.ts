@@ -405,8 +405,8 @@ function threeCandles(): MissionScript {
       b.addMech(1, hunter(0.9), { x: WICK.pump.x + 40, z: WICK.pump.z + 40 }, { skill: 0.45, sight: 260, tag: 'pump', name: 'Hunter' });
       b.addVehicle(1, 'truck', { x: TAPER.pump.x + 30, z: TAPER.pump.z - 30 }, { tag: 'pump', sight: 260 });
       patrol(b, 'heli', [{ x: 260, z: 200 }, { x: 480, z: -420 }, { x: -240, z: -420 }, { x: -330, z: 160 }], 0.3, 'air', 230);
-      b.fields.lay(b, { x: -250, z: 230, yaw: 0.9, long: 26, wide: 46 });
-      b.fields.lay(b, { x: 330, z: 190, yaw: -0.7, long: 26, wide: 46 });
+      b.fields.lay(b, { x: -268, z: 182, yaw: 0.79, long: 40, wide: 50 });
+      b.fields.lay(b, { x: 312, z: 240, yaw: -0.79, long: 40, wide: 50 });
       b.panels.push({ console: b.arena.buildings.find((x) => x.tag === 'bay:yard')!, door: 'service', held: 0 });
     },
     update(b, dt, stage) {

@@ -324,7 +324,8 @@ function longHaul(): MissionScript {
       b.addSquad(1, { x: 226, z: -84 }, { tag: 'bridge' });
       b.addSquad(1, { x: 190, z: -160 }, { tag: 'bridge' });
       b.addMech(1, hunter(0.85), { x: 120, z: 60 }, { skill: 0.45, sight: 260, tag: 'bridge', name: 'Hunter' });
-      b.fields.lay(b, { x: 60, z: 40, yaw: 1.1, long: 26, wide: 44 });
+      b.fields.lay(b, { x: 75, z: 173, yaw: -0.79, long: 40, wide: 50 });
+      b.fields.lay(b, { x: 70, z: -2, yaw: 1.57, long: 40, wide: 50 });
       // Our people at the mine
       for (const [x, z] of [[1230, 470], [1262, 408]] as const) Object.assign(b.addVehicle(0, 'turret', { x, z }).mech, { x, z, y: b.arena.ground(x, z, 999) });
       b.addSquad(0, { x: 1220, z: 446 });
