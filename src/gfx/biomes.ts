@@ -22,7 +22,7 @@ export interface BiomeLook {
   dust: number;
   weather: 'none' | 'snow' | 'dust' | 'rain';
   night: boolean;
-  /** The finished picture is laid on with a broad brush; see Filter.ts */
+  /** The finished picture is painted anew, stroke by stroke; see Painter.ts */
   painted?: boolean;
   /** What hangs in the sky of a moon: a planet with cities on its dark side, clouds of dust among the stars, and a ring of light around the sun */
   space?: { planet: Vector3; /** Half of its angle in radians */ size: number; day: number; nebula: number; ring: number };

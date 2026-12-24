@@ -543,7 +543,7 @@ export class World {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
     this.filter.vision = this.vision;
-    this.filter.painted = this.look.painted ?? false;
+    this.filter.painted = this.look.painted ? { camera: this.camera, exposure: this.renderer.toneMappingExposure, lens: this.open > 0.05 ? [LENS.x, 0.5 - (LENS.h * this.open) / 2, LENS.x + LENS.w, 0.5 + (LENS.h * this.open) / 2] : null } : null;
     // Machines and people stand out from the ground, in night vision a little and in the thermal view a lot.
     glowWarm([0, blend(0.25, 0.16, 0.05, 0.12), blend(4, 1.6, 4)][this.vision]!);
     this.troops.warm([0, blend(0.3, 0.2, 0.06, 0.15), blend(3.4, 1.4, 3.4)][this.vision]!);
@@ -584,7 +584,7 @@ export class World {
     }, inside ? () => {
       this.renderer.toneMappingExposure = this.look.exposure;
       this.cockpit.render(this.renderer);
-    } : undefined);
+    } : undefined, inside ? () => this.cockpit.instruments(this.renderer) : undefined);
     glowWarm(0);
     fog.near = air.near;
     fog.far = air.far;
@@ -767,7 +767,7 @@ export class World {
   }
 
   dispose(): void {
-    this.filter.painted = false;
+    this.filter.painted = null;
     this.cockpit.dispose();
     for (const p of this.parts) this.drop(p.mesh);
     for (const m of this.models.values()) this.scene.remove(m.root);

@@ -5,6 +5,7 @@ import { TOOLS, isSupport, supportsOf, toolsOf, type ToolId } from './sim/tools'
 import { pointed } from './ui/wheel';
 import { WebGLRenderer } from 'three';
 import { Sound } from './audio/Sound';
+import { BIOMES } from './gfx/biomes';
 import { BOOT, DROP, FLYOVER, INTRO, LOCKED, REPORTS, TOUCHDOWN, arrival, orbit, rise, type Shot, overhead } from './gfx/cinema';
 import { Filter, type Vision } from './gfx/Filter';
 import { Gallery } from './gfx/Gallery';
@@ -251,6 +252,8 @@ function resume(): void {
 function close(abandoned: boolean): void {
   const s = session!;
   const { battle } = s;
+  // The menus may need another resolution than the battle.
+  needsResize = true;
   if (s.mission === 'range' || s.mission === 'proving' || s.test) {
     // Nothing is paid or repaired; straight back to where it was started.
     s.world.dispose();
@@ -263,7 +266,6 @@ function close(abandoned: boolean): void {
       tested = s.test;
       tested.running = false;
       localStorage.setItem(TEST_KEY, tested.toString());
-      needsResize = true;
       menus.open('test');
     } else if (s.mission === 'proving') menus.open('brief');
     else menus.backFromRange(battle.weaponReport());
@@ -319,7 +321,9 @@ let insets = { left: 0, right: 0, top: 0, bottom: 0 };
 function resize(): void {
   const { clientWidth: w, clientHeight: h } = renderer.domElement;
   if (w === 0 || h === 0) return;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * share());
+  // A painting is always shown in full resolution, or its strokes would become blocks. What it saves, it saves underneath.
+  filter.share = share();
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * (session && BIOMES[MISSIONS[session.mission].biome].painted && !settings.crt ? 1 : share()));
   renderer.setSize(w, h, false);
   session?.world.resize(w / h);
   const style = getComputedStyle(ui);

@@ -1,61 +1,35 @@
-import { HalfFloatType, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, Vector2, WebGLRenderTarget, type WebGLRenderer } from 'three';
+import {
+  CustomBlending, HalfFloatType, LinearFilter, Mesh, MeshBasicMaterial, OneFactor, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, WebGLRenderTarget, ZeroFactor, type PerspectiveCamera, type WebGLRenderer,
+} from 'three';
+import { Painter } from './Painter';
 
 /** Picture height of the emulated monitor; the lower resolution also saves work. */
 const LINES = 600;
-/** Picture height of a painting. The brush is measured in its pixels, so fewer lines mean a broader brush and less work. */
-const CANVAS = 540;
+/** Picture height under a painting; the strokes have a finer canvas of their own (Painter.ts). */
+const SUBJECT = 640;
 
 /** 0 normal, 1 night vision, 2 thermal */
 export type Vision = 0 | 1 | 2;
-
-/**
- * Turns the picture into patches of paint: around each point four overlapping squares are compared, and the calmest of them
- * gives the colour. Edges stay, everything small melts into its surroundings.
- */
-const BRUSH = /* glsl */ `
-uniform sampler2D picture; uniform vec2 pixel; varying vec2 vUv;
-void main() {
-  // The brush is held at another angle in every part of the picture.
-  float a = sin(vUv.x * 9.0 + 1.3 * sin(vUv.y * 7.0)) * 0.6 + 0.5;
-  mat2 turn = mat2(cos(a), sin(a), -sin(a), cos(a));
-  vec3 best = vec3(0.0);
-  float calm = 1e9;
-  for (int q = 0; q < 4; q++) {
-    vec2 way = vec2(q == 0 || q == 3 ? 1.0 : -1.0, q < 2 ? 1.0 : -1.0);
-    vec3 sum = vec3(0.0), squares = vec3(0.0);
-    for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
-      // Longer than it is wide
-      vec3 c = texture2D(picture, vUv + turn * (vec2(float(i) * 1.45, float(j) * 0.95) * way) * pixel).rgb;
-      // Bright light would drown every other difference.
-      c = c / (1.0 + c);
-      sum += c;
-      squares += c * c;
-    }
-    sum /= 16.0;
-    vec3 spread = abs(squares / 16.0 - sum * sum);
-    float restless = spread.r + spread.g + spread.b;
-    if (restless < calm) { calm = restless; best = sum; }
-  }
-  gl_FragColor = vec4(best / max(vec3(0.02), 1.0 - best), 1.0);
-}`;
 
 /** What happens to the finished picture: old monitor, night vision, thermal view or a painting. */
 export class Filter {
   /** Old monitor: fewer lines, scanlines, a phosphor mask and colour fringes */
   crt = false;
   vision: Vision = 0;
-  /** Laid on with a brush, as long as neither the old monitor nor another kind of view is on */
-  painted = false;
-  private brush: { target: WebGLRenderTarget; material: ShaderMaterial; scene: Scene } | null = null;
+  /** What a painter needs to know. The picture is painted as long as neither the old monitor nor another kind of view is on. */
+  painted: { camera: PerspectiveCamera; exposure: number; lens: readonly [number, number, number, number] | null } | null = null;
+  /** Share of the full resolution for a painting */
+  share = 1;
+  private painter: Painter | null = null;
   private readonly target = new WebGLRenderTarget(16, 16, { samples: 4, type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter });
   private readonly scene = new Scene();
   private readonly camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly material = new ShaderMaterial({
     depthTest: false, depthWrite: false,
-    uniforms: { picture: { value: this.target.texture }, lines: { value: LINES }, time: { value: 0 }, dots: { value: 1 }, crt: { value: 0 }, vision: { value: 0 }, painted: { value: 0 }, pixel: { value: new Vector2() } },
+    uniforms: { picture: { value: this.target.texture }, lines: { value: LINES }, time: { value: 0 }, dots: { value: 1 }, crt: { value: 0 }, vision: { value: 0 } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: /* glsl */ `
-      uniform sampler2D picture; uniform float lines, time, dots, crt, vision, painted; uniform vec2 pixel; varying vec2 vUv;
+      uniform sampler2D picture; uniform float lines, time, dots, crt, vision; varying vec2 vUv;
       void main() {
         vec2 d = vUv - 0.5;
         vec2 shift = d * 0.0012 * crt;
@@ -65,19 +39,6 @@ export class Filter {
         c = mix(c, max(c, glow), 0.22 * crt);
         gl_FragColor = vec4(c * (1.0 + 0.05 * crt), 1.0);
         #include <tonemapping_fragment>
-        if (painted > 0.5) {
-          vec3 k = vec3(0.3, 0.55, 0.15);
-          float l = dot(gl_FragColor.rgb, k);
-          // Umber in the shadows, no pure black and no pure white, as if everything had been mixed on one palette
-          gl_FragColor.rgb = mix(vec3(l), gl_FragColor.rgb, 1.04) * vec3(1.0, 0.985, 0.955);
-          gl_FragColor.rgb = mix(vec3(0.05, 0.04, 0.032), vec3(0.93, 0.9, 0.83), gl_FragColor.rgb);
-          // Thick paint catches the light at the edge of each stroke, and thin paint shows the weave of the canvas.
-          float ridge = dot(texture2D(picture, vUv + pixel).rgb - texture2D(picture, vUv - pixel).rgb, k) / (0.25 + dot(c, k));
-          vec2 thread = gl_FragCoord.xy / dots;
-          float weave = sin(thread.x * 2.1) * sin(thread.y * 2.1);
-          gl_FragColor.rgb *= 1.0 + clamp(ridge, -1.0, 1.0) * 0.1 + weave * 0.018;
-          gl_FragColor.rgb *= 1.0 - dot(d, d) * 0.3;
-        }
         if (vision > 0.5) {
           float l = dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15));
           float grain = fract(sin(dot(gl_FragCoord.xy + fract(time) * 91.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
@@ -108,57 +69,60 @@ export class Filter {
       }`,
   });
 
+  /** Empties alpha and leaves the colours */
+  private readonly eraser = new Scene();
+
   constructor() {
+    const nothing = new Mesh(new PlaneGeometry(2, 2), new MeshBasicMaterial({
+      depthTest: false, depthWrite: false, toneMapped: false, transparent: true, blending: CustomBlending, blendSrc: ZeroFactor, blendDst: OneFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: ZeroFactor,
+    }));
+    nothing.frustumCulled = false;
+    this.eraser.add(nothing);
     const quad = new Mesh(new PlaneGeometry(2, 2), this.material);
     quad.frustumCulled = false;
     this.scene.add(quad);
   }
 
-  /** Run `draw` so that its picture ends up on the screen. `inside` is the cockpit, which only the old monitor covers. */
-  through(renderer: WebGLRenderer, draw: () => void, inside?: () => void): void {
-    const painted = this.painted && !this.crt && this.vision === 0;
+  /** Whether the next picture will be painted */
+  get paints(): boolean {
+    return this.painted !== null && !this.crt && this.vision === 0;
+  }
+
+  /**
+   * Run `draw` so that its picture ends up on the screen. `inside` is the cockpit, which only the old monitor and the painter
+   * cover, and `sharp` its instruments, which stay readable on top of a painting.
+   */
+  through(renderer: WebGLRenderer, draw: () => void, inside?: () => void, sharp?: () => void): void {
+    const painted = this.paints ? this.painted : null;
     if (!this.crt && this.vision === 0 && !painted) {
       draw();
       inside?.();
       return;
     }
     const { width, height } = renderer.domElement;
-    const lines = this.crt ? LINES : painted ? CANVAS : height;
+    const lines = this.crt ? LINES : painted ? Math.round(SUBJECT * (0.4 + this.share * 0.6)) : height;
     const w = Math.round((lines * width) / Math.max(1, height));
     if (this.target.width !== w || this.target.height !== lines) this.target.setSize(w, lines);
     renderer.setRenderTarget(this.target);
     draw();
+    if (painted) {
+      // Alpha is emptied, so that afterwards it shows where the cabin is.
+      renderer.autoClear = false;
+      renderer.render(this.eraser, this.camera);
+      renderer.autoClear = true;
+      inside?.();
+      this.painter ??= new Painter();
+      this.painter.paint(renderer, this.target, painted.camera, painted.exposure, !!inside, painted.lens, this.share);
+      sharp?.();
+      return;
+    }
     if (this.crt) inside?.();
-    if (painted) this.lay(renderer, w, lines);
     renderer.setRenderTarget(null);
-    this.material.uniforms.picture!.value = painted ? this.brush!.target.texture : this.target.texture;
-    this.material.uniforms.painted!.value = painted ? 1 : 0;
-    this.material.uniforms.pixel!.value.set(1 / w, 1 / lines);
     this.material.uniforms.crt!.value = this.crt ? 1 : 0;
     this.material.uniforms.vision!.value = this.vision;
     this.material.uniforms.time!.value = performance.now() / 1000;
     this.material.uniforms.dots!.value = Math.max(1, Math.round(height / 800));
     renderer.render(this.scene, this.camera);
     if (!this.crt) inside?.();
-  }
-
-  /** The strokes are painted at the size of the canvas, not of the screen, which would take several times as long. */
-  private lay(renderer: WebGLRenderer, w: number, h: number): void {
-    if (!this.brush) {
-      const material = new ShaderMaterial({
-        depthTest: false, depthWrite: false, toneMapped: false, uniforms: { picture: { value: this.target.texture }, pixel: { value: new Vector2() } },
-        vertexShader: this.material.vertexShader, fragmentShader: BRUSH,
-      });
-      const quad = new Mesh(new PlaneGeometry(2, 2), material);
-      quad.frustumCulled = false;
-      const scene = new Scene();
-      scene.add(quad);
-      this.brush = { material, scene, target: new WebGLRenderTarget(w, h, { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false }) };
-    }
-    const { target, material, scene } = this.brush;
-    if (target.width !== w || target.height !== h) target.setSize(w, h);
-    material.uniforms.pixel!.value.set(1 / w, 1 / h);
-    renderer.setRenderTarget(target);
-    renderer.render(scene, this.camera);
   }
 }

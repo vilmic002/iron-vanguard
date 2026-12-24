@@ -84,6 +84,8 @@ function crackTexture(): Texture {
   return new CanvasTexture(c);
 }
 
+/** Layer of everything that must stay readable in a painted picture */
+const READ = 1;
 const depthOnly = new MeshBasicMaterial({ colorWrite: false });
 
 /**
@@ -134,6 +136,7 @@ export class Cockpit {
       const screen = (this.screens[id] = new MeshBasicMaterial({ map: texture, toneMapped: false }));
       const glass = new Mesh(new PlaneGeometry(w, h), screen);
       glass.position.z = 0.002;
+      glass.layers.enable(READ);
       // Screen and casing turn together, and with them the live picture of the target
       const stand = new Group();
       stand.position.set(x, y, z);
@@ -153,16 +156,20 @@ export class Cockpit {
       const lamp = new Mesh(new PlaneGeometry(0.017, 0.01), new MeshBasicMaterial({ toneMapped: false }));
       lamp.position.set(sx, sy, sz + 0.001);
       this.signals[i] = lamp.material;
+      lamp.layers.enable(READ);
       this.shell.add(lamp);
     }
 
     const cloth = new MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
     this.portrait = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: portrait }));
     this.portrait.visible = false;
+    this.portrait.layers.enable(READ);
     this.stands.left.add(this.portrait);
     const plates = armorSurface();
     const outside = new MeshStandardMaterial({ map: plates.map, normalMap: plates.normal, vertexColors: true, roughness: 0.62, metalness: 0.35 });
-    this.shell.add(new Mesh(room.build(), metal), new Mesh(hull.build(), outside), new Mesh(lamps.build(), this.lamps));
+    const light = new Mesh(lamps.build(), this.lamps);
+    light.layers.enable(READ);
+    this.shell.add(new Mesh(room.build(), metal), new Mesh(hull.build(), outside), light);
     for (const side of [-1, 1]) {
       const stick = new Group();
       stick.position.set(side * cabin.hands[0], cabin.hands[1], -0.86);
@@ -174,6 +181,7 @@ export class Cockpit {
       map: crackTexture(), transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, toneMapped: false,
     }));
     this.glass.position.z = -1.1;
+    this.glass.layers.enable(READ);
     this.shell.add(this.glass);
 
     this.scene.environment = environment;
@@ -279,6 +287,22 @@ export class Cockpit {
     renderer.autoClear = false;
     renderer.clearDepth();
     renderer.render(this.scene, this.camera);
+    renderer.autoClear = true;
+  }
+
+  /** Once more what the pilot has to read, over the painted cabin: screens, lamps and the cracks in the glass. */
+  instruments(renderer: WebGLRenderer): void {
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    const cracked = this.glass.visible;
+    this.glass.visible = false;
+    this.scene.overrideMaterial = depthOnly;
+    renderer.render(this.scene, this.camera);
+    this.scene.overrideMaterial = null;
+    this.glass.visible = cracked;
+    this.camera.layers.set(READ);
+    renderer.render(this.scene, this.camera);
+    this.camera.layers.set(0);
     renderer.autoClear = true;
   }
 
