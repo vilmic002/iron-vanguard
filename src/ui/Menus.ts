@@ -5,7 +5,7 @@ import { SMOOTH, type Measured, type Verdict } from './Benchmark';
 import { DIFFICULTIES, buy, type Save, type Settlement } from '../sim/campaign';
 import { CHASSIS, CHASSIS_IDS, SECTION_NAMES, type ChassisId, type Hardpoint } from '../sim/chassis';
 import {
-  BASE_SINKS, ENGINES, GEAR, GEAR_IDS, MAX_EXTRA_SINKS, MODULES, MODULE_IDS, freeTons, mechStats, playerLoadout, problems, usedTons, weaponsFor,
+  BASE_SINKS, ENGINES, GEAR, GEAR_IDS, MAX_EXTRA_SINKS, MODULES, MODULE_IDS, freeTons, mechStats, playerLoadout, problems, sameKit, usedTons, weaponsFor,
   type GearId, type Loadout, type ModuleId,
 } from '../sim/loadout';
 import { t } from '../i18n';
@@ -13,6 +13,7 @@ import { NOTES, figures, icon } from './arsenal';
 import { controllerPicture } from './controller';
 import { block } from './pictograms';
 import { MISSIONS, MISSION_IDS, THREATS, createArena, type MissionId } from '../sim/missions';
+import { MAX_PRESETS, NAME_LENGTH, cleanName, freeName, fromPreset, presetNamed, presetsOf, storePreset } from '../sim/presets';
 import { SEATS, SQUAD_GEAR, SQUAD_MODULES, companions, going, loadoutOf, memberLoadout, pressure, resize, seats, type Member } from '../sim/squad';
 import { Btn } from '../input/gamepad';
 import { GROUP_ORDER, TRIGGERS, groupLabel, setLabel } from '../input/layout';
@@ -109,6 +110,10 @@ export class Menus {
   /** Hardpoint or socket for which a part is being chosen */
   private picking: Place | null = null;
   private returnTo = 0;
+  /** The stored loadouts of this mech are listed in place of the weapons. */
+  private shelf = false;
+  /** Name under which the loadout is about to be stored, while it is being typed */
+  private naming: string | null = null;
   /** Control to begin with on a new page */
   private start = -1;
   /** Finger movement over the mech since the last frame */
@@ -135,6 +140,7 @@ export class Menus {
     this.root.id = 'menu';
     parent.append(this.root);
     this.watchDrag();
+    this.watchTyping();
     this.root.addEventListener('click', (e) => {
       const at = (name: string) => (e.target as HTMLElement).closest<HTMLElement>(`[data-${name}]`)?.dataset[name];
       const [action, tab, id] = [at('a'), at('t'), at('c')];
@@ -154,6 +160,27 @@ export class Menus {
       this.host.click('ok');
       this.render();
     });
+  }
+
+  /** What is typed belongs to the name alone and must not reach the game. */
+  private watchTyping(): void {
+    const typed = (e: Event) => (e.target instanceof HTMLInputElement ? e.target : null);
+    this.root.addEventListener('keydown', (e) => {
+      if (!typed(e)) return;
+      e.stopPropagation();
+      if (e.repeat || e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+      e.preventDefault();
+      if (e.key === 'Enter') this.confirm();
+      else this.other(Btn.B);
+    });
+    this.root.addEventListener('input', (e) => {
+      const field = typed(e);
+      if (!field || this.naming === null) return;
+      this.naming = field.value;
+      this.root.querySelector('.naming p')!.innerHTML = this.nameNote();
+    });
+    // The keyboard of a phone may have pushed the page up.
+    this.root.addEventListener('focusout', (e) => typed(e) && window.scrollTo(0, 0));
   }
 
   /** Turn the mech with a finger or the mouse. */
@@ -185,6 +212,8 @@ export class Menus {
     this.confirming = null;
     this.choosing = false;
     this.picking = null;
+    this.shelf = false;
+    this.naming = null;
     this.mapping = null;
     this.render();
   }
@@ -240,6 +269,7 @@ export class Menus {
   // ---- Controller ----------------------------------------------------------------------------
 
   move(d: Direction): void {
+    if (this.naming !== null) return;
     const control = this.controls[this.focus];
     if ((d === 'left' || d === 'right') && control?.change) {
       control.change(d === 'left' ? -1 : 1);
@@ -288,6 +318,10 @@ export class Menus {
   }
 
   confirm(): void {
+    if (this.naming !== null) {
+      this.storeNamed();
+      return this.render();
+    }
     const control = this.controls[this.focus];
     if (!control) return;
     if (control.press) control.press();
@@ -314,7 +348,12 @@ export class Menus {
   back(): void {
     const { page } = this;
     if (page === 'pause') this.host.resume();
-    else if (this.picking) this.cancel();
+    else if (this.naming !== null) this.naming = null;
+    else if (this.shelf) {
+      this.shelf = false;
+      this.focus = this.returnTo;
+      this.confirming = null;
+    } else if (this.picking) this.cancel();
     else if (this.choosing) this.open('squad', this.who);
     else if (page === 'brief') this.open('missions', this.tiles.indexOf(this.mission));
     else if (page === 'missions') this.open('title');
@@ -327,6 +366,7 @@ export class Menus {
 
   /** The shoulder buttons always switch between the menus at the top. */
   shoulder(by: number): void {
+    if (this.naming !== null) return;
     const now = TABS.findIndex(([page]) => page === (this.page === 'brief' ? 'missions' : this.page));
     if (now >= 0 && !(this.page === 'settings' && this.parent.settings === 'pause')) this.go(cycle(now, by, TABS.length));
   }
@@ -404,6 +444,10 @@ export class Menus {
     if (this.page === 'brief') this.drawMap();
     this.paint();
     this.mark();
+    // A phone opens its keyboard only if this happens during a tap; after a button of the controller one taps the field.
+    const field = root.querySelector('input');
+    field?.focus({ preventScroll: true });
+    field?.select();
   }
 
   /** Show what is highlighted and what belongs to it. */
@@ -416,7 +460,7 @@ export class Menus {
     for (const e of this.root.querySelectorAll<HTMLElement>('[data-c]')) e.classList.toggle('on', Number(e.dataset.c) === this.focus);
     for (const e of this.root.querySelectorAll<HTMLElement>('[data-slot]')) e.classList.toggle('mine', !!control?.slot && e.dataset.slot === control.slot);
     // The weapon that is highlighted in the list is already in the slot.
-    if (this.page === 'arms' && control?.trial) put(`.bay[data-slot="${control.slot}"] .art`, () => block(this.bay(control.slot!)!, control.trial!().weapons[control.slot!] ?? null));
+    if (this.page === 'arms' && control?.slot && control.trial) put(`.bay[data-slot="${control.slot}"] .art`, () => block(this.bay(control.slot!)!, control.trial!().weapons[control.slot!] ?? null));
     put('.does', () => t(control?.does ?? 'Select'));
     put('.detail', () => control?.info?.() ?? '');
     put('.strip', () => this.stats());
@@ -665,7 +709,9 @@ export class Menus {
 
   /** The slots over the mech, where they sit on it, and beside them the list of what fits into the highlighted one */
   private arms(): string {
-    const l = this.loadout;
+    // Listed first, because the slots show the preset that is highlighted.
+    const shelf = this.shelf ? this.presets() : '';
+    const l = this.shelf ? this.tried : this.loadout;
     const { hardpoints } = CHASSIS[l.chassis];
     const { sets } = l;
     const mine = this.who === 0;
@@ -687,7 +733,7 @@ export class Menus {
       const list = order.filter((h) => h.section === section).map((h) => {
         const id = l.weapons[h.id] ?? null;
         // While a weapon is being chosen the D-pad stays in the list; a finger may still go to another slot.
-        const tie = picking ? `data-a="${this.touch(() => ((this.returnTo = order.indexOf(h)), (this.picking = { what: h.id, tool: false }), (this.focus = -1)))}"`
+        const tie = shelf ? '' : picking ? `data-a="${this.touch(() => ((this.returnTo = order.indexOf(h)), (this.picking = { what: h.id, tool: false }), (this.focus = -1)))}"`
           : `data-c="${this.add({ slot: h.id, gentle: true, does: id ? 'Change weapon' : 'Choose weapon', press: () => this.pick(h.id), info: () => about(h) })}"`;
         const keys = !id || !mine ? '' : missing.includes(h.id) ? '<kbd class="none">?</kbd>' : sets.map((s) => {
           const g = buttonOf(s, h.id);
@@ -707,12 +753,99 @@ export class Menus {
       // With a finger the waiting weapon goes where one taps.
       return `<button class="trigger ${id ? '' : 'idle'}" data-slot="${slot ?? ''}" data-a="${this.touch(() => ((this.side = side), this.map(TRIGGERS[g - 1]!)))}"><kbd>${groupLabel(g)}</kbd>${id ? t(WEAPONS[id].short) : '—'}</button>`;
     }).join('')}</div>`).join('')}</div>` : '';
-    const keys = picking ? this.keys([[Btn.B, 'Cancel', () => this.back()]])
+    const keys = shelf ? this.shelfKeys() : picking ? this.keys([[Btn.B, 'Cancel', () => this.back()]])
       // While a weapon waits for its button, B is one of those buttons.
       : this.mapping ? this.keys([[Btn.X, 'Cancel', () => this.map(Btn.X)]], false) : this.keys([[Btn.B, 'Back', () => this.back()], [Btn.Y, 'Test range', () => this.testMech(), bad ? 'bad' : ''],
-        [Btn.View, 'Next pilot', () => this.nextPilot()], mine ? [Btn.X, 'Set button', () => this.beginMapping()] : null]);
+        [Btn.View, 'Next pilot', () => this.nextPilot()], [Btn.Menu, 'Presets', () => this.openShelf()], mine ? [Btn.X, 'Set button', () => this.beginMapping()] : null]);
     const at = picking ?? order[Math.max(0, Math.min(this.focus, order.length - 1))]!.id;
-    return `${this.tabs('arms')}<div class="strip"></div>${this.arsenal(this.bay(at)!, picking !== null)}<div class="scheme"><div class="slots ${full ? 'full' : ''}">${slots}</div>${legend}${board}<div class="detail"></div></div>${keys}`;
+    return `${this.tabs('arms')}<div class="strip"></div>${shelf || this.arsenal(this.bay(at)!, picking !== null)}<div class="scheme"><div class="slots ${full ? 'full' : ''}">${slots}</div>${legend}${board}<div class="detail"></div></div>${keys}${this.naming === null ? '' : this.nameField()}`;
+  }
+
+  // ---- Presets ---------------------------------------------------------------------------------
+
+  private openShelf(): void {
+    this.returnTo = this.focus;
+    this.shelf = true;
+    const at = presetsOf(this.host.save.presets, this.loadout.chassis).findIndex((p) => sameKit(p.loadout, this.loadout));
+    this.focus = at + 1;
+  }
+
+  /** The stored loadouts of this mech. The highlighted one is already in the slots and in the values above. */
+  private presets(): string {
+    const { save } = this.host;
+    const now = this.loadout;
+    const list = presetsOf(save.presets, now.chassis);
+    const stored = list.some((p) => sameKit(p.loadout, now));
+    const first = this.add({
+      does: 'Save', press: () => this.beginNaming(),
+      info: () => `<p>${t('Weapons, buttons, armor, engine, modules and tools under a name of your own')}</p><p class="dim">${t('{0} of {1} places taken', list.length, MAX_PRESETS)}</p>`,
+    });
+    const rows = list.map((p) => {
+      const trial = () => fromPreset(p, now, this.who > 0);
+      const used = sameKit(trial(), now);
+      const [load, remove] = [`load ${p.name}`, `delete ${p.name}`];
+      const control = this.add({
+        trial, gentle: true, does: this.confirming === load ? 'Load anyway' : used ? 'Keep' : 'Load',
+        press: () => {
+          // What is not stored anywhere would be lost.
+          if (!stored && !used && this.confirming !== load) return void (this.confirming = load);
+          this.confirming = null;
+          if (!used) {
+            Object.assign(now, trial());
+            this.host.store();
+          }
+          this.back();
+        },
+        info: () => {
+          const parts = [...trial().modules.map((x) => MODULES[x].name), ...trial().tools.map((x) => GEAR[x].name)].map((x) => t(x)).join(', ');
+          const text = this.confirming === load ? `<strong>${t('The present loadout is not saved and would be lost.')}</strong>` : this.confirming === remove ? `<strong>${t('Press again to delete it.')}</strong>` : used ? t('This is what the mech carries now.') : '';
+          return `<p>${text || t('Loads everything except the paint')}</p><p class="dim">${parts || t('No modules or tools')}</p>`;
+        },
+      });
+      return `<div class="gun ${used ? 'now' : ''} ${freeTons(p.loadout) < 0 ? 'heavy' : ''}" data-c="${control}"><b>${escape(p.name)}</b><small>${usedTons(trial()).toFixed(1)}</small></div>`;
+    });
+    return `<section class="arsenal shelf live"><header><b>${t('Presets')}</b>${CHASSIS[now.chassis].name}</header><div class="heads"><span>${t('Name')}</span><span>${t('Tons')}</span></div><div class="gun new" data-c="${first}"><b>+ ${t('Save this loadout')}</b></div>${rows.join('')}</section>`;
+  }
+
+  private shelfKeys(): string {
+    if (this.naming !== null) return this.keys([[Btn.B, 'Cancel', () => this.back()]]);
+    const { presets } = this.host.save;
+    const p = presetsOf(presets, this.loadout.chassis)[this.focus - 1];
+    return this.keys([[Btn.B, 'Back', () => this.back()], p ? [Btn.Y, this.confirming === `delete ${p.name}` ? 'Press again to delete' : 'Delete', () => {
+      if (this.confirming !== `delete ${p.name}`) return void (this.confirming = `delete ${p.name}`);
+      this.confirming = null;
+      presets.splice(presets.indexOf(p), 1);
+      this.host.store();
+    }, this.confirming === `delete ${p.name}` ? 'bad' : ''] : null]);
+  }
+
+  private beginNaming(): void {
+    this.naming = freeName(this.host.save.presets, this.loadout.chassis);
+  }
+
+  /** What storing under the typed name would do */
+  private nameNote(): string {
+    const { presets } = this.host.save;
+    const { chassis } = this.loadout;
+    if (!cleanName(this.naming ?? '')) return `<strong>${t('It needs a name.')}</strong>`;
+    if (presetNamed(presets, chassis, this.naming!)) return `<strong>${t('Replaces the preset of this name.')}</strong>`;
+    if (presetsOf(presets, chassis).length >= MAX_PRESETS) return `<strong>${t('All places are taken. Use the name of one to replace it.')}</strong>`;
+    return t('Type a name, or keep this one.');
+  }
+
+  /** It stands at the top, because the keyboard of a phone covers the lower half. */
+  private nameField(): string {
+    return `<div class="naming"><h4>${t('Name of the preset')}</h4><div><input type="text" value="${escape(this.naming!)}" maxlength="${NAME_LENGTH}" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-label="${t('Name of the preset')}">`
+      + `<button class="b" data-a="${this.touch(() => this.back())}">${t('Cancel')}</button><button class="b on" data-a="ok">${t('Save')}</button></div><p>${this.nameNote()}</p></div>`;
+  }
+
+  private storeNamed(): void {
+    const { presets } = this.host.save;
+    if (!storePreset(presets, this.naming!, this.loadout)) return this.host.click('no');
+    this.host.click('ok');
+    this.focus = presetsOf(presets, this.loadout.chassis).indexOf(presetNamed(presets, this.loadout.chassis, this.naming!)!) + 1;
+    this.naming = null;
+    this.host.store();
   }
 
   /** Everything that fits into a slot, as a list. It is only read until a weapon is being chosen. */
@@ -936,6 +1069,9 @@ export class Menus {
       + this.keys([[Btn.B, 'Missions', () => this.back()]]);
   }
 }
+
+/** Text typed by the player, made safe for the page */
+const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** A list with something else in one place, or with nothing there. */
 function replaced<T>(list: readonly T[], at: number, by: T | null): T[] {

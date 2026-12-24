@@ -770,7 +770,7 @@ export class Hud {
     const { hook } = b;
     if (b.tool !== 'hook' && !hook.work) return;
     const offer = hook.work ? { out: null, drag: 'DRAGGING: D-PAD ↓ LETS GO', reel: null, yank: 'PULLING', tear: 'PULLING', topple: 'PULLING' }[hook.work] : hook.charge < 1 ? null : hook.offer(b);
-    if (typeof offer === 'string') this.text(hook.work ? offer : `⚓ ${t(offer)}`, this.w / 2, this.h * 0.61, 10, hook.work ? AMBER : GREEN, 'center', true);
+    if (typeof offer === 'string') this.text(hook.work ? offer : t(offer), this.w / 2, this.h * 0.61, 10, hook.work ? AMBER : GREEN, 'center', true);
   }
 
   /** Name, condition and present order of the wingman, or of every mech of the lance in a cell of its own. */

@@ -18,7 +18,7 @@ export const STILL: MechState = {
 
 /** Where the mechs stand on the screen, in fractions of the picture, and what the camera looks at */
 export interface HangarView {
-  /** `front`: the first mech before the others; `row`: side by side; `bench`: only the first, turned by the player; `plan`: only the first, still, facing the camera, in a blue hall */
+  /** `front`: the first mech before the others; `row`: side by side; `bench`: only the first, turned by the player; `plan`: only the first, still, facing the camera */
   mode: 'front' | 'row' | 'bench' | 'plan';
   mechs: readonly Loadout[];
   /** Middle of the mech on the screen; in a row one place across for each mech */
@@ -161,8 +161,6 @@ export class Hangar {
     const single = view.mode === 'bench';
     const plan = view.mode === 'plan';
     this.bay.visible = single || (view.mode === 'front' && view.mechs.length < 2);
-    this.fog.color.setHex(plan ? 0x1c2a78 : 0x0b0d10);
-    (this.scene.background as Color).copy(this.fog.color);
     // The light covers the whole row, or only the one that stands on the turntable.
     const row = view.mode === 'row';
     this.key.angle = single ? 0.55 : 0.95;
@@ -209,8 +207,8 @@ export class Hangar {
     this.lift += (lift - this.lift) * ease;
     this.distance += (distance - this.distance) * ease;
     // Whoever stands far away is seen as well as from close.
-    this.fog.near = this.distance + (plan ? 3 : 6);
-    this.fog.far = this.distance + (plan ? 30 : 52);
+    this.fog.near = this.distance + 6;
+    this.fog.far = this.distance + 52;
     const { look } = this;
     camera.position.set(look.x + Math.sin(side) * this.distance, Math.max(0.6, look.y + Math.sin(up) * this.distance), look.z + Math.cos(side) * Math.cos(up) * this.distance);
     camera.lookAt(look);
