@@ -113,16 +113,20 @@ export function install(l: Loadout, at: string, id: WeaponId | null): Loadout {
   return { ...l, weapons, sets };
 }
 
-/** Every weapon in a hardpoint and where it is attached: guns side by side, launchers on top of each other */
+/** Width of a gun for each of its cells when several of them share a hardpoint, and height of a launcher */
+export const LANE = 0.42;
+const BAND = 0.5;
+
+/** Every weapon in a hardpoint and where it is attached: guns side by side, launchers on top of each other. Together they are in its middle. */
 export function fitted(h: Hardpoint, weapons: Loadout['weapons']): { place: string; id: WeaponId; at: Vec3 }[] {
   const list = placesOf(h.id).flatMap((p) => (weapons[p] ? [{ place: p, id: weapons[p] }] : []));
   if (list.length === 1) return [{ ...list[0]!, at: h.at }];
-  const wide = (id: WeaponId) => 0.42 + 0.14 * WEAPONS[id].size;
-  let x = -list.reduce((n, w) => n + wide(w.id), 0) / 2;
-  return list.map((w, i) => {
-    if (h.type === 'missile') return { ...w, at: { ...h.at, y: h.at.y + i * 0.92 } };
-    x += wide(w.id);
-    return { ...w, at: { ...h.at, x: h.at.x + x - wide(w.id) / 2 } };
+  // From the upper end or from the left, in cells
+  let from = -cells(list.map((w) => w.id)) / 2;
+  return list.map((w) => {
+    const middle = from + WEAPONS[w.id].size / 2;
+    from += WEAPONS[w.id].size;
+    return { ...w, at: h.type === 'missile' ? { ...h.at, y: h.at.y - middle * BAND } : { ...h.at, x: h.at.x + middle * LANE } };
   });
 }
 

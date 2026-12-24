@@ -103,6 +103,8 @@ export class UnitModel {
   private readonly legs: Leg[] = [];
   private readonly arms: { mesh: Mesh; side: number; push: Spring; swing: Swing | null; sawing: number }[] = [];
   private readonly glow: Mesh;
+  /** `glow` and the lights of the weapons in the arms */
+  private readonly lights = new Set<Object3D>();
   private rotor: Mesh | null = null;
   private burnt = false;
   private legless = false;
@@ -139,8 +141,13 @@ export class UnitModel {
       this.glow = mesh(parts.glow, m.glow);
       this.body.add(mesh(parts.hips));
       this.top.add(mesh(parts.torso), this.glow);
-      for (const [g, side] of [[parts.armL, -1], [parts.armR, 1]] as const) {
+      for (const [g, side, lamps] of [[parts.armL, -1, parts.glowL], [parts.armR, 1, parts.glowR]] as const) {
         const arm = mesh(g);
+        if (lamps) {
+          const light = mesh(lamps, m.glow);
+          arm.add(light);
+          this.lights.add(light);
+        }
         this.top.add(arm);
         this.arms.push({ mesh: arm, side, push: new Spring(160, 16), swing: null, sawing: 0 });
       }
@@ -167,6 +174,7 @@ export class UnitModel {
         this.root.add(this.rotor);
       }
     }
+    this.lights.add(this.glow);
   }
 
   /** Whether legs and arms throw shadows too; from afar those of the body are enough. */
@@ -187,7 +195,7 @@ export class UnitModel {
     still.root.updateMatrixWorld(true);
     const pieces: Parameters<typeof silhouette>[2][number][] = [];
     still.root.traverse((o) => {
-      if (!(o instanceof Mesh) || o === still.glow || o === still.bubble) return;
+      if (!(o instanceof Mesh) || still.lights.has(o) || o === still.bubble) return;
       const arm = still.arms.find((a) => a.mesh === o);
       const leg = still.legs.find((l) => l.thigh === o || l.shin === o || l.foot === o);
       pieces.push({ mesh: o, section: this.chassis.kind === 'turret' && o.parent === still.top ? 'head' : arm ? (arm.side < 0 ? 'la' : 'ra') : leg ? (leg.side < 0 ? 'll' : 'rl') : 'torso' });
@@ -316,7 +324,7 @@ export class UnitModel {
     const dead = off ? null : (unit?.deadFor ?? null);
     const fallen = unit ? fallOf(unit) : 0;
     if (fallen > 0) this.scorchLegs();
-    if (!this.burnt) this.glow.visible = !off;
+    if (!this.burnt) this.lit(!off);
     const ease = (rate: number) => Math.min(1, dt * rate);
     this.air += ((m.airborne ? 1 : 0) - this.air) * ease(m.airborne ? 6 : 14);
     this.slump += ((unit?.shutdown || off || dead !== null ? 1 : 0) - this.slump) * ease(unit?.shutdown ? 2.2 : 3.5);
@@ -475,8 +483,8 @@ export class UnitModel {
       this.hidden = hide;
       this.root.traverse((o) => {
         if (!(o instanceof Mesh) || o === this.bubble || this.burnt) return;
-        o.material = picture ? light : hide ? ghost : o === this.glow ? glow : armor;
-        o.castShadow = !hide && o !== this.glow;
+        o.material = picture ? light : hide ? ghost : this.lights.has(o) ? glow : armor;
+        o.castShadow = !hide && !this.lights.has(o);
       });
     }
     const shielded = working(unit, 'shield');
@@ -497,13 +505,17 @@ export class UnitModel {
     for (const { thigh, shin, foot } of this.legs) for (const o of [thigh, shin, foot]) (o as Mesh).material = shared().burnt;
   }
 
+  private lit(on: boolean): void {
+    for (const o of this.lights) o.visible = on;
+  }
+
   private burn(): void {
     if (this.burnt) return;
     this.burnt = true;
-    this.glow.visible = false;
+    this.lit(false);
     const { burnt } = shared();
     this.root.traverse((o) => {
-      if (o instanceof Mesh && o !== this.glow) o.material = burnt;
+      if (o instanceof Mesh && !this.lights.has(o)) o.material = burnt;
     });
   }
 }

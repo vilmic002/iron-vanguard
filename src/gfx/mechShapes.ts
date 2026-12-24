@@ -1,11 +1,11 @@
 import type { BufferGeometry } from 'three';
-import type { Chassis, VehicleId } from '../sim/chassis';
-import { fitted, type Loadout } from '../sim/loadout';
+import type { Chassis, ChassisId, VehicleId } from '../sim/chassis';
+import { LANE, fitted, type Loadout } from '../sim/loadout';
 import { inside } from '../sim/sets';
-import { VEHICLE_WEAPONS, barrelLength } from '../sim/unit';
-import { WEAPONS, type WeaponSpec } from '../sim/weapons';
-import { beamColor } from './Effects';
+import { VEHICLE_WEAPONS } from '../sim/unit';
+import { weapon } from '../sim/weapons';
 import { ShapeBuilder } from './shapes';
+import { BLACK, DARK, METAL, cuff, gunShape, rackShape } from './weaponShapes';
 
 export interface Paint {
   name: string;
@@ -24,9 +24,6 @@ export const PAINTS: Paint[] = [
 export const ENEMY_PAINT: Paint = { name: '', main: 0x7c4a40, second: 0x3b3a40, accent: 0xb8b0a0 };
 export const BOSS_PAINT: Paint = { name: '', main: 0x37363c, second: 0x7a2a22, accent: 0xd8a030 };
 
-const METAL = 0x5c6066;
-const DARK = 0x26282b;
-const BLACK = 0x101113;
 
 /** Proportions of the legs in metres. */
 export interface LegSpec {
@@ -54,6 +51,9 @@ export interface MechParts {
   armR: BufferGeometry;
   /** Lights and glass. */
   glow: BufferGeometry;
+  /** Lights of the weapons in the arms, which move with them */
+  glowL: BufferGeometry | null;
+  glowR: BufferGeometry | null;
 }
 
 /** Rows of slats in front of or behind a dark opening. */
@@ -126,7 +126,8 @@ function legs(c: Chassis, p: Paint): Pick<MechParts, 'hips' | 'thigh' | 'shin' |
 }
 
 type Torso = (b: ShapeBuilder, g: ShapeBuilder, p: Paint) => void;
-type Arm = (b: ShapeBuilder, side: number, p: Paint) => void;
+/** `bare` is an arm whose forearm makes way for a weapon */
+type Arm = (b: ShapeBuilder, side: number, p: Paint, bare: boolean) => void;
 const GLASS = 0xd07a1c;
 const RED = 0xff3020;
 
@@ -267,11 +268,15 @@ const ARM: Record<string, Arm> = {
       .hull(0.92, [[-1.5, 0.1], [-1.55, 1.05], [-0.7, 1.36], [0.7, 1.3], [1.15, 0.6], [0.5, 0.02]], s * 2.5, { color: p.main, nose: 0.92 })
       .hull(1.06, [[-1.1, 0.4], [-1.0, 0.95], [0.4, 1.0], [0.55, 0.45]], s * 2.5, { color: p.second, bevel: 0.05 });
   },
-  kondor(b, s, p) {
+  kondor(b, s, p, bare) {
     b.hull(1.3, [[-0.95, 1.75], [-0.65, 2.5], [0.1, 2.78], [0.85, 2.5], [1.15, 1.8], [0.7, 1.25], [-0.6, 1.25]], s * 3.02, { color: p.main, crown: 0.74 })
       .hull(0.2, [[-0.5, 1.7], [-0.35, 2.3], [0.5, 2.35], [0.7, 1.7]], s * 3.66, { color: p.accent, bevel: 0.05 })
-      .hull(0.7, [[-0.4, 1.7], [0.6, 1.7], [0.7, 0.8], [-0.4, 0.8]], s * 3.08, { color: DARK })
-      .hull(1.1, [[-1.95, 0.25], [-1.95, 1.5], [-0.9, 1.72], [1.0, 1.42], [1.7, 0.75], [0.9, 0.12]], s * 3.1, { color: p.main, nose: 0.9 })
+      .hull(0.7, [[-0.4, 1.7], [0.6, 1.7], [0.7, 0.8], [-0.4, 0.8]], s * 3.08, { color: DARK });
+    if (bare) {
+      b.axle(0.5, 1.1, [s * 3.1, 0.95, 0.15], { color: METAL, sides: 16 }).hull(0.7, [[-1.7, 0.6], [-1.7, 1.45], [0.3, 1.5], [0.6, 0.6]], s * 3.1, { color: p.main, bevel: 0.08 }).barrel(0.12, 1.7, [s * 3.1 - 0.42, 0.75, 0], { color: METAL }).barrel(0.12, 1.7, [s * 3.1 + 0.42, 0.75, 0], { color: METAL });
+      return;
+    }
+    b.hull(1.1, [[-1.95, 0.25], [-1.95, 1.5], [-0.9, 1.72], [1.0, 1.42], [1.7, 0.75], [0.9, 0.12]], s * 3.1, { color: p.main, nose: 0.9 })
       .hull(1.26, [[-1.4, 0.5], [-1.3, 1.25], [0.5, 1.2], [0.8, 0.5]], s * 3.1, { color: p.second, bevel: 0.06 });
     vent(b, s * 3.1, 0.75, 1.42, 0.6, 0.5, true);
   },
@@ -286,122 +291,8 @@ const ARM: Record<string, Arm> = {
   },
 };
 
-function weaponShape(b: ShapeBuilder, g: ShapeBuilder, w: WeaponSpec, at: { x: number; y: number; z: number }, p: Paint): void {
-  const length = barrelLength(w);
-  const k = 0.75 + w.size * 0.25;
-  const { x, y, z } = at;
-  if (w.shot === 'blade') {
-    b.box(0.62, 0.62, 1.1, [x, y, z + 0.1], { color: p.second }).box(0.34, 0.86, 0.36, [x, y, z - 0.6], { color: DARK }).barrel(0.16, 0.7, [x, y, z - 0.5], { color: METAL });
-    g.box(0.1, 0.5, 5.2, [x, y, z - 3.6], { color: 0x58d0ff, top: [1, 0.96], bevel: 0.03 }).box(0.05, 0.22, 5.6, [x, y, z - 3.75], { color: 0xffffff, bevel: 0.02 });
-    b.box(0.13, 0.13, 4.6, [x, y - 0.3, z - 3], { color: METAL, bevel: 0.03 });
-    return;
-  }
-  if (w.shot === 'saw') {
-    b.box(0.8, 0.9, 1.4, [x, y, z], { color: p.second }).box(0.5, 0.36, 0.6, [x, y + 0.6, z - 0.2], { color: 0xd8a020 }).barrel(0.09, 0.9, [x + 0.3, y + 0.5, z + 0.5], { color: BLACK });
-    b.box(0.16, 0.78, 4.2, [x, y, z - 2.7], { color: METAL, bevel: 0.05 }).axle(0.46, 0.18, [x, y, z - 4.7], { color: METAL });
-    // Teeth all around the bar
-    for (let i = 0; i < 9; i++) for (const s of [-1, 1]) b.box(0.24, 0.24, 0.26, [x, y + s * 0.47, z - 0.95 - i * 0.44], { color: i % 2 ? 0xc8c8c0 : BLACK, rot: [0.7, 0, 0], bevel: 0.02 });
-    return;
-  }
-  if (w.shot === 'hammer') {
-    b.box(0.7, 0.7, 1.2, [x, y, z], { color: p.second }).barrel(0.2, 3, [x, y, z - 0.4], { color: METAL }).box(1.5, 2.3, 1.5, [x, y, z - 3.7], { color: DARK, bevel: 0.16 })
-      .box(1.6, 0.34, 1.6, [x, y + 0.7, z - 3.7], { color: p.accent, bevel: 0.06 }).box(1.6, 0.34, 1.6, [x, y - 0.7, z - 3.7], { color: p.accent, bevel: 0.06 }).box(1.2, 1.9, 0.4, [x, y, z - 4.6], { color: METAL, bevel: 0.1 });
-    g.box(1.54, 0.12, 1.54, [x, y, z - 3.7], { color: 0xff8030 });
-    return;
-  }
-  if (w.shot === 'prism') {
-    b.box(0.9, 0.7, 1.4, [x, y, z + 0.1], { color: p.main }).box(1.2, 0.5, 0.7, [x, y, z - length * 0.7], { color: DARK }).barrel(0.2, length * 0.7, [x, y, z], { color: METAL });
-    [0xff4040, 0xffc040, 0x50ff60, 0x40b0ff, 0xb060ff].forEach((color, i) => g.box(0.17, 0.28, 0.06, [x + (i - 2) * 0.21, y, z - length * 0.7 - 0.37], { color }));
-    return;
-  }
-  if (w.shot === 'flame') {
-    b.box(0.5, 0.5, 1.1, [x, y, z + 0.1], { color: p.second }).axle(0.3, 0.9, [x, y - 0.42, z + 0.1], { color: 0xb04a30 }).barrel(0.15, length, [x, y, z], { color: METAL }).barrel(0.27, 0.4, [x, y, z - length + 0.3], { color: DARK });
-    g.barrel(0.06, 0.1, [x, y - 0.2, z - length], { color: 0xffa040, sides: 6 });
-    return;
-  }
-  if (w.shot === 'lance') {
-    for (const s of [-1, 1]) b.box(0.18, 0.6, length * 1.5, [x + s * 0.26, y, z - length * 0.75], { color: METAL, top: [1, 1] });
-    b.box(0.9, 0.9, 1.5, [x, y, z + 0.1], { color: p.main });
-    for (let i = 0; i < 4; i++) b.box(0.86, 0.86, 0.2, [x, y, z - length * (0.25 + i * 0.32)], { color: DARK });
-    g.box(0.14, 0.16, length * 1.35, [x, y, z - length * 0.75], { color: 0x90e0ff });
-    return;
-  }
-  if (w.shot === 'cryo' || w.shot === 'vortex' || w.shot === 'pulsar') {
-    const color = w.shot === 'cryo' ? 0x90e4ff : w.shot === 'vortex' ? 0xa060ff : 0xffc060;
-    b.box(0.8, 0.8, 1.3, [x, y, z + 0.1], { color: p.main }).barrel(0.3, length, [x, y, z], { color: METAL }).barrel(w.shot === 'cryo' ? 0.34 : 0.62, 0.7, [x, y, z - length + 0.6], { color: DARK, cone: 1.3 });
-    for (let i = 0; i < 3; i++) g.barrel(0.36, 0.12, [x, y, z - length * (0.25 + i * 0.22)], { color });
-    g.barrel(w.shot === 'cryo' ? 0.2 : 0.4, 0.05, [x, y, z - length - 0.1], { color });
-    return;
-  }
-  if (w.shot === 'buster' || w.shot === 'torpedo') {
-    for (let i = 0; i < w.salvo; i++) {
-      const cx = x + (i - (w.salvo - 1) / 2) * 0.9;
-      b.barrel(0.42, length + 1.2, [cx, y, z + 0.6], { color: p.main }).barrel(0.34, 0.5, [cx, y, z - length - 0.4], { color: w.shot === 'buster' ? 0xc8a030 : 0x3a6a80, cone: 0.3 });
-    }
-    b.box(w.salvo * 0.9 + 0.2, 0.3, 1.4, [x, y + 0.42, z], { color: p.second });
-    return;
-  }
-  if (w.shot === 'disc') {
-    b.box(1.5, 0.5, 2.2, [x, y, z - 0.4], { color: p.main, bevel: 0.1 }).cylinder(0.7, 0.8, [x, y + 0.4, z + 0.2], { color: DARK, sides: 14 }).box(1.1, 0.16, 0.2, [x, y, z - 1.5], { color: BLACK });
-    return;
-  }
-  if (w.shot === 'mortar') {
-    // Three stubby tubes that point upwards
-    b.box(1.5, 0.5, 1.4, [x, y - 0.1, z], { color: p.main, bevel: 0.08 });
-    for (const i of [-1, 0, 1]) b.cylinder(0.21, 1.5, [x + i * 0.48, y + 0.65, z - 0.45], { color: METAL, sides: 10, rot: [-0.65, 0, 0] });
-    return;
-  }
-  if (w.type === 'missile') {
-    const cols = w.salvo >= 20 ? 5 : w.salvo >= 10 ? 5 : 3;
-    const rows = Math.ceil(w.salvo / cols);
-    const r = 0.14;
-    const [sx, sy] = [cols * r * 2.3 + 0.24, rows * r * 2.3 + 0.24];
-    b.box(sx, sy, length + 0.9, [x, y, z - length / 2 + 0.45], { color: p.main, bevel: 0.07 })
-      .box(sx + 0.1, 0.12, length * 0.8, [x, y + sy / 2, z - length / 2 + 0.3], { color: p.second });
-    for (let i = 0; i < w.salvo; i++) {
-      const cx = x + ((i % cols) - (cols - 1) / 2) * r * 2.3;
-      const cy = y + (Math.floor(i / cols) - (rows - 1) / 2) * r * 2.3;
-      b.barrel(r, 0.05, [cx, cy, z - length + 0.01], { color: BLACK, sides: 8 }).barrel(r * 0.55, 0.05, [cx, cy, z - length - 0.02], { color: 0xb04a30, sides: 6, cone: 0.4 });
-    }
-    return;
-  }
-  if (w.shot === 'arc') {
-    b.box(0.5, 0.5, 1, [x, y, z + 0.1], { color: p.second }).barrel(0.12, length, [x, y, z], { color: METAL });
-    for (let i = 0; i < 4; i++) b.barrel(0.34 - i * 0.04, 0.1, [x, y, z - length * (0.25 + i * 0.18)], { color: 0xa06a38 });
-    g.barrel(0.17, 0.3, [x, y, z - length], { color: 0x80c0ff, sides: 8 });
-    return;
-  }
-  if (w.type === 'energy') {
-    b.box(0.42 * k, 0.42 * k, 0.9 * k, [x, y, z + 0.1], { color: p.second })
-      .barrel(0.15 * k, length, [x, y, z], { color: METAL })
-      .barrel(0.21 * k, 0.28, [x, y, z - length * 0.35], { color: DARK }).barrel(0.21 * k, 0.28, [x, y, z - length * 0.62], { color: DARK })
-      .barrel(0.2 * k, 0.24, [x, y, z - length + 0.24], { color: DARK });
-    g.barrel(0.12 * k, 0.04, [x, y, z - length], { color: w.shot === 'plasma' ? 0x90d0ff : beamColor(w), sides: 10 });
-    return;
-  }
-  b.box(0.56 * k, 0.56 * k, 1.2 * k, [x, y, z + 0.1], { color: p.second });
-  if (w.shot === 'bullet') {
-    for (let i = 0; i < 5; i++) b.barrel(0.05, length, [x + Math.cos(i * 1.2566) * 0.12, y + Math.sin(i * 1.2566) * 0.12, z], { color: METAL, sides: 6 });
-    b.barrel(0.2, 0.14, [x, y, z - length * 0.7], { color: DARK });
-  } else if (w.shot === 'scatter') {
-    for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) b.barrel(0.16, length * 0.75, [x + i * 0.17, y + j * 0.17, z], { color: METAL, sides: 8 });
-    b.box(0.8, 0.8, 0.3, [x, y, z - length * 0.4], { color: DARK });
-  } else if (w.quiet) {
-    // A long thin barrel with a fat silencer
-    b.barrel(0.1, length * 1.1, [x, y, z], { color: METAL }).barrel(0.2, length * 0.75, [x, y, z - length * 0.95], { color: DARK, sides: 12 }).box(0.16, 0.2, 0.7, [x, y + 0.42, z - 0.1], { color: DARK });
-  } else if (w.range > 1000) {
-    // Sniper cannon: a very long thin barrel with a brake and a sight
-    b.barrel(0.14, length * 1.55, [x, y, z], { color: METAL }).barrel(0.27, 0.6, [x, y, z - length * 1.5], { color: DARK }).barrel(0.24, length * 0.5, [x, y, z], { color: DARK })
-      .box(0.22, 0.26, 0.9, [x, y + 0.5, z - 0.2], { color: DARK });
-    g.barrel(0.09, 0.04, [x, y + 0.5, z - 0.68], { color: 0xff4030, sides: 8 });
-  } else if (w.shot === 'slug') {
-    b.box(0.13, 0.46, length, [x - 0.17, y, z - length / 2], { color: METAL }).box(0.13, 0.46, length, [x + 0.17, y, z - length / 2], { color: METAL });
-    g.box(0.1, 0.12, length * 0.8, [x, y, z - length * 0.45], { color: 0x5090ff });
-  } else {
-    b.barrel(0.17 * k, length, [x, y, z], { color: METAL }).barrel(0.25 * k, length * 0.42, [x, y, z], { color: DARK })
-      .barrel(0.24 * k, 0.4, [x, y, z - length + 0.4], { color: DARK });
-  }
-}
+/** Arms that carry their guns in covers, and how much room there is across */
+const CUFFS: Partial<Record<ChassisId, number>> = { kondor: 1.26 };
 
 const cache = new Map<string, MechParts>();
 
@@ -412,7 +303,7 @@ export function mechParts(c: Chassis, l: Loadout, p: Paint): MechParts {
   // The hangar creates many variants; the oldest are dropped.
   if (cache.size > 40) {
     const [oldest, parts] = cache.entries().next().value!;
-    Object.values(parts).forEach((g) => g.dispose());
+    Object.values(parts).forEach((g) => g?.dispose());
     cache.delete(oldest);
   }
   const torso = new ShapeBuilder();
@@ -420,12 +311,28 @@ export function mechParts(c: Chassis, l: Loadout, p: Paint): MechParts {
   const armR = new ShapeBuilder();
   const glow = new ShapeBuilder();
   TORSO[c.id]!(torso, glow, p);
-  ARM[c.id]!(armL, -1, p);
-  ARM[c.id]!(armR, 1, p);
+  const [glowL, glowR] = [new ShapeBuilder(), new ShapeBuilder()];
+  // A blade, a saw or a hammer alone in an arm takes the place of the forearm.
+  const bare = (section: string) => {
+    const list = c.hardpoints.filter((h) => h.section === section).flatMap((h) => inside(l.weapons, h.id));
+    return list.length > 0 && list.every((id) => weapon(id).melee);
+  };
+  ARM[c.id]!(armL, -1, p, bare('la'));
+  ARM[c.id]!(armR, 1, p, bare('ra'));
   for (const h of c.hardpoints) {
-    for (const w of fitted(h, l.weapons)) weaponShape(h.section === 'la' ? armL : h.section === 'ra' ? armR : torso, h.section === 'la' || h.section === 'ra' ? new ShapeBuilder() : glow, WEAPONS[w.id], w.at, p);
+    const list = fitted(h, l.weapons);
+    const arm = h.section === 'la' || h.section === 'ra';
+    const [b, g] = h.section === 'la' ? [armL, glowL] : h.section === 'ra' ? [armR, glowR] : [torso, glow];
+    if (h.type === 'missile') {
+      rackShape(b, h, list, p);
+      continue;
+    }
+    const wide = arm ? CUFFS[c.id as ChassisId] : undefined;
+    if (wide && !bare(h.section) && !list.some((w) => weapon(w.id).melee)) cuff(b, h, wide, !list.length, p);
+    for (const w of list) gunShape(b, g, w.id, w.at, p, list.length > 1 ? weapon(w.id).size * LANE : weapon(w.id).melee ? undefined : wide);
   }
-  const parts = { ...legs(c, p), torso: torso.build(), armL: armL.build(), armR: armR.build(), glow: glow.build() };
+  const lights = (g: ShapeBuilder) => (g.empty ? null : g.build());
+  const parts = { ...legs(c, p), torso: torso.build(), armL: armL.build(), armR: armR.build(), glow: glow.build(), glowL: lights(glowL), glowR: lights(glowR) };
   cache.set(key, parts);
   return parts;
 }
@@ -527,7 +434,7 @@ export function vehicleParts(c: Chassis, p: Paint): VehicleParts {
     head.box(2.0, 1.7, 2.6, [0, 1.05, 0.2], { color: p.main, front: [0.76, 0.8], top: [0.8, 0.8] }).box(0.3, 1.1, 1.9, [1.4, 1.1, 0], { color: p.second }).box(0.3, 1.1, 1.9, [-1.5, 1.1, 0], { color: p.second });
   }
   const weapons = VEHICLE_WEAPONS[c.id as VehicleId];
-  c.hardpoints.forEach((h, i) => weaponShape(head, glow, WEAPONS[weapons[i]!], h.at, p));
+  c.hardpoints.forEach((h, i) => (h.type === 'missile' ? rackShape(head, h, [{ id: weapons[i]!, at: h.at }], p) : gunShape(head, glow, weapons[i]!, h.at, p)));
   if (c.kind === 'turret') glow.box(0.5, 0.16, 0.05, [0, 1.6, -1.1], { color: RED });
   const parts: VehicleParts = { hull: hull.build(), head: head.build(), glow: glow.build(), ...(rotor && { rotor }) };
   vehicles.set(key, parts);

@@ -22,6 +22,8 @@ export interface WeaponSpec {
   /** Seconds between the shots of a salvo. */
   interval: number;
   spread: number;
+  /** Length of the barrel compared with others of its size */
+  barrel?: number;
   shot: ShotKind;
   /** Heat put into the target by each hit. */
   burn?: number;
@@ -58,10 +60,10 @@ export const strength = (depth: number) => (depth >= 0.85 ? 1 : 0.4 + 0.6 * (dep
 const define = <T extends Record<string, WeaponSpec>>(t: T) => t;
 
 export const WEAPONS = define({
-  laserS: { name: 'Small laser', short: 'LASER S', type: 'energy', size: 1, tons: 1, damage: 4, heat: 2.5, cooldown: 1.6, range: 220, speed: 0, salvo: 1, interval: 0, spread: 0, shot: 'laser' },
+  laserS: { name: 'Small laser', short: 'LASER S', type: 'energy', size: 1, tons: 1, damage: 4, heat: 2.5, cooldown: 1.6, range: 220, speed: 0, salvo: 1, interval: 0, spread: 0, barrel: 0.75, shot: 'laser' },
   laserM: { name: 'Medium laser', short: 'LASER M', type: 'energy', size: 1, tons: 2, damage: 7.5, heat: 5.5, cooldown: 2.6, range: 380, speed: 0, salvo: 1, interval: 0, spread: 0, shot: 'laser' },
   pulse: { name: 'Pulse laser', short: 'PULSE', type: 'energy', size: 2, tons: 4, damage: 4, heat: 8, cooldown: 2.6, range: 320, speed: 0, salvo: 3, interval: 0.12, spread: 0, shot: 'pulse' },
-  laserL: { name: 'Large laser', short: 'LASER L', type: 'energy', size: 2, tons: 5, damage: 14, heat: 11, cooldown: 3.8, range: 650, speed: 0, salvo: 1, interval: 0, spread: 0, shot: 'laser' },
+  laserL: { name: 'Large laser', short: 'LASER L', type: 'energy', size: 2, tons: 5, damage: 14, heat: 11, cooldown: 3.8, range: 650, speed: 0, salvo: 1, interval: 0, spread: 0, barrel: 1.15, shot: 'laser' },
   flame: { name: 'Flamethrower', short: 'FLAME', type: 'energy', size: 1, tons: 1.5, damage: 0.75, heat: 0.75, cooldown: 0.1, range: 75, speed: 0, salvo: 1, interval: 0, spread: 0.07, shot: 'flame', burn: 1.6, flow: true },
   beam: { name: 'Cutting beam', short: 'CUTTER', type: 'energy', size: 2, tons: 5, damage: 0.85, heat: 0.95, cooldown: 0.1, range: 420, speed: 0, salvo: 1, interval: 0, spread: 0, shot: 'beam', flow: true },
   prism: { name: 'Prism laser', short: 'PRISM', type: 'energy', size: 3, tons: 6, damage: 4.2, heat: 13, cooldown: 3.6, range: 340, speed: 0, salvo: 7, interval: 0.0001, spread: 0, shot: 'prism' },

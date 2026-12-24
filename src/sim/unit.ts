@@ -195,7 +195,7 @@ export function torsoPoint(u: Unit, local: Vec3): Vec3 {
 
 const BARREL: Record<WeaponSpec['type'], number> = { energy: 2.2, ballistic: 2.5, missile: 0.9 };
 /** Length of a weapon model in front of its hardpoint. Shared with the renderer. */
-export const barrelLength = (w: WeaponSpec) => BARREL[w.type] * (0.65 + w.size * 0.22);
+export const barrelLength = (w: WeaponSpec) => BARREL[w.type] * (0.65 + w.size * 0.22) * (w.barrel ?? 1);
 export const muzzle = (u: Unit, m: Mount, at: Vec3 = m.barrels[0]!) => torsoPoint(u, { ...at, z: at.z - barrelLength(m.spec) });
 
 /** Section hit by a shot that struck the unit at the given point. */

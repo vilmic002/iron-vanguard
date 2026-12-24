@@ -49,8 +49,16 @@ export class ShapeBuilder {
   private readonly positions: number[] = [];
   private readonly colors: number[] = [];
   private readonly m = new Matrix4();
+  /** Where the next pieces are put, and how much smaller they are across */
+  private origin = { x: 0, y: 0, z: 0, k: 1 };
 
   constructor(private readonly tile = 4) {}
+
+  /** Draw what follows around another point, `k` times as thick but equally long. Without arguments everything is as usual again. */
+  from(at: { x: number; y: number; z: number } = { x: 0, y: 0, z: 0 }, k = 1): this {
+    this.origin = { x: at.x, y: at.y, z: at.z, k };
+    return this;
+  }
 
   box(w: number, h: number, d: number, at: V3, o: ShapeOptions): this {
     const c = coarse ? 0 : Math.min(o.bevel ?? Math.min(w, h, d) * 0.12, Math.min(w, h, d) * 0.45);
@@ -172,9 +180,10 @@ export class ShapeBuilder {
     this.m.makeRotationFromEuler(new Euler(rx, ry, rz)).setPosition(...at);
     const c = new Color(o.color);
     const q = new Vector3();
+    const { x, y, z, k } = this.origin;
     for (const p of points) {
       q.copy(p).applyMatrix4(this.m);
-      this.positions.push(q.x, q.y, q.z);
+      this.positions.push(q.x * k + x, q.y * k + y, q.z + z);
       this.colors.push(c.r, c.g, c.b);
     }
     return this;
