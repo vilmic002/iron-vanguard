@@ -1,3 +1,4 @@
+import { assemble, type Rig, type Spot } from './rigs';
 import type { Terrain } from './terrain';
 import { clamp, type Vec2, type Vec3 } from './vec';
 import { Woods, type Tree, type WoodsSpec } from './woods';
@@ -51,6 +52,25 @@ export const BUILDINGS = {
   sweeper: { name: 'Searchlight tower', w: 7, d: 7, h: 46, hp: 60 },
   pylon: { name: 'Power line', w: 6, d: 6, h: 42, hp: 45 },
   feeder: { name: 'Power feeder', w: 26, d: 20, h: 22, hp: 190 },
+  // What moves as a whole; see rigs.ts
+  hull: { name: 'Harvester', w: 50, d: 128, h: 11, hp: 90000 },
+  tread: { name: 'Ramp', w: 22, d: 3.4, h: 1, hp: 90000 },
+  track: { name: 'Track unit', w: 11, d: 38, h: 9, hp: 400 },
+  works: { name: 'Refinery', w: 24, d: 30, h: 34, hp: 900 },
+  silo: { name: 'Salt silo', w: 13, d: 13, h: 20, hp: 240 },
+  helm: { name: 'Harvester bridge', w: 28, d: 12, h: 15, hp: 380 },
+  boiler: { name: 'Boiler', w: 20, d: 18, h: 15, hp: 460 },
+  siege: { name: 'Siege gun', w: 12, d: 14, h: 8, hp: 230 },
+  candle: { name: 'Launch ship', w: 38, d: 38, h: 122, hp: 760 },
+  wagon: { name: 'Rail car', w: 9, d: 26, h: 9, hp: 90 },
+  engine: { name: 'Locomotive', w: 10, d: 30, h: 12, hp: 420 },
+  keel: { name: 'Freighter', w: 40, d: 118, h: 4, hp: 90000 },
+  flank: { name: 'Freighter', w: 5, d: 112, h: 27, hp: 90000 },
+  roof: { name: 'Freighter', w: 44, d: 112, h: 5, hp: 90000 },
+  prow: { name: 'Freighter', w: 44, d: 40, h: 36, hp: 90000 },
+  nacelle: { name: 'Engine pod', w: 15, d: 26, h: 15, hp: 90000 },
+  span: { name: 'Bridge', w: 72, d: 34, h: 5, hp: 700 },
+  trestle: { name: 'Bridge pier', w: 58, d: 9, h: 40, hp: 320 },
   floe: { name: 'Ice', w: 13, d: 13, h: 1.6, hp: 60 },
 } as const;
 export type BuildingKind = keyof typeof BUILDINGS;
@@ -79,6 +99,8 @@ export interface BuildingSpec extends Vec2 {
   falls?: number;
   /** Part of a road: mechs walk over it as if it were land. */
   bridge?: boolean;
+  /** Part of something that moves as a whole */
+  rig?: Spot;
 }
 
 export interface Building extends Vec3 {
@@ -114,6 +136,8 @@ export interface Building extends Vec3 {
   bridge: boolean;
   /** Without power: whatever turns or shines on it runs down. */
   idle: boolean;
+  /** It belongs to something that moves; paths are found as if it were not there. */
+  rig?: string;
 }
 
 /** Water or molten rock in a part of the map. Its level can change during a battle. */
@@ -169,6 +193,8 @@ export class Arena {
   /** Farther than this nobody sees anything, because of a storm. */
   haze = Infinity;
   readonly pools: Pool[];
+  /** What moves as a whole: a harvester, a ship */
+  readonly rigs: Rig[];
   /** Trees that hide, fall and burn; null where they are only scenery */
   readonly woods: Woods | null;
   private readonly squares = new Map<number, Building[]>();
@@ -200,10 +226,11 @@ export class Arena {
       const corners = [-1, 1].flatMap((i) => [-1, 1].map((j) => terrain.height(s.x + (i * w * cos + j * d * sin) / 2, s.z + (j * d * cos - i * w * sin) / 2)));
       const h = b.h * tall;
       return {
-        id, kind: s.kind, name: b.name, turned, yaw, cos, sin, hangs: s.kind === 'deck' || s.kind === 'wheel', x: s.x, y: s.top === undefined ? Math.min(...corners) : s.top - h, z: s.z, w, d, h, wide, tall, deep,
-        hp, maxHp: hp, team: s.team ?? null, tag: s.tag ?? '', dead: false, open: s.open ?? false, falls: s.falls ?? null, lying: null, bridge: s.bridge ?? false, idle: false,
+        id, kind: s.kind, name: b.name, turned, yaw, cos, sin, hangs: s.kind === 'deck' || s.kind === 'wheel' || s.kind === 'span' || s.kind === 'roof', x: s.x, y: s.top === undefined ? Math.min(...corners) : s.top - h, z: s.z, w, d, h, wide, tall, deep,
+        hp, maxHp: hp, team: s.team ?? null, tag: s.tag ?? '', dead: false, open: s.open ?? false, falls: s.falls ?? null, lying: null, bridge: s.bridge ?? false, idle: false, ...(s.rig && { rig: s.rig.of.id }),
       };
     });
+    this.rigs = assemble(this.buildings, specs);
     this.seen = new Uint32Array(this.buildings.length + SPARE);
     for (const b of this.buildings) this.sort(b);
     this.woods = woods && new Woods(terrain, woods, keepClear, (x, z, y) => this.obstacle(x, z, y, 3) !== null || this.depth(x, z) > 0.5, this.edge);
@@ -496,7 +523,7 @@ export class Arena {
       }
     }
     for (const b of this.buildings) {
-      if (b.dead || b.open || b.bridge || b.h < 1) continue;
+      if (b.dead || b.open || b.bridge || b.rig || b.h < 1) continue;
       if (b.hangs && b.y > terrain.height(b.x, b.z) + HEADROOM) continue;
       const pad = 5;
       const reach = Math.hypot(b.w, b.d) / 2 + pad;
@@ -507,7 +534,7 @@ export class Arena {
       }
     }
     for (const b of this.buildings) {
-      if (!b.bridge || b.dead) continue;
+      if (!b.bridge || b.dead || b.rig) continue;
       const reach = Math.hypot(b.w, b.d) / 2 + 2;
       for (let j = this.cellOf(b.z - reach); j <= this.cellOf(b.z + reach); j++) {
         for (let i = this.cellOf(b.x - reach); i <= this.cellOf(b.x + reach); i++) if (covers(b, this.centre(i), this.centre(j), 2)) open[j * n + i] = 1;

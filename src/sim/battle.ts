@@ -24,6 +24,7 @@ import { along, bearing, clamp, createRandom, direction, distance2d, towards, ty
 import { AMMO, AMMO_IDS, loaded, type AmmoId } from './ammo';
 import type { Beast } from './beast';
 import { CLIMB, climb, gripOf } from './climb';
+import type { Choices } from './choices';
 import { Crew, type Site } from './crew';
 import { Fauna, type AnimalKind } from './fauna';
 import { UNVEIL, dive, shelter, stepFoes } from './foes';
@@ -159,6 +160,8 @@ export interface BattleOptions {
   assist?: number;
   /** How clever the enemy is; by default as `enemyPower` suggests. */
   tactics?: Tactics;
+  /** What was decided in earlier missions of the campaign */
+  past?: Choices;
 }
 
 const AIM_RANGE = 1450;
@@ -297,6 +300,9 @@ export class Battle {
   /** Mines on the ground; they wait until an enemy comes near. */
   mines: Mine[] = [];
   readonly fields = new Minefields();
+  /** What was decided earlier in the campaign, and what this mission adds to it */
+  readonly past: Choices;
+  readonly decided: Choices = {};
   /** Everything that was said, for the mission log */
   readonly journal: Entry[] = [];
   /** Boxes that make a noise: where each is, and where it was thrown from and to */
@@ -324,6 +330,7 @@ export class Battle {
     this.tactics = [LEVELS.normal, o.tactics ?? levelFor(o.enemyPower)];
     this.assist = o.assist ?? 0;
     this.random = createRandom(o.seed);
+    this.past = o.past ?? {};
     this.coolingFactor = COOLING[o.arena.terrain.biome]!;
     this.player = createMechUnit(this.nextId++, 0, o.loadout, o.arena, o.start, o.heading, this.coolingFactor);
     this.player.player = true;
@@ -1965,6 +1972,7 @@ export class Battle {
     // A transmitter is nothing without its wheel, and the other way round.
     if (b.kind === 'transmitter' || b.kind === 'wheel') for (const o of this.arena.buildings) if ((o.kind === 'wheel' || o.kind === 'transmitter') && !o.dead && distance2d(o, b) < 5) this.damageBuilding(o, o.hp);
     // A bridge falls with its pier.
+    if (b.kind === 'trestle') for (const o of this.arena.buildings) if (o.kind === 'span' && !o.dead && distance2d(o, b) < 60) this.damageBuilding(o, o.hp);
     if (b.kind === 'pier') for (const o of this.arena.buildings) if (o.kind === 'deck' && !o.dead && distance2d(o, b) < 20) this.damageBuilding(o, o.hp);
   }
 

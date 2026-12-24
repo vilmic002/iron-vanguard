@@ -28,11 +28,11 @@ export const at = (kind: BuildingKind, x: number, z: number, o: Omit<BuildingSpe
 
 /** A mission is a row of stages; there is always exactly one main goal. */
 export interface Stage {
-  text: string;
+  text: string | ((b: Battle) => string);
   /** Radio message at its beginning */
-  say?: string;
+  say?: string | ((b: Battle) => string);
   /** What to do, in a few words: stands below the goal and in the mission log */
-  how?: string;
+  how?: string | ((b: Battle) => string);
   marker?: Vec2 | ((b: Battle) => Vec2 | null);
   /** Seconds of rest before it begins */
   delay?: number;
@@ -52,6 +52,7 @@ function mend(b: Battle, share: number): void {
   b.report({ type: 'notice', text: 'ARMOR PARTLY REPAIRED' });
 }
 
+const said = (s: string | ((b: Battle) => string) | undefined, b: Battle): string | undefined => (typeof s === 'function' ? s(b) : s);
 export function staged(list: Stage[], also: { mend?: number; start?(b: Battle): void; update?(b: Battle, dt: number, stage: number): void } = {}): MissionScript {
   let index = 0;
   let open = false;
@@ -61,8 +62,9 @@ export function staged(list: Stage[], also: { mend?: number; start?(b: Battle): 
     const s = list[index]!;
     open = true;
     s.begin?.(b);
-    b.addObjective({ id: id(), text: s.text, marker: typeof s.marker === 'function' ? s.marker(b) : (s.marker ?? null), step: index + 1, steps: list.length, how: s.how });
-    if (s.say) b.radio(s.say);
+    b.addObjective({ id: id(), text: said(s.text, b)!, marker: typeof s.marker === 'function' ? s.marker(b) : (s.marker ?? null), step: index + 1, steps: list.length, how: said(s.how, b) });
+    const say = said(s.say, b);
+    if (say) b.radio(say);
   };
   return {
     start(b) {

@@ -18,7 +18,7 @@ const BEAM = 1100;
 const CORE = new Color(0x3ce4ff);
 const EDGE = new Color(0x18ff6a);
 
-interface Lamp { at: readonly [number, number, number]; color: number; size: number; /** Seconds from one flash to the next; 0 shines without a break */ period?: number; phase?: number; /** Which switch turns it off */ of?: number }
+export interface Lamp { at: readonly [number, number, number]; color: number; size: number; /** Seconds from one flash to the next; 0 shines without a break */ period?: number; phase?: number; /** Which switch turns it off */ of?: number }
 
 const HALO_VERTEX = /* glsl */ `
 attribute vec3 tint;
@@ -141,7 +141,7 @@ void main() {
 const additive = (vertexShader: string, fragmentShader: string, uniforms: Record<string, IUniform>) =>
   new ShaderMaterial({ vertexShader, fragmentShader, uniforms, blending: AdditiveBlending, transparent: true, depthWrite: false, side: DoubleSide });
 
-function halos(lamps: readonly Lamp[], material: ShaderMaterial): Points {
+export function halos(lamps: readonly Lamp[], material: ShaderMaterial): Points {
   const g = new BufferGeometry();
   const c = new Color();
   g.setAttribute('position', new BufferAttribute(new Float32Array(lamps.flatMap((l) => [...l.at])), 3));
@@ -241,7 +241,7 @@ export class Machines {
   readonly group = new Group();
   private readonly metal: Material;
   private readonly glow = new MeshBasicMaterial({ vertexColors: true, color: new Color(1.3, 1.3, 1.3) });
-  private readonly halo = additive(HALO_VERTEX, HALO_FRAGMENT, { time: { value: 0 }, height: { value: 600 }, haze: { value: 1500 }, power: { value: new Float32Array(8).fill(1) } });
+  readonly halo = additive(HALO_VERTEX, HALO_FRAGMENT, { time: { value: 0 }, height: { value: 600 }, haze: { value: 1500 }, power: { value: new Float32Array(8).fill(1) } });
   private readonly masts: Mast[] = [];
   private readonly lights: Beam[] = [];
   private readonly coils: { b: Building; arc: Arc; next: number }[] = [];

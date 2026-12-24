@@ -707,6 +707,19 @@ export class Effects {
     this.flash(at, color, power, life);
   }
 
+  /** The fire and the smoke of an engine that lifts a ship; near the ground they spread to all sides. */
+  billow(at: Vec3, ground: number, power: number, scale: number): void {
+    const up = at.y - ground;
+    if (up < 140) {
+      for (let i = 0; i < 5; i++) {
+        const a = Math.random() * 6.28;
+        const push = (30 + Math.random() * 26) * power;
+        this.emit(this.smoke, { x: at.x + Math.sin(a) * 9 * scale, y: ground + 2, z: at.z + Math.cos(a) * 9 * scale }, 1, { color: 0xb9b2a0, size: 9 * scale, speed: 3, life: 3.4, growth: 7, lift: 3, alpha: 0.42 * power, drag: 0.9, scatter: 4 }, { x: Math.sin(a) * push, z: Math.cos(a) * push });
+      }
+      this.emit(this.fire, { x: at.x, y: ground + 3, z: at.z }, 3, { color: 0xff8a38, power: 1.4 * power, size: 7 * scale, speed: 16, life: 0.5, lift: 4, scatter: 8 * scale });
+    } else this.emit(this.smoke, { x: at.x, y: at.y - 40, z: at.z }, 2, { color: 0xa8a493, size: 13 * scale, speed: 2, life: 5, growth: 3, lift: -8, alpha: 0.34, drag: 0.4, scatter: 6 });
+  }
+
   dustCloud(at: Vec3, count: number, size: number): void {
     this.emit(this.smoke, at, count, { color: this.dust, size, speed: size * 4, life: 1.8, growth: 3, lift: 1, alpha: 0.4, scatter: size });
   }

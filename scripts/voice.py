@@ -16,7 +16,7 @@ root = pathlib.Path(__file__).parent.parent / 'src'
 quoted = r"'((?:[^'\\\n]|\\.)+)'"
 missions, battle, sound = ((root / f).read_text() for f in ('sim/missions.ts', 'sim/battle.ts', 'audio/Sound.ts'))
 # The long missions have files of their own.
-missions += ''.join((root / f'sim/{f}.ts').read_text() for f in ('highwater', 'dustline', 'crucible', 'undertow', 'divided', 'deadair', 'proving'))
+missions += ''.join((root / f'sim/{f}.ts').read_text() for f in ('highwater', 'dustline', 'crucible', 'undertow', 'divided', 'deadair', 'longhaul', 'proving'))
 sound += (root / 'main.ts').read_text()
 
 orders = set(re.findall(r"(?:confirm\(b, |settle\(b, units, '\w+', |(?:move|push|attack): )" + quoted, (root / 'sim/lance.ts').read_text()))

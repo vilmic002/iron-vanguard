@@ -1,4 +1,5 @@
 import type { Battle } from './battle';
+import { parseChoices, type Choices } from './choices';
 import { CHASSIS, CHASSIS_IDS, SECTIONS, type ChassisId } from './chassis';
 import { defaultLoadout, modernize, playerLoadout, problems, sameKit, type Loadout } from './loadout';
 import { defaultSets, tidy } from './sets';
@@ -25,6 +26,8 @@ export interface Save {
   /** Loadouts that the player stored under a name */
   presets: Preset[];
   completed: Partial<Record<MissionId, number>>;
+  /** What was decided in the campaign; the last victory in each mission counts */
+  choices: Choices;
   difficulty: number;
 }
 
@@ -35,7 +38,7 @@ export function newSave(): Save {
   return {
     version: 2, credits: 6_000_000, owned: ['rys', 'sakal'], current: 'sakal',
     loadouts: Object.fromEntries(CHASSIS_IDS.map((id) => [id, playerLoadout(id)])) as Record<ChassisId, Loadout>,
-    squad: newSquad(), presets: [], completed: {}, difficulty: 1,
+    squad: newSquad(), presets: [], completed: {}, choices: {}, difficulty: 1,
   };
 }
 
@@ -60,6 +63,7 @@ export function parseSave(text: string | null): Save {
     }
     s.squad = parseSquad(s.squad);
     s.presets = parsePresets(s.presets);
+    s.choices = parseChoices(s.choices);
     if (!DIFFICULTIES[s.difficulty]) s.difficulty = 1;
     for (const id of Object.keys(s.completed)) if (!(id in MISSIONS)) delete s.completed[id as MissionId];
     return s;
@@ -119,6 +123,9 @@ export function settle(s: Save, mission: MissionDef, b: Battle): Settlement {
   const repair = Math.min(income, Math.round((lost / full) * b.player.chassis.price * 0.18));
   const total = income - repair;
   s.credits += total;
-  if (won) s.completed[mission.id] = (s.completed[mission.id] ?? 0) + 1;
+  if (won) {
+    s.completed[mission.id] = (s.completed[mission.id] ?? 0) + 1;
+    Object.assign(s.choices, b.decided);
+  }
   return { won, pay, bonus, kills, repair, total };
 }

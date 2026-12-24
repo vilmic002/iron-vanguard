@@ -1,6 +1,7 @@
 import { t } from '../i18n';
 import { Arena, type BuildingSpec, type Pool } from './arena';
 import type { Battle, MissionScript } from './battle';
+import type { Choices } from './choices';
 import { VEHICLES, type ChassisId, type VehicleId } from './chassis';
 import type { Unit } from './unit';
 import { awake, rouse } from './sparring';
@@ -12,6 +13,7 @@ import { BRIDGE, CORE, CROSSING, DATA as RECORDS, DOOR, HALL, VAULT, VAULT_BUILD
 import { CRUCIBLE } from './crucible';
 import { divided } from './divided';
 import { DEADAIR } from './deadair';
+import { LONGHAUL } from './longhaul';
 import { DUSTLINE } from './dustline';
 import { PROVING } from './proving';
 import { UNDERTOW } from './undertow';
@@ -20,7 +22,7 @@ import type { WeaponId } from './weapons';
 import type { WoodsSpec } from './woods';
 import type { Works } from './works';
 
-export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber' | 'vault' | 'wildfire' | 'highwater' | 'dustline' | 'crucible' | 'undertow' | 'divided' | 'deadair' | 'proving';
+export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber' | 'vault' | 'wildfire' | 'highwater' | 'dustline' | 'crucible' | 'undertow' | 'divided' | 'deadair' | 'longhaul' | 'proving';
 
 export interface MissionDef {
   id: MissionId;
@@ -56,6 +58,8 @@ export interface MissionDef {
   ease?: number;
   /** Trees that hide, fall and burn; see docs/zivy-les.md. Without it they are only scenery. */
   woods?: WoodsSpec;
+  /** What earlier decisions change here, for the briefing; nothing before there was one */
+  echo?(c: Choices): string[];
   script(): MissionScript;
 }
 
@@ -935,6 +939,7 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   crucible: CRUCIBLE,
   undertow: UNDERTOW,
   deadair: DEADAIR,
+  longhaul: LONGHAUL,
   proving: PROVING,
   arena: {
     id: 'arena', name: 'Crater', place: 'Lunar arena', type: 'Survival', biome: 'moon', threat: 1, pay: 450_000,
@@ -951,7 +956,7 @@ export const MISSION_IDS: MissionId[] = ['canyon', 'timber', 'divided', 'wildfir
 
 /** The campaign goes from one area to the next, and each has a few missions of its own. `ahead` names those that are not made yet. */
 export const AREAS: readonly { name: string; text: string; missions: readonly MissionId[]; ahead: readonly string[] }[] = [
-  { name: 'Verdigris', text: 'A green moon of salt and sulphur below a dead world', missions: ['deadair'], ahead: ['Three Candles', 'Last Light', 'Long Haul'] },
+  { name: 'Verdigris', text: 'A green moon of salt and sulphur below a dead world', missions: ['deadair', 'longhaul'], ahead: ['Three Candles', 'Last Light'] },
 ];
 export const CAMPAIGN_IDS: readonly MissionId[] = AREAS.flatMap((a) => a.missions);
 

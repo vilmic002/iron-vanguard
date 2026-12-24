@@ -203,7 +203,7 @@ async function launch(id: MissionId, trial?: Loadout, test: Benchmark | null = n
   const squad = test ? [] : id === 'training' ? usual(mission) : companions(going(save.squad, mission));
   const battle = new Battle({
     arena, loadout: structuredClone(loadout), start: place?.at ?? mission.start, heading: mission.heading, script: test ? { start() {}, update() {} } : mission.script(),
-    enemyPower: DIFFICULTIES[save.difficulty]!.power * (mission.ease ?? 1) * pressure(mission, squad), tactics: levelFor(DIFFICULTIES[save.difficulty]!.power), seed: test ? 1 : Date.now() % 1e9, assist: settings.assist,
+    enemyPower: DIFFICULTIES[save.difficulty]!.power * (mission.ease ?? 1) * pressure(mission, squad), tactics: levelFor(DIFFICULTIES[save.difficulty]!.power), seed: test ? 1 : Date.now() % 1e9, assist: settings.assist, past: { ...save.choices },
   });
   deploy(battle, mission, squad);
   battle.bumper = settings.rightBumper;

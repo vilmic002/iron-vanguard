@@ -3,7 +3,7 @@ import type { Battle } from './battle';
 import { cling, gripOf, rough, sideOf } from './climb';
 import type { MechControls, MechState } from './mech';
 import { alive, centre, type Unit } from './unit';
-import { approach, bearing, clamp, distance2d, towards, wrapAngle, type Vec3 } from './vec';
+import { approach, bearing, clamp, distance2d, towards, wrapAngle, type Vec2, type Vec3 } from './vec';
 import { WEAPONS } from './weapons';
 
 /** The cable: how far and how fast it flies, how it pulls, and how long it takes to be ready again. */
@@ -66,6 +66,8 @@ export class Hook {
   private goal: Vec3 = { x: 0, y: 0, z: 0 };
   block: Building | null = null;
   prey: Unit | null = null;
+  /** What moves as a whole and holds the cable */
+  private rides: string | null = null;
   private length = 0;
   private land: Vec3 | null = null;
   /** Where the cable holds the mech on a wall: the place, the heading towards the wall, and the building if it is one */
@@ -86,6 +88,21 @@ export class Hook {
   readonly falling: { b: Building; yaw: number; age: number }[] = [];
   /** Blocks that have lost the ground below them, and their speed */
   private readonly dropping = new Map<Building, number>();
+
+  /** Whether the mech hangs on something that moves, and not only stands on it */
+  hangsOn(id: string, mech: MechState): boolean {
+    return this.rides === id && (this.work === 'hang' || this.work === 'over' || (this.work === 'rope' && mech.hang !== null));
+  }
+
+  /** What holds the cable has moved. */
+  ride(id: string, shift: (p: Vec2) => void, dy: number, vault: { from: Vec3; to: Vec3 } | null): void {
+    if (this.rides !== id || !this.work) return;
+    for (const p of new Set([this.goal, this.land, this.side?.at, this.rope?.at, vault?.from, vault?.to])) {
+      if (!p) continue;
+      shift(p);
+      p.y += dy;
+    }
+  }
 
   /** Shoulder from which the cable leaves */
   static origin({ mech, chassis }: Unit): Vec3 {
@@ -275,6 +292,7 @@ export class Hook {
       return this.release(b);
     }
     this.block = null;
+    this.rides = block?.rig ?? null;
     const shut = block && (block.kind === 'door' || block.kind === 'gate');
     const land = shut ? null : this.landing(b, this.goal);
     const rope = shut ? null : this.wall(b, this.goal, block);

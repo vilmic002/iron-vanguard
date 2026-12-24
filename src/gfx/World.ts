@@ -17,6 +17,7 @@ import { clamp, distance2d, towards, wrapAngle, type Vec2, type Vec3 } from '../
 import { BIOMES, type BiomeLook } from './biomes';
 import { Buildings } from './Buildings';
 import { Machines } from './Machines';
+import { Rigs } from './Rigs';
 import type { Filter, Vision } from './Filter';
 import { Cockpit } from './Cockpit';
 import { MONITORS, type MonitorId } from './layouts';
@@ -134,6 +135,7 @@ export class World {
   private readonly extras: Extras;
   private readonly buildings: Buildings;
   private readonly machines: Machines;
+  private readonly rigs: Rigs;
   private readonly effects: Effects;
   private readonly marks: Marks;
   private readonly scenery: Scenery;
@@ -187,6 +189,7 @@ export class World {
     const surfaces = groundSurfaces(arena.terrain.biome);
     this.buildings = new Buildings(arena, look.night);
     this.machines = new Machines(arena, look.fogFar);
+    this.rigs = new Rigs(arena, this.machines.halo);
     this.effects = new Effects(sprites, { near: look.fogNear, far: look.fogFar }, look.dust, arena.woods !== null);
     this.marks = new Marks(arena);
     this.scene.add(this.marks.group);
@@ -212,7 +215,7 @@ export class World {
     }
     this.extras = new Extras(arena, this.effects, (this.scene.fog as Fog).color, this.look.weather === 'rain');
     this.scene.add(this.extras.group);
-    this.scene.add(this.troops.group, this.beacon, this.sky.mesh, this.ground, this.buildings.group, this.machines.group, this.scenery.group, this.effects.group, this.headlight.group, this.camera);
+    this.scene.add(this.troops.group, this.beacon, this.sky.mesh, this.ground, this.buildings.group, this.machines.group, this.rigs.group, this.scenery.group, this.effects.group, this.headlight.group, this.camera);
   }
 
   /** Change what there is to draw, to measure what the device can do. */
@@ -302,6 +305,7 @@ export class World {
       else if (e.type === 'collapse') {
         this.buildings.collapse(e.building);
         this.machines.collapse(e.building, this.effects);
+        this.rigs.collapse(e.building, this.effects);
         this.kick(40 / (40 + distance2d(e.building, player.mech)));
       }
     }
@@ -400,6 +404,7 @@ export class World {
     this.marks.update(dt);
     this.buildings.update(dt);
     this.machines.update(battle.time, dt, this.renderer.domElement.height * 0.9, this.effects);
+    this.rigs.update(dt, this.effects, this.camera.position);
     this.extras.update(battle, this.camera.position, this.scene.fog as Fog, dt, this.vision);
 
     const player = views.find((v) => v.unit.player)!;

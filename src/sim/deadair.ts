@@ -345,6 +345,7 @@ function deadAir(): MissionScript {
       },
       done: (b) => felled(b) === 3 || (wave === WAVES.length && felled(b) === 0 && left(b, 'relief') === 0),
       after(b) {
+        b.decided.masts = felled(b) === 3 ? 'down' : 'listening';
         if (felled(b) === 3) return b.radio('Silence on every channel. Nobody else will come. Get out of there before those who are here regroup.');
         b.settle('ear', 'done');
         b.radio('That was everything they had. They are still talking, and from now on we are listening.');

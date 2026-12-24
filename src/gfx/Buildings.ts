@@ -6,6 +6,7 @@ import { BUILDINGS, type Arena, type Building, type BuildingKind } from '../sim/
 import { FALL } from '../sim/hook';
 import { createRandom } from '../sim/vec';
 import { Detail, type Item, type Watcher } from './Detail';
+import { COLOSSI } from './colossi';
 import { GIANTS } from './giants';
 import { ShapeBuilder, coarsely } from './shapes';
 import { armorSurface, facadeSurface } from './textures';
@@ -17,8 +18,9 @@ const CONCRETE = 0xa8a49a;
 const DARK = 0x45474a;
 
 /** Models stand on y = 0 and reach a little below ground, for slopes. */
-const SHAPES: Record<BuildingKind, () => Parts> = {
+export const SHAPES: Record<BuildingKind, () => Parts> = {
   ...GIANTS,
+  ...COLOSSI,
   towerA() {
     const { w, d, h } = BUILDINGS.towerA;
     return {
@@ -390,7 +392,8 @@ export class Buildings {
     this.lights = [materials.office, materials.flat].map((m) => (m as MeshStandardMaterial).emissive).concat((materials.glow as MeshBasicMaterial).color);
     this.full = this.lights.map((c) => c.clone());
     const kinds = new Map<BuildingKind, Building[]>();
-    for (const b of arena.buildings) kinds.set(b.kind, [...(kinds.get(b.kind) ?? []), b]);
+    // Parts of what moves as a whole are drawn by Rigs.
+    for (const b of arena.buildings) if (!b.rig) kinds.set(b.kind, [...(kinds.get(b.kind) ?? []), b]);
     for (const [kind, list] of kinds) {
       const [fine, coarse] = [SHAPES[kind](), coarsely(SHAPES[kind])];
       for (const finish of Object.keys(fine) as Finish[]) {
@@ -478,7 +481,7 @@ export class Buildings {
 
   collapse(b: Building): void {
     // What turned on top of a mast falls by itself; see Machines.
-    if (b.kind === 'floe' || b.kind === 'wheel') return;
+    if (b.kind === 'floe' || b.kind === 'wheel' || b.rig) return;
     this.falling.push({ b, age: 0 });
     const random = createRandom(b.id + 1);
     const o = new Matrix4();
