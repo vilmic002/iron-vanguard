@@ -27,7 +27,9 @@ import { levelFor } from './sim/tactics';
 import { alive, condition } from './sim/unit';
 import { Benchmark, lines, verdicts, type Load } from './ui/Benchmark';
 import { populate, sustain } from './sim/crowd';
+import { chapters } from './sim/journal';
 import { FrameStats } from './ui/FrameStats';
+import { openLog, pressLog, type LogView } from './ui/MissionLog';
 import { Hud } from './ui/Hud';
 import { COMMAND_PACE, glide, openCommand, pressCommand, type CommandView, type Flight } from './ui/command';
 import { Menus } from './ui/Menus';
@@ -106,7 +108,7 @@ interface Session {
   stage: 'intro' | 'fight' | 'outro';
   paused: boolean;
   /** The tactical map is open; the battle waits meanwhile. */
-  map: boolean;
+  map: LogView | null;
   /** Support is being aimed with the picture of a drone. */
   aim: Aim | null;
   /** The lance is commanded from above; the battle almost stands still meanwhile. */
@@ -141,6 +143,11 @@ const menus = new Menus(ui, {
   },
   launch: (id, loadout) => void launch(id, loadout),
   resume,
+  log() {
+    if (!session) return;
+    resume();
+    session.map = openLog();
+  },
   leave() {
     if (session) close(session.battle.phase === 'fighting');
   },
@@ -202,7 +209,7 @@ async function launch(id: MissionId, trial?: Loadout, test: Benchmark | null = n
   battle.bumper = settings.rightBumper;
   hud.equip(loadout.chassis);
   const world = new World(renderer, arena, mission, loadout, filter, hud.screens);
-  session = { battle, world, mission: id, stage: settings.intro && id !== 'range' && !test ? 'intro' : 'fight', paused: false, map: false, aim: null, command: null, wheel: null, hush: false, clock: 0, test, burden: null, before: new Map() };
+  session = { battle, world, mission: id, stage: settings.intro && id !== 'range' && !test ? 'intro' : 'fight', paused: false, map: null, aim: null, command: null, wheel: null, hush: false, clock: 0, test, burden: null, before: new Map() };
   world.resize(renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight));
   hud.reset();
   await world.prepare({ unit: battle.player, mech: battle.player.mech });
@@ -276,7 +283,7 @@ function close(abandoned: boolean): void {
   hud.clear();
   sound.silence();
   sound.setMusic(settlement.won ? 'won' : 'lost');
-  menus.showResult(settlement, end ? `<strong>${end}</strong><br>${line}` : line, battle.weaponReport());
+  menus.showResult(settlement, end ? `<strong>${end}</strong><br>${line}` : line, battle.weaponReport(), chapters(battle).map((c) => (c.state === 'active' ? { ...c, state: 'failed' } : c)));
 }
 
 let frameInfo = { fps: 0, low: 0, seconds: 0 };
@@ -402,7 +409,8 @@ function buttons({ pressed, tapped, held, wheel, move, player }: InputFrame): vo
     return;
   }
   if (s.map) {
-    if (pressed.has(Btn.View) || pressed.has(Btn.B) || pressed.has(Btn.A) || pressed.has(Btn.Menu)) s.map = false;
+    if (pressed.has(Btn.View) || pressed.has(Btn.B) || pressed.has(Btn.A) || pressed.has(Btn.Menu)) s.map = null;
+    else if (pressLog(s.map, s.battle, move, pressed.has(Btn.LB) || pressed.has(Btn.RB))) sound.click('move');
     return;
   }
   if (pressed.has(Btn.Menu)) {
@@ -486,7 +494,7 @@ function buttons({ pressed, tapped, held, wheel, move, player }: InputFrame): vo
     return;
   }
   if (held.has(Btn.View)) {
-    s.map = true;
+    s.map = openLog();
     sound.click('ok');
     return;
   }
@@ -790,7 +798,7 @@ function play(s: Session, pad: PlayerInput, look: readonly [number, number], dt:
   hud.handle(events, player);
   hud.draw({
     battle, mission: MISSIONS[s.mission], shape: (u) => world.shape(u), project: (p, lens) => world.project(p, lens), intro: intro ? s.clock : null, outro: s.stage === 'outro' ? s.clock : null,
-    power, inside, zoom: world.zoomed ? world.zoom : 0, vision: world.vision, cruise: cruise !== null, paused: s.paused, hints: settings.hints, ownReticle: settings.ownReticle, map: s.map && s.stage === 'fight', aim: s.stage === 'fight' && s.aim ? { ...run(s.aim), kind: s.aim.kind, drawing: s.aim.from !== null, cursor: s.aim, view: s.aim.view } : null, command: s.stage === 'fight' ? s.command : null, supports: supportsOf(battle.player), wheel: s.stage === 'fight' ? s.wheel : null,
+    power, inside, zoom: world.zoomed ? world.zoom : 0, vision: world.vision, cruise: cruise !== null, paused: s.paused, hints: settings.hints, ownReticle: settings.ownReticle, map: s.stage === 'fight' ? s.map : null, aim: s.stage === 'fight' && s.aim ? { ...run(s.aim), kind: s.aim.kind, drawing: s.aim.from !== null, cursor: s.aim, view: s.aim.view } : null, command: s.stage === 'fight' ? s.command : null, supports: supportsOf(battle.player), wheel: s.stage === 'fight' ? s.wheel : null,
     speed: settings.fps ? { fps: shownFps, scale: share() } : null,
     // Whoever gives orders reads the messages at the usual pace.
   }, s.command && running ? dt : step);

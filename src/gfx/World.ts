@@ -33,6 +33,8 @@ import { Sky } from './Sky';
 import { armorSurface, cloudTexture, groundSurfaces, spriteTexture } from './textures';
 import { WATER } from '../sim/streets';
 import { Troops } from './Troops';
+import { Marks } from './Marks';
+import { FIELD } from '../sim/minefield';
 import { Spring, UnitModel, dip, glowWarm, setAir } from './UnitModel';
 
 /** What the pilot's place shows besides the world. */
@@ -131,6 +133,7 @@ export class World {
   private readonly extras: Extras;
   private readonly buildings: Buildings;
   private readonly effects: Effects;
+  private readonly marks: Marks;
   private readonly scenery: Scenery;
   private readonly ground: Group;
   private readonly troops = new Troops();
@@ -180,6 +183,8 @@ export class World {
     const surfaces = groundSurfaces(arena.terrain.biome);
     this.buildings = new Buildings(arena, look.night);
     this.effects = new Effects(sprites, { near: look.fogNear, far: look.fogFar }, look.dust, arena.woods !== null);
+    this.marks = new Marks(arena);
+    this.scene.add(this.marks.group);
     this.ground = buildGround(arena.terrain, surfaces);
     this.interior = arena.terrain.works?.rooms.length ? new Interior(arena, armorSurface('plain'), surfaces.rock) : null;
     if (this.interior) this.scene.add(this.interior.group);
@@ -236,11 +241,14 @@ export class World {
         this.models.get(e.unit.id)?.swing(side, e.spec);
         if (e.unit === player) this.cockpit.swing(side, e.spec);
       }
-      if (e.type === 'support') {
+      // Mines are shot over from afar. An aircraft comes only with bombs, so the two cannot be mistaken for each other.
+      if (e.type === 'support' && e.kind !== 'mines') {
         const mesh = plane();
         this.scene.add(mesh);
         this.planes.push({ mesh, at: e.at, yaw: e.yaw, time: -SUPPORT[e.kind].delay - 0.4 });
       }
+      if (e.type === 'impact' && !e.target && !e.tree) this.marks.add(e.at, e.spec, e.building);
+      else if (e.type === 'mine') this.marks.add(e.at, null, null, 3.6);
       if (e.type === 'fire') this.models.get(e.unit.id)?.recoil(e.spec, e.from);
       else if (e.type === 'felled') {
         this.scenery.fell(e.tree);
@@ -352,7 +360,7 @@ export class World {
     this.effects.buildings(this.arena.buildings, dt);
     if (this.arena.woods) this.effects.wildfire(this.arena.woods, this.camera.position, dt);
     this.moveParts(dt);
-    this.effects.mines(battle.mines, battle.decoys);
+    this.effects.mines(battle.mines, battle.decoys, battle.player.mech, this.zoom || battle.precise || this.vision === 2 ? FIELD.scoped : FIELD.seen);
     this.troops.update(battle.infantry, this.camera.position);
     this.guide(battle, shot !== null);
     for (const p of this.planes) {
@@ -365,6 +373,7 @@ export class World {
     }
     while (this.planes[0] && this.planes[0].time > 4) this.planes.shift();
     this.effects.update(projectiles, dt);
+    this.marks.update(dt);
     this.buildings.update(dt);
     this.extras.update(battle, this.camera.position, this.scene.fog as Fog, dt);
 

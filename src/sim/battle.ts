@@ -32,6 +32,8 @@ import {
   type Ember, type Plate, type Platform, type Relay, type Vortex, type Weather,
 } from './hazards';
 import { Hook } from './hook';
+import type { Entry } from './journal';
+import { FIELD, FUEL, Minefields, burst, razes, type Mine } from './minefield';
 import type { Pool } from './arena';
 import { WOODS, type Tree, type WoodsEvent } from './woods';
 import { WEAPONS, WEAPON_IDS, strength, type ShotKind, type WeaponId, type WeaponSpec } from './weapons';
@@ -75,7 +77,7 @@ export type BattleEvent =
   | { type: 'mine' | 'decoy'; at: Vec3 }
   | { type: 'pulse'; at: Vec3; radius: number }
   | { type: 'objective' }
-  | { type: 'stage'; step: number; steps: number; text: string }
+  | { type: 'stage'; step: number; steps: number; text: string; how?: string }
   | { type: 'rifle'; from: Vec3; to: Vec3 }
   | { type: 'fallen'; at: Vec3; count: number; squad: Squad; wiped: boolean; by: Unit }
   | { type: 'silent' | 'lamp'; on: boolean }
@@ -116,6 +118,11 @@ export interface Objective {
   /** The main goal of the moment: which one it is, of how many. */
   step?: number;
   steps?: number;
+  /** What to do, in a few words, for the display and the mission log */
+  how?: string;
+  /** When it began and ended, in seconds of the battle */
+  from: number;
+  to: number | null;
 }
 
 /** What a mission does during a battle. */
@@ -280,7 +287,10 @@ export class Battle {
   /** Built-in abilities of the player: flares left, readiness 0..1 of scan and special, seconds the special still works. */
   readonly kit = { flares: FLARES.count as number, flareTimer: 0, flaring: 0, scan: 1, special: 1, working: 0, support: SUPPORT_CHARGES.count as number, supportTimer: 0 };
   /** Mines on the ground; they wait until an enemy comes near. */
-  mines: { x: number; y: number; z: number; age: number }[] = [];
+  mines: Mine[] = [];
+  readonly fields = new Minefields();
+  /** Everything that was said, for the mission log */
+  readonly journal: Entry[] = [];
   /** Boxes that make a noise: where each is, and where it was thrown from and to */
   decoys: { x: number; y: number; z: number; age: number; from: Vec3; to: Vec3 }[] = [];
   /** Bombs and mines on their way: when and where each of them falls */
@@ -428,6 +438,7 @@ export class Battle {
   }
 
   radio(text: string, from: 'command' | 'wing' = 'command'): void {
+    this.journal.push({ at: this.time, text, from });
     this.events.push({ type: 'radio', text, from });
   }
 
@@ -435,16 +446,17 @@ export class Battle {
     return this.objectives.find((o) => o.id === id)!;
   }
 
-  addObjective(o: Omit<Objective, 'state'>): void {
-    this.objectives.push({ ...o, state: 'active' });
+  addObjective(o: Omit<Objective, 'state' | 'from' | 'to'>): void {
+    this.objectives.push({ ...o, state: 'active', from: this.time, to: null });
     this.events.push({ type: 'objective' });
-    if (o.step && o.steps) this.events.push({ type: 'stage', step: o.step, steps: o.steps, text: o.text });
+    if (o.step && o.steps) this.events.push({ type: 'stage', step: o.step, steps: o.steps, text: o.text, how: o.how });
   }
 
   settle(id: string, state: 'done' | 'failed'): void {
     const o = this.objective(id);
     if (o.state !== 'active') return;
     o.state = state;
+    o.to = this.time;
     this.events.push({ type: 'objective' });
   }
 
@@ -512,7 +524,7 @@ export class Battle {
   }
 
   /** A noise or an explosion that guards nearby want to look at. */
-  disturb(at: Vec2, radius: number, amount: number): void {
+  disturb(at: Vec2, radius: number, amount: number, patience = 16): void {
     if (!this.guarded) return;
     this.infantry.hear(at, radius, amount);
     for (const u of this.units) {
@@ -520,6 +532,7 @@ export class Battle {
       // The place is only roughly known from far away.
       const blur = distance2d(u.mech, at) * 0.12;
       suspect(u.ai, { x: at.x + (this.random() * 2 - 1) * blur, z: at.z + (this.random() * 2 - 1) * blur }, amount, 0.7);
+      if (u.ai.search > 0) u.ai.search = Math.max(u.ai.search, patience);
     }
   }
 
@@ -761,6 +774,18 @@ export class Battle {
     return true;
   }
 
+  /** Buildings of the enemy that bombs or shells would hit there, and whether each of them would fall. */
+  razed(kind: SupportId, at: Vec2, yaw: number): { building: Building; falls: boolean }[] {
+    if (kind === 'mines') return [];
+    const bombs = kind === 'strike'
+      ? Array.from({ length: BOMBS.count }, (_, i) => (i - (BOMBS.count - 1) / 2) * BOMBS.spacing).map((k) => ({ x: at.x - Math.sin(yaw) * k, z: at.z - Math.cos(yaw) * k }))
+      : Array.from({ length: BARRAGE.shells }, (_, i) => ({ x: at.x + Math.cos(i * 2.4) * BARRAGE.spread * Math.sqrt((i + 0.4) / BARRAGE.shells), z: at.z + Math.sin(i * 2.4) * BARRAGE.spread * Math.sqrt((i + 0.4) / BARRAGE.shells) }));
+    const { damage, blast } = kind === 'strike' ? BOMBS : BARRAGE;
+    return this.arena.buildings.filter((b) => b.team === 1 && !b.dead && distance2d(b, at) < 130)
+      .map((building) => ({ building, harm: bombs.reduce((n, p) => n + razes(building, p, kind, damage, blast), 0) }))
+      .filter((e) => e.harm > 0).map(({ building, harm }) => ({ building, falls: harm >= building.hp }));
+  }
+
   /** Known enemies that this kind of support would hit there. */
   inSupport(kind: SupportId, at: Vec2, yaw: number): Unit[] {
     const half = kind === 'strike' ? ((BOMBS.count - 1) / 2) * BOMBS.spacing : 0;
@@ -785,20 +810,11 @@ export class Battle {
       const { x, z } = d.at;
       const y = this.arena.ground(x, z, 999);
       this.count(d.kind);
-      if (d.kind === 'mines') this.mines.push({ x, y, z, age: 0 });
+      if (d.kind === 'mines') this.mines.push({ x, y, z, age: 0, team: 0 });
       else this.fall({ x, y, z }, { ...WEAPONS.mortar, damage: BOMBS.damage, blast: BOMBS.blast, source: 'strike' }, 60);
     }
     this.drops = this.drops.filter((d) => d.time > 0);
-    for (const m of this.mines) {
-      m.age += dt;
-      if (m.age < 1.2) continue;
-      const near = this.units.some((u) => u.team === 1 && alive(u) && u.chassis.kind !== 'air' && Math.abs(u.mech.y - m.y) < 4 && distance2d(u.mech, m) < MINES.trigger + u.chassis.radius);
-      if (!near) continue;
-      m.age = Infinity;
-      this.events.push({ type: 'mine', at: { ...m } });
-      this.impact('mortar', { ...WEAPONS.mortar, damage: MINES.damage, blast: MINES.blast, source: 'mines' }, { x: m.x, y: m.y + 0.5, z: m.z }, this.player, null, null);
-    }
-    this.mines = this.mines.filter((m) => m.age < MINES.time);
+    this.fields.step(this, dt);
   }
 
   /** One more bomb, mine or shell, for the report */
@@ -929,7 +945,7 @@ export class Battle {
       barrage.timer += BARRAGE.gap;
       barrage.shells--;
       const [a, r] = [this.random() * 6.28, Math.sqrt(this.random()) * BARRAGE.spread];
-      this.fall({ x: barrage.at.x + Math.cos(a) * r, y: barrage.at.y, z: barrage.at.z + Math.sin(a) * r }, { ...WEAPONS.mortar, damage: 9, blast: 15, source: 'shells' }, BARRAGE.height);
+      this.fall({ x: barrage.at.x + Math.cos(a) * r, y: barrage.at.y, z: barrage.at.z + Math.sin(a) * r }, { ...WEAPONS.mortar, damage: BARRAGE.damage, blast: BARRAGE.blast, source: 'shells' }, BARRAGE.height);
       this.count('shells');
     }
     if (barrage.shells === 0) this.barrage = null;
@@ -1449,9 +1465,11 @@ export class Battle {
     const hit = this.arena.ray(origin, dir, AIM_RANGE);
     let distance = hit?.distance ?? AIM_RANGE;
     this.aimed = null;
+    // Dust and deep water hide machines from the sight of the player as they hide him from them.
+    const dim = this.arena.haze * 1.15;
     this.aimedBuilding = hit?.building ?? null;
     for (const u of this.units) {
-      if (u.team === 0 || !solid(u) || this.unseen(u)) continue;
+      if (u.team === 0 || !solid(u) || this.unseen(u) || (dim < AIM_RANGE && distance2d(u.mech, mech) > dim && !this.contacts.live(u))) continue;
       const t = rayUnit(origin, dir, distance, u, AIM_PAD);
       if (t !== null) {
         distance = t;
@@ -1711,6 +1729,7 @@ export class Battle {
     const hit = this.trace(from, dir, spec.range, u);
     const to = along(from, dir, hit?.distance ?? spec.range);
     this.events.push({ type: 'fire', weapon: m.id, spec, unit: u, from, to });
+    this.fields.swept(this, from, to, u);
     if (spec.shot === 'flame') {
       this.arena.woods?.lick(from, to, KINDLING.flame! * m.level, u);
       if (this.infantry.scorch(this, from, dir, hit?.distance ?? spec.range, u) && u.player && !hit?.unit) this.record.hits[m.id] = (this.record.hits[m.id] ?? 0) + 1;
@@ -1846,6 +1865,7 @@ export class Battle {
       if (radius > 0) woods.blast(at, radius, damage, owner, tree);
       if (spec.shot !== 'flame') woods.heat(at.x, at.z, KINDLING[spec.shot] ?? 0, owner);
     }
+    if (this.mines.length) this.fields.struck(this, at, spec.blast ?? (spec.type === 'missile' || spec.shot === 'shell' || spec.shot === 'plasma' ? 5 : FIELD.struck), owner);
     // Buildings of the enemy and soldiers count as hits, houses in the way do not.
     const hostile = building?.team === 1 && !building.dead;
     const counts = (target !== null && alive(target)) || hostile;
@@ -1854,7 +1874,9 @@ export class Battle {
     const struck = this.infantry.hit(this, at, spec, owner) || counts;
     if (owner.player && struck) this.record.hits[by] = (this.record.hits[by] ?? 0) + 1;
     if (building?.kind === 'relay' && spec.type === 'energy') charge(this, building);
-    if (building) this.damageBuilding(building, damage * (building.kind === 'door' || building.kind === 'gate' ? Math.min(3, spec.siege ?? 1) : spec.siege ?? 1));
+    if (spec.source === 'strike' || spec.source === 'shells') {
+      for (const o of this.arena.buildings) this.damageBuilding(o, razes(o, at, spec.source, damage, spec.blast!));
+    } else if (building) this.damageBuilding(building, damage * (building.kind === 'door' || building.kind === 'gate' ? Math.min(3, spec.siege ?? 1) : spec.siege ?? 1));
     if (spec.shot === 'vortex') {
       this.vortices.push({ x: at.x, y: at.y + 3, z: at.z, left: VORTEX.time, owner });
       this.events.push({ type: 'vortex', at });
@@ -1872,14 +1894,22 @@ export class Battle {
     this.damageUnit(target, section!, damage * shelter(this, target, owner, spec), owner, weapon, spec.keen);
   }
 
+  /** Something blew up beside it, and it cannot tell who was behind it. */
+  startled(u: Unit, at: Vec2): void {
+    if (working(u, 'cloak')) u.flicker = Math.max(u.flicker, 2);
+    if (!u.ai) return;
+    u.ai.alerted = true;
+    if (this.guarded) startle(u, at, null);
+  }
+
   /** Whoever is hit looks for the one who fired, as far as it can tell. A hit also shows through a cloak for a moment. */
   private provoke(u: Unit, owner: Unit, spec: WeaponSpec): void {
     if (owner.team === u.team) return;
     if (working(u, 'cloak')) u.flicker = Math.max(u.flicker, 2);
     if (!u.ai) return;
     u.ai.alerted = true;
-    // A mine or a bomb does not tell who sent it.
     if (!this.guarded) return;
+    // A bomb does not tell who sent it.
     if (spec.source) startle(u, u.mech, null);
     else sting(this, u, owner, spec);
   }
@@ -1904,7 +1934,7 @@ export class Battle {
   }
 
   damageBuilding(b: Building, damage: number): void {
-    if (b.dead) return;
+    if (b.dead || damage <= 0) return;
     b.hp -= damage;
     if (b.hp > 0) return;
     b.hp = 0;
@@ -1912,7 +1942,8 @@ export class Battle {
     this.arena.invalidatePaths();
     this.events.push({ type: 'collapse', building: b });
     if (b.team !== 0) this.disturb(b, 300, 0.5);
-    // Burning fuel sets the wood around it on fire.
+    // Burning fuel hurts whoever stands beside it and sets the wood around it on fire.
+    if (b.kind === 'fuel') burst(this, { x: b.x, y: b.y + 1, z: b.z }, FUEL.radius, FUEL.damage, this.player, null);
     if (b.kind === 'fuel') for (const [x, z] of [[0, 0], [16, 0], [-16, 0], [0, 16], [0, -16]] as const) this.arena.woods?.heat(b.x + x, b.z + z, 1.5);
     // A bridge falls with its pier.
     if (b.kind === 'pier') for (const o of this.arena.buildings) if (o.kind === 'deck' && !o.dead && distance2d(o, b) < 20) this.damageBuilding(o, o.hp);

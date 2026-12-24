@@ -53,7 +53,10 @@ export function autoplay(b: Battle, limit: number, look?: () => void, solve: Sol
       b.player.ai = ai = createAi(() => 0.5, 0.75, 380);
     }
     // In rooms it minds only what is near, not what stands behind three walls; in the dark it runs.
-    ai.sight = b.arena.terrain.indoors(b.player.mech.x, b.player.mech.z, b.player.mech.y) ? (b.dark ? 45 : 120) : /extraction|Get out/.test(b.objectives.find((o) => o.state === 'active' && o.step)?.text ?? '') ? 60 : Object.keys(solve).length ? 170 : 380;
+    const aimed = b.objectives.find((o) => o.state === 'active' && o.step);
+    // On the way to a place far off it does not turn back to those who follow.
+    const passing = /submarine pen/.test(aimed?.text ?? '') && !!aimed?.marker && distance2d(aimed.marker, b.player.mech) > 200;
+    ai.sight = b.arena.terrain.indoors(b.player.mech.x, b.player.mech.z, b.player.mech.y) ? (b.dark ? 45 : 120) : /extraction|Get out/.test(b.objectives.find((o) => o.state === 'active' && o.step)?.text ?? '') || passing ? 60 : Object.keys(solve).length ? 170 : 380;
     if (Object.keys(solve).length) ai.alerted = false;
     const marker = b.objectives.find((o) => o.state === 'active' && !o.bonus && o.marker)?.marker ?? null;
     const aim = b.objectives.find((o) => o.state === 'active' && o.step)?.text ?? '';

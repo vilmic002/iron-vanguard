@@ -187,7 +187,7 @@ describe('built-in abilities', () => {
     expect(list.map((u) => damage(u) > 0 || !alive(u))).toEqual([true, true, false]);
     expect(b.callSupport('mines', { x: 0, z: -150 }, 0)).toBe(true);
     run(b, NO_INPUT, 3);
-    expect(b.mines.length).toBe(9);
+    expect(b.mines.filter((m) => m.team === 0).length).toBe(9);
     expect(b.callSupport('mines', { x: 0, z: -150 }, 0)).toBe(false);
     const u = foe(b, 0, -150);
     run(b, NO_INPUT, 2);

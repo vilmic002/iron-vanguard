@@ -139,7 +139,7 @@ function dustLine(): MissionScript {
 
   return staged([
     {
-      text: 'Copy the gate codes in the listening post', say: 'That listening post has the codes for the gates of their fortress. If they raise the alarm, they change them. Light mechs climb the wall, the others open the gate from the panel outside.',
+      text: 'Copy the gate codes in the listening post', how: 'Get inside and stay at the CODES mark until the bar is full. The panel outside opens the gate.', say: 'That listening post has the codes for the gates of their fortress. If they raise the alarm, they change them. Light mechs climb the wall, the others open the gate from the panel outside.',
       marker: CODES, progress: worked('codes'),
       update(b) {
         if (introduced || !b.crew?.offer(b)) return;
@@ -158,7 +158,7 @@ function dustLine(): MissionScript {
       },
     },
     {
-      text: 'Take three of the five outposts', say: 'Five outposts hold the line. Three are enough, and each one gives you something for the rest of the way: repairs, guns, tanks, eyes or gunships. They are on your map.',
+      text: 'Take three of the five outposts', how: 'Destroy the guards of an outpost, then stand in its middle for a few seconds.', say: 'Five outposts hold the line. Three are enough, and each one gives you something for the rest of the way: repairs, guns, tanks, eyes or gunships. They are on your map.',
       marker: next, progress: () => `${taken.size}/${NEEDED}`, delay: 4,
       begin(b) {
         b.weather = weather({ calm: 95, blow: 38, wait: 80, sight: 130 });
@@ -170,7 +170,7 @@ function dustLine(): MissionScript {
       done: () => taken.size >= NEEDED,
     },
     {
-      text: 'Hold the outpost', say: 'They want it back. Hold your ground until the storm covers us.', marker: (b) => nearest('counter', last)(b), progress: (b) => `${count('counter')(b)}, wave ${Math.min(waves, 2)}/2`, delay: 5,
+      text: 'Hold the outpost', how: 'Two waves. The mark shows the nearest attacker.', say: 'They want it back. Hold your ground until the storm covers us.', marker: (b) => nearest('counter', last)(b), progress: (b) => `${count('counter')(b)}, wave ${Math.min(waves, 2)}/2`, delay: 5,
       update(b) {
         if (waves < 2 && left(b, 'counter') === 0) {
           const angle = b.random() < 0.5 ? 0.5 : -0.5;
@@ -185,7 +185,7 @@ function dustLine(): MissionScript {
       done: (b) => waves === 2 && left(b, 'counter') === 0,
     },
     {
-      text: 'Stop the command convoy', say: 'A command truck is on the eastern road, with an escort. If it reaches the fortress, the garrison will be waiting for you. Tall things fall well across roads.', marker: nearest('truck', EAST), delay: 4,
+      text: 'Stop the command convoy', how: 'Destroy the command truck before it reaches the fortress.', say: 'A command truck is on the eastern road, with an escort. If it reaches the fortress, the garrison will be waiting for you. Tall things fall well across roads.', marker: nearest('truck', EAST), delay: 4,
       begin(b) {
         const list: VehicleId[] = ['scout', 'tank', 'truck', 'warden', 'tank'];
         list.forEach((kind, i) => {
@@ -206,23 +206,23 @@ function dustLine(): MissionScript {
       },
     },
     {
-      text: 'Get into the fortress', say: 'Now the fortress. Panels at the south and west gates, if you have the codes. The eastern wall is cracked. Light mechs can climb in, the cable lifts all but a Colossus, or lead the thing in the sand to their southern wall.', delay: 4,
+      text: 'Get into the fortress', how: 'Gate panel, cracked eastern wall, cable, or over the wall in a light mech.', say: 'Now the fortress. Panels at the south and west gates, if you have the codes. The eastern wall is cracked. Light mechs can climb in, the cable lifts all but a Colossus, or lead the thing in the sand to their southern wall.', delay: 4,
       marker: (b) => (codes || !intact(b, 'breach').length ? { x: FORTRESS.x, z: FORTRESS.z + 100 } : { x: 215, z: -706 }),
       done: (b) => inside(b, FORTRESS),
     },
     {
-      text: 'Copy the war plans in the citadel', say: 'You are in. The plans are in the citadel, in front of the keep. Its gate has a panel in the yard.', marker: PLANS, progress: worked('plans'),
+      text: 'Copy the war plans in the citadel', how: 'A panel in the yard opens the citadel. Stay at the PLANS mark until the bar is full.', say: 'You are in. The plans are in the citadel, in front of the keep. Its gate has a panel in the yard.', marker: PLANS, progress: worked('plans'),
       begin(b) {
         b.site('plans').open = true;
       },
       done: (b) => b.site('plans').done,
     },
     {
-      text: 'Bring down the keep', say: 'That is all of it. Now bring down the keep. Breaching rounds are made for this.', marker: PLANS, progress: (b) => `${Math.round(((intact(b, 'keep')[0]?.hp ?? 0) / 620) * 100)} %`, delay: 1,
+      text: 'Bring down the keep', how: 'Fire at the building itself. Ammunition: BREACHING. An air strike takes about half of it.', say: 'That is all of it. Now bring down the keep. Breaching rounds are made for this.', marker: PLANS, progress: (b) => `${Math.round(((intact(b, 'keep')[0]?.hp ?? 0) / 620) * 100)} %`, delay: 1,
       done: (b) => intact(b, 'keep').length === 0,
     },
     {
-      text: 'Destroy the fortress commander', say: 'Their commander is coming down to you in person. A Colossus. Use the walls.', marker: nearest('boss', FORTRESS), delay: 2,
+      text: 'Destroy the fortress commander', how: 'A Colossus, slow to turn. Keep a wall between you while you reload.', say: 'Their commander is coming down to you in person. A Colossus. Use the walls.', marker: nearest('boss', FORTRESS), delay: 2,
       begin(b) {
         const boss = b.addMech(1, variant('kolos', {}, 0.8), { x: 40, z: -600 }, { skill: 0.5, sight: 2000, tag: 'boss', name: 'Commander' });
         boss.ai!.zone = { west: -300, east: 300, north: -890, south: -420 };
@@ -232,7 +232,7 @@ function dustLine(): MissionScript {
       done: (b) => left(b, 'boss') === 0,
     },
     {
-      text: 'Get to the extraction point in the west', say: 'He is down. The whole desert is awake now, so do not fight it. Go west through the storm.', marker: HOME,
+      text: 'Get to the extraction point in the west', how: 'Leave the fight. Go to the mark.', say: 'He is down. The whole desert is awake now, so do not fight it. Go west through the storm.', marker: HOME,
       begin(b) {
         b.weather = { ...weather({ calm: 0, blow: 9999, wait: 0, sight: 150 }), force: b.weather?.force ?? 0 };
         party(b, ['scout', 'scout', 'drone', 'drone'], { x: 20, z: -480 }, 'chase');
@@ -253,6 +253,9 @@ function dustLine(): MissionScript {
       wire(b);
       b.addCrew();
       b.beast = new Beast({ x: 60, z: -160 }, 'sand', loose(b.arena.terrain));
+      // Across the road to the motor pool, and across the western road to the fortress
+      b.fields.lay(b, { x: 105, z: 530, yaw: -0.98, long: 28, wide: 40 });
+      b.fields.lay(b, { x: -205, z: -528, yaw: -0.83, long: 28, wide: 40 });
       b.addSite('codes', 'CODES', CODES, 9);
       for (const o of OUTPOSTS) b.addSite(o.id, o.name.toUpperCase(), o, 6, false);
       b.addSite('plans', 'PLANS', PLANS, 14, false);

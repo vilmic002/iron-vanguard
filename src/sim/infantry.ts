@@ -111,11 +111,11 @@ export class Infantry {
   }
 
   /** Something struck the ground, a wall or a machine: whoever is near falls. Returns whether anybody did. */
-  hit(b: Battle, at: Vec3, spec: WeaponSpec, owner: Unit): boolean {
+  hit(b: Battle, at: Vec3, spec: WeaponSpec, owner: Unit, everybody = false): boolean {
     let struck = false;
     const radius = Math.max(SPLASH[spec.shot], (spec.blast ?? 0) * 1.1);
     for (const s of this.squads) {
-      if (s.team === owner.team || s.aboard || Math.hypot(s.x - at.x, s.z - at.z) > radius + 45) continue;
+      if ((s.team === owner.team && !everybody) || s.aboard || Math.hypot(s.x - at.x, s.z - at.z) > radius + 45) continue;
       const fallen = s.soldiers.filter((p) => p.down === null && Math.hypot(p.x - at.x, p.z - at.z) < radius && Math.abs(p.y + 1 - at.y) < radius + 2);
       this.fell(b, s, fallen, at, owner, spec.shot === 'bullet' || spec.shot === 'laser' ? 1.5 : 7);
       this.scare(b, s, at, owner);

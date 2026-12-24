@@ -6,12 +6,15 @@ import {
 import { DECOY, SMOKE } from '../sim/abilities';
 import type { Building } from '../sim/arena';
 import type { BattleEvent, Projectile } from '../sim/battle';
+import type { Mine } from '../sim/minefield';
 import { alive, condition, sectionAlive, torsoPoint, type Unit } from '../sim/unit';
 import { along, distance2d, towards, type Vec2, type Vec3 } from '../sim/vec';
 import type { WeaponSpec } from '../sim/weapons';
 import { PLOT, strength, type Woods } from '../sim/woods';
 
 const BEAM_LIFE = 0.42;
+/** Mines and decoys that are drawn at once */
+const MINED = 120;
 /**
  * Forest fire: sprites of flames and smoke at most, and what each burning plot gives off per second.
  * Smoke is what costs most, because many large sprites lie over each other. Fewer and larger ones look nearly the same from afar.
@@ -187,7 +190,7 @@ export class Effects {
     };
     this.shells = pool(new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ toneMapped: false }), 160));
     this.debris = pool(new InstancedMesh(new IcosahedronGeometry(1, 0), new MeshStandardMaterial({ roughness: 0.9, flatShading: true }), 120));
-    this.mined = pool(new InstancedMesh(new CylinderGeometry(0.75, 1, 0.45, 10), new MeshStandardMaterial({ roughness: 0.6 }), 48));
+    this.mined = pool(new InstancedMesh(new CylinderGeometry(0.75, 1, 0.45, 10), new MeshStandardMaterial({ roughness: 0.6 }), MINED));
     this.group.add(this.smoke.mesh, this.fire.mesh, this.shells, this.debris, this.mined);
     for (let i = 0; i < 36; i++) {
       const make = () => {
@@ -274,9 +277,12 @@ export class Effects {
           this.muzzle(e.spec, e.from, e.to);
           break;
         case 'impact':
-          this.hit(e.spec, e.at, e.target !== null, e.building !== null);
+          this.hit(e.spec, e.at, e.target !== null, e.building !== null, e.owner.mech);
           // Splinters
           if (e.tree && Math.random() < e.spec.damage / 6) this.scatter(e.at, 2, 0.2, 6);
+          break;
+        case 'mine':
+          this.explosion(e.at, 1.15, true);
           break;
         case 'aiming':
           // A thin red line, so that there is time to step aside or to shoot first
@@ -636,21 +642,30 @@ export class Effects {
   }
 
   /** Mines on the ground, each with a blinking light, and decoys. */
-  mines(list: readonly (Vec3 & { age: number })[], decoys: readonly (Vec3 & { age: number })[]): void {
+  mines(all: readonly Mine[], decoys: readonly (Vec3 & { age: number })[], eye: Vec2, seen: number): void {
     const { o } = this;
-    const n = Math.min(48, list.length);
+    // From farther away they are too small to be seen.
+    const list = all.filter((m) => m.team === 0 || Math.hypot(m.x - eye.x, m.z - eye.z) < seen * 1.6);
+    const n = Math.min(MINED - 8, list.length);
     for (let i = 0; i < n; i++) {
       const m = list[i]!;
       const fall = Math.max(0, 1 - m.age * 2.5) ** 2 * 20;
-      o.position.set(m.x, m.y + 0.25 + fall, m.z);
+      o.position.set(m.x, m.y + (m.team === 0 ? 0.25 : 0.12) + fall, m.z);
       o.rotation.set(0, i, 0);
       o.scale.setScalar(1);
       o.updateMatrix();
       this.mined.setMatrixAt(i, o.matrix);
       this.mined.setColorAt(i, this.color.set(0x4a4c40));
-      if (m.age > 1.2 && (m.age + i * 0.13) % 1 < 0.06) this.emit(this.fire, { x: m.x, y: m.y + 0.8, z: m.z }, 1, { color: 0xff3020, power: 1.8, size: 1.3, speed: 0, life: 0.22, scatter: 0 });
+      if (m.age <= 1.2) continue;
+      if (m.team === 0) {
+        if ((m.age + i * 0.13) % 1 < 0.06) this.emit(this.fire, { x: m.x, y: m.y + 0.8, z: m.z }, 1, { color: 0xff3020, power: 1.8, size: 1.3, speed: 0, life: 0.22, scatter: 0 });
+        continue;
+      }
+      // Those of the enemy give only a faint sign now and then.
+      const d = Math.hypot(m.x - eye.x, m.z - eye.z);
+      if (d < seen && (m.age + m.x * 0.37) % 1.6 < 0.05) this.emit(this.fire, { x: m.x, y: m.y + 0.7, z: m.z }, 1, { color: 0xff3828, power: 1.1 * (1 - (d / seen) * 0.6), size: 0.7 + d * 0.006, speed: 0, life: 0.3, scatter: 0 });
     }
-    const boxes = Math.min(48 - n, decoys.length);
+    const boxes = Math.min(MINED - n, decoys.length);
     for (let i = 0; i < boxes; i++) {
       const d = decoys[i]!;
       o.position.set(d.x, d.y + 0.6, d.z);
@@ -684,7 +699,22 @@ export class Effects {
     this.beam(point(a), point(b), heavy ? 0xffa030 : 0xffc860, heavy ? 0.34 : 0.17, heavy ? 0.08 : 0.06);
   }
 
-  private hit(w: WeaponSpec, at: Vec3, metal: boolean, building: boolean): void {
+  /** Now and then a round glances off and flies on somewhere else. */
+  private ricochet(at: Vec3, from: Vec2, chance: number): void {
+    if (Math.random() > chance) return;
+    const l = Math.hypot(at.x - from.x, at.z - from.z) || 1;
+    const [x, z] = [(at.x - from.x) / l + spread(1.1), (at.z - from.z) / l + spread(1.1)];
+    this.beam(at, { x: at.x + x * 14, y: at.y + between(2, 11), z: at.z + z * 14 }, 0xffc050, 0.08, 0.09);
+  }
+
+  /** Splinters that fly on through the target, away from the shooter. */
+  private spray(at: Vec3, from: Vec2, count: number, color: number, speed: number): void {
+    const l = Math.hypot(at.x - from.x, at.z - from.z) || 1;
+    const [x, z] = [(at.x - from.x) / l, (at.z - from.z) / l];
+    this.emit(this.fire, at, count, { color, power: 2.2, size: 0.55, speed: speed * 0.28, life: 0.55, gravity: 14, drag: 0.7, lift: speed * 0.12, scatter: 0.2 }, { x: x * speed, z: z * speed });
+  }
+
+  private hit(w: WeaponSpec, at: Vec3, metal: boolean, building: boolean, from: Vec2): void {
     const level = w.level ?? 1;
     switch (w.shot) {
       case 'beam':
@@ -757,23 +787,47 @@ export class Effects {
         if (metal) {
           this.sparks(at, w.size > 1 ? 5 : 2);
           this.emit(this.fire, at, 1, { color: 0xffd890, power: 2, size: w.size > 1 ? 2.1 : 1.1, speed: 0, life: 0.09 });
-        } else if (building) this.sparks(at, 2);
-        else if (w.size > 1 || Math.random() < 0.4) this.emit(this.smoke, at, 1, { color: this.dust, size: 0.7, speed: 1, life: 0.5, growth: 2, lift: 2, alpha: 0.5 });
+          this.ricochet(at, from, w.size > 1 ? 0.3 : 0.15);
+        } else if (building) {
+          this.sparks(at, 2);
+          this.ricochet(at, from, 0.12);
+        } else if (w.size > 1 || Math.random() < 0.6) this.emit(this.smoke, at, 1, { color: this.dust, size: w.size > 1 ? 1.1 : 0.8, speed: 0.6, life: 0.75, growth: 2.2, lift: w.size > 1 ? 7 : 5, alpha: 0.6, scatter: 0.1 });
         return;
       case 'laser':
       case 'pulse':
-        this.emit(this.fire, at, 2, { color: 0xffa050, power: 1.8, size: 1.5 + w.size * 0.5, speed: 1, life: 0.28 });
-        this.sparks(at, metal ? 10 : 4);
-        this.flash(at, 0xffa060, 130 * w.size, 0.2);
-        this.emit(this.smoke, at, 2, { color: 0x4a4540, size: 1.2, speed: 1.2, life: 1.4, growth: 1.8, lift: 1.5, alpha: 0.5 });
+        {
+          // A white hot point, drops of molten metal and a puff of vapour, all of them after the strength of the laser
+          const k = Math.min(1.4, w.damage / 10);
+          this.emit(this.fire, at, 1, { color: 0xfff4e0, power: 2.6, size: 1.2 + k * 2.2, speed: 0, life: 0.13, scatter: 0 });
+          this.emit(this.fire, at, 2, { color: 0xffa050, power: 1.8, size: 1.3 + k * 1.3, speed: 1 + k * 2, life: 0.32, growth: 1 + k * 2 });
+          this.sparks(at, Math.round((metal ? 5 : 2) + k * 5));
+          this.emit(this.fire, at, Math.round(2 + k * 6), { color: 0xff8a30, power: 2, size: 0.6 + k * 0.25, speed: 6 + k * 4, life: 0.8, lift: 4, gravity: 20, drag: 0.3, scatter: 0.2 });
+          this.flash(at, 0xffa060, 90 + 260 * k, 0.16 + k * 0.1);
+          this.emit(this.smoke, at, k > 0.6 ? 3 : 1, { color: 0x8a8580, size: 0.9 + k, speed: 1.5 + k * 2, life: 1 + k * 0.5, growth: 2.4, lift: 2.5, alpha: 0.42 });
+        }
         return;
       case 'plasma':
         this.flash(at, 0x60a8ff, 700, 0.3);
         this.emit(this.fire, at, 8, { color: 0x4a98ff, power: 2, size: 3.4, speed: 6, life: 0.4, growth: 3 });
         this.sparks(at, 12, 0x90c8ff);
         return;
+      case 'slug': {
+        // It goes right through: a short flash and a long spray, no ball of fire
+        const k = w.damage / 25;
+        this.flash(at, 0xd0e4ff, 420 * k, 0.18);
+        this.emit(this.fire, at, 1, { color: 0xeaf4ff, power: 2.6, size: 2.6 + k * 1.4, speed: 0, life: 0.1, scatter: 0 });
+        this.spray(at, from, Math.round(9 + k * 9), metal || building ? 0xffd8a0 : 0xffb070, 24 + k * 10);
+        this.emit(this.smoke, at, 3, { color: metal || building ? 0x55504a : this.dust, size: 1.3 + k * 0.5, speed: 3, life: 1.2, growth: 2.6, lift: metal || building ? 2 : 8, alpha: 0.55 });
+        if (!metal) this.scatter(at, 3, 0.25, 9);
+        return;
+      }
       default:
-        this.explosion(at, w.shot === 'shell' ? 0.35 + w.size * 0.22 : w.shot === 'slug' ? 1 : 0.42, w.shot !== 'guided' || Math.random() < 0.5);
+        if (w.shot === 'shell' && w.damage > 12) {
+          // The heavy cannon tears up earth and plates.
+          this.scatter(at, metal ? 4 : 8, 0.4, 11);
+          if (!metal) this.emit(this.smoke, at, 5, { color: building ? 0x8a8278 : this.dust, size: 2.2, speed: 3, life: 1.7, growth: 3, lift: 11, alpha: 0.65 });
+        }
+        this.explosion(at, w.shot === 'shell' ? 0.35 + w.size * 0.22 + (w.damage > 12 ? 0.3 : 0) : 0.42, w.shot !== 'guided' || Math.random() < 0.5);
         if (!metal) this.emit(this.smoke, at, 2, { color: building ? 0x8a8278 : this.dust, size: 1.5, speed: 3, life: 1.3, growth: 2.6, lift: 4, alpha: 0.6 });
     }
   }

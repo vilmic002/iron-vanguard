@@ -12,8 +12,11 @@ import { GEAR, SHIELD } from '../sim/loadout';
 import { groupLabel, setLabel, usesRightBumper } from '../input/layout';
 import { GROUPS, SET_NAMES, buttonOf } from '../sim/sets';
 import { TOOLS, supportsOf, toolState, toolsOf, type ToolId } from '../sim/tools';
+import { toolSign } from './toolsigns';
 import { spoke } from './wheel';
 import { Drone, ring } from './Drone';
+import { chosen, paintLog, type LogView } from './MissionLog';
+import { chapters, lasts } from '../sim/journal';
 import { paintCommand } from './CommandView';
 import type { CommandView } from './command';
 import { AMMO } from '../sim/ammo';
@@ -92,7 +95,7 @@ export interface HudState {
   /** The reticle follows the cabin in shape and colour; otherwise it is the green wheel in every mech */
   ownReticle: boolean;
   /** The map covers the screen and the battle waits. */
-  map: boolean;
+  map: LogView | null;
   /** The open tool wheel and the tool that is pointed at */
   wheel: { tool: ToolId } | null;
   /** Place and kind of support that is being aimed from above */
@@ -142,7 +145,9 @@ export class Hud {
   w = 0;
   h = 0;
   inset = { left: 0, right: 0, top: 0, bottom: 0 };
-  private messages: { text: string; age: number }[] = [];
+  /** What to do about the new goal, shown once the radio is silent */
+  private hint = { text: '', age: 0 };
+  private messages: { text: string; age: number; life: number }[] = [];
   private hits: { angle: number; age: number }[] = [];
   /** Where somebody takes aim with a rocket launcher */
   private aims: { angle: number; age: number }[] = [];
@@ -163,6 +168,8 @@ export class Hud {
   picture: Rect | null = null;
   private flash = 0;
   private time = 0;
+  /** Seconds since the last picture */
+  private step = 0;
   private news = 9;
   /** Announcement of a new main goal */
   private stage = { step: 0, steps: 0, text: '', age: 99 };
@@ -205,6 +212,7 @@ export class Hud {
 
   reset(): void {
     this.messages = [];
+    this.hint.text = '';
     this.hits = [];
     this.aims = [];
     this.flash = 0;
@@ -216,9 +224,9 @@ export class Hud {
 
   handle(events: readonly BattleEvent[], player: Unit): void {
     for (const e of events) {
-      if (e.type === 'radio') this.messages = [...this.messages.slice(-1), { text: t(e.text), age: 0 }];
+      if (e.type === 'radio') this.messages = [...this.messages.slice(-1), { text: t(e.text), age: 0, life: lasts(t(e.text)) }];
       else if (e.type === 'objective') this.news = 0;
-      else if (e.type === 'stage') this.stage = { step: e.step, steps: e.steps, text: e.text, age: 0 };
+      else if (e.type === 'stage') (this.stage = { step: e.step, steps: e.steps, text: e.text, age: 0 }), (this.hint = { text: e.how ?? '', age: 0 });
       else if (e.type === 'fallen' && e.wiped && e.by.player) this.say('SQUAD WIPED OUT', '#fff');
       else if (e.type === 'spotted') this.say('SPOTTED', RED);
       else if (e.type === 'alarm') this.say('ALARM', RED);
@@ -268,10 +276,11 @@ export class Hud {
   draw(s: HudState, dt: number): void {
     const { c, w, h } = this;
     this.time += dt;
+    this.step = dt;
     this.clear();
     if (w === 0) return;
     for (const m of this.messages) m.age += dt;
-    this.messages = this.messages.filter((m) => m.age < 6.5);
+    this.messages = this.messages.filter((m) => m.age < m.life);
     for (const m of this.hits) m.age += dt;
     this.hits = this.hits.filter((m) => m.age < 1.2);
     for (const m of this.aims) m.age += dt;
@@ -298,7 +307,7 @@ export class Hud {
       return;
     }
     if (s.map) {
-      this.map(s);
+      this.map(s, s.map);
       return;
     }
     if (s.command) {
@@ -609,7 +618,9 @@ export class Hud {
       c.fillStyle = s.team === 0 ? BLUE : RED;
       for (const [i, j] of [[0, -1.6], [-1.6, 1], [1.6, 1]] as const) c.fillRect(x + i - 0.6, y + j - 0.6, 1.2, 1.2);
     }
+    // Only those that the player has called himself: nobody knows where the enemy has laid his.
     for (const m of b.mines) {
+      if (m.team === 1) continue;
       const [x, y, near] = spot(m);
       c.fillStyle = '#fff';
       if (near) c.fillRect(x - 0.8, y - 0.8, 1.6, 1.6);
@@ -783,9 +794,10 @@ export class Hud {
       c.strokeStyle = on ? AMBER : color;
       c.lineWidth = on ? 2.5 : 1;
       c.strokeRect(bx - 66, by - 19, 132, 38);
-      this.text(TOOLS[id].name, bx - 59, by - 8, 10.5, on ? AMBER : '#fff', 'left', true);
-      this.text(text, bx - 59, by + 7, 9.5, color);
-      if (level < 1) this.bar(bx - 6, by + 5, 64, 4, level, color);
+      toolSign(c, id, bx - 48, by, 25, on ? AMBER : color);
+      this.text(TOOLS[id].name, bx - 31, by - 8, 10, on ? AMBER : '#fff', 'left', true);
+      this.text(text, bx - 31, by + 7, 9.5, color);
+      if (level < 1) this.bar(bx + 12, by + 5, 48, 4, level, color);
     });
     const { name, text } = TOOLS[chosen];
     c.fillStyle = 'rgba(2,14,9,.8)';
@@ -980,7 +992,8 @@ export class Hud {
 
     const ready = b.supportReady(aim.kind);
     const hit = b.inSupport(aim.kind, aim, aim.line);
-    const color = !ready ? '#9aa39c' : hit.length ? RED : AMBER;
+    const razed = b.razed(aim.kind, aim, aim.line);
+    const color = !ready ? '#9aa39c' : hit.length || razed.some((e) => e.falls) ? RED : AMBER;
     const fill = !ready ? 'rgba(150,160,150,.12)' : hit.length ? 'rgba(255,60,40,.2)' : 'rgba(255,192,74,.14)';
     const [sin, cos] = [Math.sin(aim.line), Math.cos(aim.line)];
     if (aim.kind === 'strike') {
@@ -1001,7 +1014,20 @@ export class Hud {
       const r = aim.kind === 'mines' ? MINES.radius : BARRAGE.spread;
       path(ring(aim, r), color, 2, true, fill);
       path(ring(aim, r * (0.3 + 0.7 * ((this.time * 0.7) % 1))), color, 1);
-      for (let i = 0; i < 9; i++) path(ring({ x: aim.x + Math.cos(i * 2.4) * r * Math.sqrt((i + 0.4) / 9), z: aim.z + Math.sin(i * 2.4) * r * Math.sqrt((i + 0.4) / 9) }, 1.1, 6), color, 1.2);
+      for (let i = 0; i < 9; i++) {
+        const p = { x: aim.x + Math.cos(i * 2.4) * r * Math.sqrt((i + 0.4) / 9), z: aim.z + Math.sin(i * 2.4) * r * Math.sqrt((i + 0.4) / 9) };
+        path(ring(p, aim.kind === 'mines' ? 1.9 : 1.1, 6), color, 1.2, true, aim.kind === 'mines' ? color : '');
+        // Horns, as on the pictogram: these lie and wait
+        if (aim.kind === 'mines') for (let k = 0; k < 6; k++) path([{ x: p.x + Math.cos(k * 1.05) * 2, z: p.z + Math.sin(k * 1.05) * 2 }, { x: p.x + Math.cos(k * 1.05) * 3.4, z: p.z + Math.sin(k * 1.05) * 3.4 }], color, 1.6, false);
+      }
+    }
+
+    // Buildings of the enemy that it would hit
+    for (const { building: o, falls } of razed) {
+      const [cw, sw, cd, sd] = [(o.w / 2) * o.cos, (o.w / 2) * o.sin, (o.d / 2) * o.sin, (o.d / 2) * o.cos];
+      path([[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([i, j]) => ({ x: o.x + i! * cw + j! * cd, z: o.z - i! * sw + j! * sd })), falls ? '#fff' : AMBER, falls ? 2.4 : 1.6, true, falls ? 'rgba(255,60,40,.3)' : '');
+      const at = drone.ground(o, o.h);
+      if (at) this.text(`${t(o.name)} · ${t(falls ? 'DESTROYED' : 'DAMAGED')}`, at[0], at[1] - 6, 8.5, falls ? '#fff' : AMBER, 'center', falls);
     }
 
     // Everybody who is known, in a box with name and distance
@@ -1021,27 +1047,28 @@ export class Hud {
     if (Math.sin(this.time * 5) > 0) this.text('●', left + 64, high + 14, 10, RED);
     drone.compass(aim.view, left + 10, high + 29, GREEN);
 
-    const wide = 186;
+    const wide = 206;
     s.supports.forEach((kind, i) => {
       const at = x + (i - (s.supports.length - 1) / 2) * (wide + 8) - wide / 2;
       const on = kind === aim.kind;
       c.fillStyle = on ? 'rgba(180,140,20,.8)' : GLASS;
       c.fillRect(at, high, wide, 34);
-      this.text(SUPPORT[kind].name, at + 8, high + 11, 10.5, on ? '#fff' : GREEN, 'left', true);
+      toolSign(c, kind, at + 17, high + 17, 24, on ? '#fff' : GREEN);
+      this.text(SUPPORT[kind].name, at + 34, high + 11, 10.5, on ? '#fff' : GREEN, 'left', true);
       const { kit } = b;
       const wait = kind === 'shells' ? (1 - kit.special) * SPECIALS.kondor.reload : kit.support ? 0 : SUPPORT_CHARGES.reload - kit.supportTimer;
       this.text(wait > 0 ? `${Math.ceil(wait)} s` : kind === 'shells' ? '1×' : `${kit.support}×`, at + wide - 8, high + 11, 10, wait > 0 ? AMBER : '#fff', 'right', true);
-      this.text(SUPPORT[kind].text, at + 8, high + 25, 8.5, on ? '#ffeec0' : DIM);
+      this.text(SUPPORT[kind].text, at + 34, high + 25, 8, on ? '#ffeec0' : DIM);
     });
     const keys: [string, string][] = aim.drawing
       ? [['RT', 'let go: call the strike'], ['L', 'draw the direction'], ['B', 'cancel']]
-      : [['RT', aim.kind === 'strike' ? 'hold and draw the line' : 'call'], ...(aim.kind === 'strike' ? [['A', 'call along the view'] as [string, string]] : []), ['L', 'move'], ['R', 'turn, zoom'], ['X', 'next enemy'], ['← →', 'kind'], ['B', 'back']];
+      : [['RT', aim.kind === 'strike' ? 'hold and draw the line' : aim.kind === 'mines' ? 'lay the mines' : 'call'], ...(aim.kind === 'strike' ? [['A', 'call along the view'] as [string, string]] : []), ['L', 'move'], ['R', 'turn, zoom'], ['X', 'next enemy'], ['← →', 'kind'], ['B', 'back']];
     drone.keys(keys);
     if (this.notice.age < 1.5) this.text(this.notice.text, x, y - 60, 11, this.notice.color, 'center', true);
   }
 
   /** The whole battlefield while the battle waits. */
-  private map({ battle: b }: HudState): void {
+  private map({ battle: b }: HudState, log: LogView): void {
     const { c, w, h } = this;
     c.fillStyle = 'rgba(3,8,6,.9)';
     c.fillRect(0, 0, w, h);
@@ -1063,6 +1090,17 @@ export class Hud {
       const pulse = 8 + Math.sin(performance.now() / 260) * 2;
       c.strokeRect(x - pulse, y - pulse, pulse * 2, pulse * 2);
       this.text(`${Math.round(distance2d(player.mech, o.marker))} m`, x, y + 17, 9.5, color, 'center', true);
+    }
+    // Where the goal lies that is highlighted in the log
+    const goals = chapters(b);
+    const goal = log.tab === 'goals' ? goals[chosen(goals, log)] : null;
+    if (goal?.marker) {
+      const [x, y] = spot(goal.marker);
+      c.strokeStyle = '#fff';
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.arc(x, y, 15, 0, 7);
+      c.stroke();
     }
     // Places where somebody could do something, with their names
     for (const s of b.sites) {
@@ -1111,12 +1149,12 @@ export class Hud {
     }
     this.text('N', left + size / 2, 21, 10, '#fff', 'center', true);
     const x = this.inset.left + 14;
-    this.text('TACTICAL MAP', x, 26, 16, GREEN, 'left', true);
-    this.text('The battle waits. View or B closes the map', x, 44, 9.5, DIM);
-    this.objectives({ x: x - 6, y: 66, w: left - x - 8, h: h - 120 }, b);
+    this.text('MISSION LOG', x, 21, 14, GREEN, 'left', true);
+    this.text(`↑↓ ${t('read')} · B ${t('close')}`, left - 16, 21, 9.5, DIM, 'right');
+    paintLog(this, b, log, { x: x - 4, y: 36, w: left - x - 12, h: h - 36 - 46 - this.inset.bottom * 0.4 }, FONT);
     const known = b.contacts.list.length;
-    this.text(t('{0} enemies known, {1} marked', known, b.contacts.list.filter((k) => k.marked).length), x, h - 34, 10, RED);
-    this.text('Scan (hold D-pad ↑) and mark them (tap) to see more', x, h - 18, 9, DIM);
+    this.text(t('{0} enemies known, {1} marked', known, b.contacts.list.filter((k) => k.marked).length), x, h - 26 - this.inset.bottom * 0.4, 10, RED);
+    this.text('Scan (hold D-pad ↑) and mark them (tap) to see more', x, h - 12 - this.inset.bottom * 0.4, 9, DIM);
   }
 
   private objectives(r: Rect, b: Battle): void {
@@ -1132,6 +1170,7 @@ export class Hud {
       }
       r = { ...r, y: r.y + 6, h: r.h - 6 };
     }
+    let hints = true;
     let list = [...b.objectives].sort((p, q) => rank(p) - rank(q));
     let size = 10.5;
     let rows: { text: string; color: string; gap: number }[] = [];
@@ -1152,10 +1191,22 @@ export class Hud {
           line += ` ${word}`;
         }
         rows.push({ text: line, color, gap });
+        if (!hints || o !== main || !o.how) continue;
+        // What to do about it, in a few words; the first to go when there is little room
+        line = ' ';
+        for (const word of t(o.how).split(' ')) {
+          if (c.measureText(`${line} ${word}`).width > r.w - 12) {
+            rows.push({ text: line, color: PALE, gap: 0 });
+            line = ' ';
+          }
+          line += ` ${word}`;
+        }
+        rows.push({ text: line, color: PALE, gap: 0 });
       }
       const tall = rows.reduce((sum, v) => sum + size * 1.18 + v.gap, 0);
       if (tall + size * 0.4 <= r.h) break;
-      if (size > 7) size -= 0.5;
+      if (hints && size <= 8.5) [hints, size] = [false, 10.5];
+      else if (size > 7) size -= 0.5;
       else if (list.some((o) => o.state === 'done')) {
         list = list.filter((o) => o.state !== 'done');
         size = 10.5;
@@ -1630,8 +1681,12 @@ export class Hud {
       c.globalAlpha = 1;
       y += 45;
     }
-    for (const m of this.messages) {
-      c.globalAlpha = Math.min(1, (6.5 - m.age) * 1.5);
+    // Its time runs only while it can be read.
+    const { hint } = this;
+    if (hint.text && !this.messages.length && age >= 5 && (hint.age += this.step) > 7) hint.text = '';
+    const said = this.messages.length || !hint.text || age < 5 ? this.messages : [{ text: t(hint.text), age: hint.age, life: 7 }];
+    for (const m of said) {
+      c.globalAlpha = Math.min(1, (m.life - m.age) * 1.5);
       c.font = `11px ${FONT}`;
       // Two lines when the message would run under the target panel.
       const space = Math.min(above ? 480 : 330, (w / 2 - Math.max(this.inset.left, this.inset.right) - (above ? 175 : 200)) * 2);

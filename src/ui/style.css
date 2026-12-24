@@ -33,7 +33,7 @@ html, body {
 }
 #menu.none { pointer-events: none; }
 #menu::before { content: ""; position: absolute; inset: -90px; z-index: -1; pointer-events: none; }
-#menu.missions::before, #menu.brief::before, #menu.settings::before, #menu.controls::before, #menu.test::before { background: rgba(4,9,7,.84); }
+#menu.missions::before, #menu.brief::before, #menu.settings::before, #menu.controls::before, #menu.test::before, #menu.log::before { background: rgba(4,9,7,.84); }
 #menu.pause::before, #menu.result::before, #menu.over::before { background: rgba(4,9,7,.88); }
 #menu.loading::before { background: #050807; }
 #menu.title::before { background: linear-gradient(90deg, rgba(4,9,7,.92) 90px, rgba(4,9,7,.62) 330px, transparent 480px); }
@@ -163,6 +163,10 @@ q { quotes: none; font-style: normal; } q.energy { color: var(--energy); } q.bal
 .result .sheet, .test .sheet { position: absolute; inset: 40px 0 84px; justify-content: space-between; } .test .sheet { bottom: 36px; } .two { display: flex; gap: 40px; align-items: flex-start; }
 table { border-spacing: 0; } th { text-align: left; font-weight: 500; color: var(--dim); padding: 1px 16px 1px 0; white-space: nowrap; } td { padding: 1px 0; } .pay { font-size: 17px; } .pay td { text-align: right; color: #fff; font-weight: 600; } .pay tr:last-child * { color: var(--amber); border-top: 1px solid var(--line); }
 .guns td { text-align: right; padding-left: 16px; color: #fff; } .guns tr:first-child td { color: var(--dim); font-size: 12px; } .guns { font-size: 14.5px; line-height: 1.2; } .test .guns { font-size: 13px; line-height: 1.05; } .guns td.bad { color: #ff7a5a; } .test ul { padding-left: 16px !important; font-size: 13px; line-height: 1.2; }
+.chronicle { position: absolute; inset: 40px 0 38px; display: grid; grid-template-columns: 290px 1fr; gap: 10px; } .chronicle .goals { display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+.goal { flex: 0 1 26px; min-height: 0; padding: 0 8px 0 22px; position: relative; text-align: left; font: inherit; font-size: 13px; line-height: 1.1; color: var(--text, #d9efe1); background: var(--plate); border: 1px solid transparent; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.goal.on { border-color: #ffc04a; background: rgba(120,92,14,.5); } .goal::before { content: "✓"; position: absolute; left: 7px; color: #74e6a0; } .goal.failed::before { content: "✕"; color: #ff5a44; } .goal.active::before { content: "▶"; font-size: 10px; color: #ffc04a; } .goal.ahead::before { content: "·"; } .goal.ahead { color: var(--dim); } .goal.bonus { color: #9ad4ff; }
+.chronicle .detail { background: var(--plate); border: 1px solid var(--line); padding: 8px 12px; overflow: hidden; font-size: 13px; line-height: 1.22; } .chronicle .detail h3 { font-size: 17px; } #menu .chronicle .detail p { margin: 7px 0 0; } .chronicle .detail b { color: #ffc04a; font-weight: 500; }
 .small { color: var(--dim); font-size: 13px; } .choices { position: absolute; inset: auto 0 38px; display: flex; gap: 8px; } .choices .b { flex: 1; text-align: center; }
 .pause .hero { left: 257px; } .pause .hero h2, .pause .hero { text-align: center; } .pause .hero { justify-content: center; gap: 14px; }
 .loading .photo { position: absolute; inset: -90px; } .loading .hero { inset: auto auto 24px 0; gap: 4px; } .loading .hero h2 { font-size: 40px; }

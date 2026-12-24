@@ -57,7 +57,7 @@ export function figures(id: WeaponId | null, now: WeaponId | null): string {
 }
 
 /** Line drawings of what has no model of its own, in a square of 24 */
-const ICONS: Record<ModuleId | GearId, string> = {
+export const ICONS: Record<ModuleId | GearId, string> = {
   radar: '<path d="M12 21V12M12 12l5-5M7 21h10"/><path d="M4 12a8 8 0 0 1 16 0M8 12a4 4 0 0 1 4-4"/>',
   computer: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
   jammer: '<path d="M3 12c2-6 4-6 6 0s4 6 6 0 4-6 6 0"/><path d="M4 4l16 16"/>',

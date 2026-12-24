@@ -26,15 +26,15 @@ export const FLARES = { count: 2, reload: 20, pack: 4, packReload: 11, time: 1.5
 /** Help from above, aimed in a view from the sky. */
 export type SupportId = 'strike' | 'mines' | 'shells';
 export const SUPPORT = {
-  strike: { name: 'AIR STRIKE', label: 'Air strike', text: 'Eight bombs in a line', delay: 2.4 },
-  mines: { name: 'MINEFIELD', label: 'Mines', text: 'Nine mines wait for three minutes', delay: 1 },
+  strike: { name: 'AIR STRIKE', label: 'Air strike', text: 'Eight bombs in a line, at once', delay: 2.4 },
+  mines: { name: 'MINEFIELD', label: 'Mines', text: 'Nine mines wait until somebody steps on them', delay: 1 },
   shells: { name: 'BARRAGE', label: 'Barrage', text: 'Nine shells on one place', delay: 0 },
 } as const;
 export const SUPPORT_CHARGES = { count: 2, reload: 50, range: 520 } as const;
 /** Bombs of a strike fall along a line of this length. */
 export const BOMBS = { count: 8, spacing: 13, gap: 0.11, damage: 22, blast: 17 } as const;
 export const MINES = { count: 9, radius: 17, time: 180, trigger: 5.5, damage: 30, blast: 11 } as const;
-export const BARRAGE = { delay: 1.8, shells: 9, gap: 0.3, spread: 15, height: 170, range: 1100 } as const;
+export const BARRAGE = { delay: 1.8, shells: 9, gap: 0.3, damage: 9, blast: 15, spread: 15, height: 170, range: 1100 } as const;
 export const SMOKE = { radius: 26, time: 13 } as const;
 /** A box thrown up to `range` metres that calls guards within `reach` to it, every `gap` seconds. */
 export const DECOY = { range: 160, flight: 1.1, gap: 1.4, reach: 230, noise: 0.3 } as const;

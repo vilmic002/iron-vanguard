@@ -28,6 +28,8 @@ export interface Stage {
   text: string;
   /** Radio message at its beginning */
   say?: string;
+  /** What to do, in a few words: stands below the goal and in the mission log */
+  how?: string;
   marker?: Vec2 | ((b: Battle) => Vec2 | null);
   /** Seconds of rest before it begins */
   delay?: number;
@@ -56,7 +58,7 @@ export function staged(list: Stage[], also: { mend?: number; start?(b: Battle): 
     const s = list[index]!;
     open = true;
     s.begin?.(b);
-    b.addObjective({ id: id(), text: s.text, marker: typeof s.marker === 'function' ? s.marker(b) : (s.marker ?? null), step: index + 1, steps: list.length });
+    b.addObjective({ id: id(), text: s.text, marker: typeof s.marker === 'function' ? s.marker(b) : (s.marker ?? null), step: index + 1, steps: list.length, how: s.how });
     if (s.say) b.radio(s.say);
   };
   return {
@@ -81,7 +83,10 @@ export function staged(list: Stage[], also: { mend?: number; start?(b: Battle): 
       if (!done && !s.missed?.(b)) return;
       b.settle(id(), done ? 'done' : 'failed');
       s.after?.(b);
-      if (done && also.mend && index < list.length - 1) mend(b, also.mend);
+      if (done && also.mend && index < list.length - 1) {
+        mend(b, also.mend);
+        b.journal.push({ at: b.time, text: t('Field repair: +{0} % armor', Math.round(also.mend * 100)), from: 'note' });
+      }
       index++;
       open = false;
       if (index === list.length) {
