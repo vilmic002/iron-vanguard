@@ -198,7 +198,7 @@ function undertow(): MissionScript {
       if (heavy) post(b.addMech(1, variant('rys', {}, 0.7), { x: 50, z: 500 }, { ...own, skill: 0.35 }));
       else for (const x of [30, 60]) post(b.addVehicle(1, 'tank', { x, z: 500 }, own));
       b.addVehicle(1, heavy ? 'mender' : 'warden', { x: -10, z: 540 }, own);
-      atop(b, 'turret', { x: 40, z: 620 }, own);
+      atop(b, 'turret', { x: 44.8, z: 620 }, own);
       drive(b.addVehicle(1, 'scout', { x: -100, z: 600 }, own), [{ x: -140, z: 600 }, { x: 140, z: 640 }], 0.3);
       for (const x of [-60, 20, 80]) b.addSquad(1, { x, z: 580 }, { tag: 'harbour' });
       // The bottom

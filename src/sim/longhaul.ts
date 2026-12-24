@@ -306,7 +306,7 @@ function longHaul(): MissionScript {
       b.addObjective({ id: 'guns', text: 'Destroy both siege guns while it is moving', bonus: true });
 
       // On its deck: guns on the roofs, people between the pipes
-      for (const [x, z] of [[-12.5, 4], [17, 50], [15.5, -4]] as const) atop(b, 'turret', placeOn(rig, x, z), { tag: 'deck', sight: 330 });
+      for (const [x, z] of [[-19.5, -4], [17, 50], [10.7, -9.4]] as const) atop(b, 'turret', placeOn(rig, x, z), { tag: 'deck', sight: 330 });
       for (const [x, z] of [[2, 14], [0, -24], [1, -44]] as const) b.addSquad(1, placeOn(rig, x, z), { tag: 'deck' });
       // Around it: scouts ahead, tanks and a Jackal at its sides, a Lynx behind it, and ore carriers with soldiers
       for (const [x, z] of [[-40, -190], [40, -210]] as const) beside(b.addVehicle(1, 'scout', placeOn(rig, x, z), { tag: 'escort', sight: 260 }), x, z);
