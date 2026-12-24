@@ -29,7 +29,7 @@ const NEAR = 500;
 const spec = (id: WeaponId): WeaponSpec => WEAPONS[id];
 const homing = (id: WeaponId) => spec(id).shot === 'guided' || spec(id).shot === 'swarm';
 const punch = (id: WeaponId) => spec(id).damage * spec(id).salvo;
-const steady = (id: WeaponId) => !!(spec(id).variable || spec(id).flow || spec(id).melee || spec(id).shot === 'bullet');
+const steady = (id: WeaponId) => !!(spec(id).variable || spec(id).flow || spec(id).spin || spec(id).melee || spec(id).shot === 'bullet');
 const empty = (): WeaponSet => ({ 1: null, 2: null, 3: null, 4: null });
 
 export const buttonOf = (set: WeaponSet, slot: string): Group | null => GROUPS.find((g) => set[g] === slot) ?? null;

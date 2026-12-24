@@ -3,6 +3,7 @@ import {
 } from 'three';
 import type { Chassis } from '../sim/chassis';
 import { isDevice, type Loadout } from '../sim/loadout';
+import { slotOf } from '../sim/sets';
 import { DUCK, strideAt, type MechState } from '../sim/mech';
 import { cloaked, fall as fallOf, lowered, sectionAlive, working, type Unit } from '../sim/unit';
 import { clamp, wrapAngle, type Vec3 } from '../sim/vec';
@@ -16,7 +17,7 @@ export function glowWarm(power: number): void {
   materials?.armor.emissive.setScalar(power);
 }
 
-let materials: { armor: MeshStandardMaterial; burnt: MeshStandardMaterial; glow: MeshBasicMaterial; ghost: MeshBasicMaterial; field: MeshBasicMaterial; light: MeshBasicMaterial } | null = null;
+let materials: { armor: MeshStandardMaterial; burnt: MeshStandardMaterial; glow: MeshBasicMaterial; ghost: MeshBasicMaterial; field: MeshBasicMaterial; light: MeshBasicMaterial; heat: MeshBasicMaterial[] } | null = null;
 function shared() {
   if (materials) return materials;
   const { map, normal } = armorSurface();
@@ -24,6 +25,8 @@ function shared() {
   return (materials = {
     armor: new MeshStandardMaterial({ ...base, roughness: 0.52, metalness: 0.42 }),
     burnt: new MeshStandardMaterial({ ...base, color: new Color(0.16, 0.14, 0.13), roughness: 0.95, metalness: 0.1 }),
+    // From dark to glowing
+    heat: Array.from({ length: 8 }, (_, i) => new MeshBasicMaterial({ vertexColors: true, color: new Color(1, 1, 1).multiplyScalar(((i + 1) / 8) ** 2.2 * 1.4), blending: AdditiveBlending, transparent: true, depthWrite: false })),
     glow: new MeshBasicMaterial({ vertexColors: true, color: new Color(1.5, 1.5, 1.5) }),
     ghost: new MeshBasicMaterial({ color: 0x5a88a8, transparent: true, opacity: 0.13, depthWrite: false }),
     light: new MeshBasicMaterial({ color: 0x58b8ff, transparent: true, opacity: 0.34, depthWrite: false, blending: AdditiveBlending }),
@@ -105,6 +108,9 @@ export class UnitModel {
   private readonly glow: Mesh;
   /** `glow` and the lights of the weapons in the arms */
   private readonly lights = new Set<Object3D>();
+  /** Barrels that turn, and how hot they are */
+  private readonly spinners: { id: string; mesh: Mesh; heat: Mesh; speed: number; warm: number }[] = [];
+  private readonly heats = new Set<Object3D>();
   private rotor: Mesh | null = null;
   private burnt = false;
   private legless = false;
@@ -130,13 +136,13 @@ export class UnitModel {
     const m = shared();
     const mesh = (g: BufferGeometry, material: MeshStandardMaterial | MeshBasicMaterial = m.armor) => {
       const x = new Mesh(g, material);
-      x.castShadow = x.receiveShadow = material !== m.glow;
+      x.castShadow = x.receiveShadow = material instanceof MeshStandardMaterial;
       return x;
     };
     this.root.add(this.body);
     this.body.add(this.top);
     if (loadout) {
-      const parts = mechParts(chassis, loadout, paint);
+      const { parts, spinners } = mechParts(chassis, loadout, paint);
       const spec = LEGS[chassis.id]!;
       this.glow = mesh(parts.glow, m.glow);
       this.body.add(mesh(parts.hips));
@@ -150,6 +156,15 @@ export class UnitModel {
         }
         this.top.add(arm);
         this.arms.push({ mesh: arm, side, push: new Spring(160, 16), swing: null, sawing: 0 });
+      }
+      for (const s of spinners) {
+        const [turning, heat] = [mesh(s.barrels), mesh(s.heat, m.heat[0])];
+        turning.position.set(s.at.x, s.at.y, s.at.z);
+        heat.visible = false;
+        turning.add(heat);
+        (this.arms.find((a) => a.side === s.side)?.mesh ?? this.top).add(turning);
+        this.spinners.push({ id: s.id, mesh: turning, heat, speed: 0, warm: 0 });
+        this.heats.add(heat);
       }
       for (const side of [-1, 1]) {
         const [thigh, shin, foot] = [mesh(parts.thigh), mesh(parts.shin), mesh(parts.foot)];
@@ -195,8 +210,8 @@ export class UnitModel {
     still.root.updateMatrixWorld(true);
     const pieces: Parameters<typeof silhouette>[2][number][] = [];
     still.root.traverse((o) => {
-      if (!(o instanceof Mesh) || still.lights.has(o) || o === still.bubble) return;
-      const arm = still.arms.find((a) => a.mesh === o);
+      if (!(o instanceof Mesh) || still.lights.has(o) || still.heats.has(o) || o === still.bubble) return;
+      const arm = still.arms.find((a) => a.mesh === o || a.mesh === o.parent);
       const leg = still.legs.find((l) => l.thigh === o || l.shin === o || l.foot === o);
       pieces.push({ mesh: o, section: this.chassis.kind === 'turret' && o.parent === still.top ? 'head' : arm ? (arm.side < 0 ? 'la' : 'ra') : leg ? (leg.side < 0 ? 'll' : 'rl') : 'torso' });
     });
@@ -366,6 +381,8 @@ export class UnitModel {
       arm.mesh.position.set(0, y * (1 - Math.cos(a)), -y * Math.sin(a) + clamp(arm.push.step(0, dt), -0.1, 0.7));
     }
 
+    this.turn(unit, dt);
+
     const reach = spec.thigh + spec.shin - 0.05;
     const drop = hip - spec.ankle;
     // As far as the foot can go with the body at this height
@@ -482,7 +499,7 @@ export class UnitModel {
     if (hide !== this.hidden) {
       this.hidden = hide;
       this.root.traverse((o) => {
-        if (!(o instanceof Mesh) || o === this.bubble || this.burnt) return;
+        if (!(o instanceof Mesh) || o === this.bubble || this.burnt || this.heats.has(o)) return;
         o.material = picture ? light : hide ? ghost : this.lights.has(o) ? glow : armor;
         o.castShadow = !hide && !this.lights.has(o);
       });
@@ -497,6 +514,21 @@ export class UnitModel {
     this.bubble.visible = shielded;
     this.bubble.scale.setScalar(1 + Math.sin(this.time * 9) * 0.015);
     this.bubble.rotation.y = this.time * 0.5;
+  }
+
+  /** Rotary barrels run up while they fire, coast to a stop and cool down slowly. */
+  private turn(unit: Unit | null, dt: number): void {
+    const { heat } = shared();
+    for (const s of this.spinners) {
+      const mount = unit?.mounts.find((m) => slotOf(m.slot.id) === s.id);
+      const warm = mount && !this.burnt && !unit!.shutdown ? mount.warm : 0;
+      s.speed += (warm * 32 - s.speed) * Math.min(1, dt * (warm * 32 > s.speed ? 7 : 1.6));
+      s.mesh.rotation.z += s.speed * dt;
+      s.warm += (warm - s.warm) * Math.min(1, dt * (warm > s.warm ? 2.2 : 0.55));
+      const step = Math.round(s.warm * heat.length) - 1;
+      s.heat.visible = step >= 0 && !this.hidden && !this.burnt;
+      if (step >= 0) s.heat.material = heat[step]!;
+    }
   }
 
   private scorchLegs(): void {
@@ -515,7 +547,7 @@ export class UnitModel {
     this.lit(false);
     const { burnt } = shared();
     this.root.traverse((o) => {
-      if (o instanceof Mesh && !this.lights.has(o)) o.material = burnt;
+      if (o instanceof Mesh && !this.lights.has(o) && !this.heats.has(o)) o.material = burnt;
     });
   }
 }

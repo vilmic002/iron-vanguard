@@ -5,7 +5,7 @@ import { inside } from '../sim/sets';
 import { VEHICLE_WEAPONS } from '../sim/unit';
 import { weapon } from '../sim/weapons';
 import { ShapeBuilder } from './shapes';
-import { BLACK, DARK, METAL, cuff, gunShape, rackShape } from './weaponShapes';
+import { BLACK, DARK, METAL, barrels, cuff, gunShape, rackShape } from './weaponShapes';
 
 export interface Paint {
   name: string;
@@ -54,6 +54,14 @@ export interface MechParts {
   /** Lights of the weapons in the arms, which move with them */
   glowL: BufferGeometry | null;
   glowR: BufferGeometry | null;
+}
+/** Barrels that turn around `at`: `side` is the arm that carries them, 0 the torso. */
+export interface Spinner {
+  id: string;
+  side: number;
+  at: { x: number; y: number; z: number };
+  barrels: BufferGeometry;
+  heat: BufferGeometry;
 }
 
 /** Rows of slats in front of or behind a dark opening. */
@@ -294,16 +302,16 @@ const ARM: Record<string, Arm> = {
 /** Arms that carry their guns in covers, and how much room there is across */
 const CUFFS: Partial<Record<ChassisId, number>> = { kondor: 1.26 };
 
-const cache = new Map<string, MechParts>();
+const cache = new Map<string, { parts: MechParts; spinners: Spinner[] }>();
 
-export function mechParts(c: Chassis, l: Loadout, p: Paint): MechParts {
+export function mechParts(c: Chassis, l: Loadout, p: Paint): { parts: MechParts; spinners: Spinner[] } {
   const key = [c.id, p.main, p.second, ...c.hardpoints.map((h) => inside(l.weapons, h.id).join('+'))].join('|');
   const known = cache.get(key);
   if (known) return known;
   // The hangar creates many variants; the oldest are dropped.
   if (cache.size > 40) {
-    const [oldest, parts] = cache.entries().next().value!;
-    Object.values(parts).forEach((g) => g?.dispose());
+    const [oldest, old] = cache.entries().next().value!;
+    for (const g of [...Object.values(old.parts), ...old.spinners.flatMap((s) => [s.barrels, s.heat])]) g?.dispose();
     cache.delete(oldest);
   }
   const torso = new ShapeBuilder();
@@ -319,6 +327,7 @@ export function mechParts(c: Chassis, l: Loadout, p: Paint): MechParts {
   };
   ARM[c.id]!(armL, -1, p, bare('la'));
   ARM[c.id]!(armR, 1, p, bare('ra'));
+  const spinners: Spinner[] = [];
   for (const h of c.hardpoints) {
     const list = fitted(h, l.weapons);
     const arm = h.section === 'la' || h.section === 'ra';
@@ -329,12 +338,20 @@ export function mechParts(c: Chassis, l: Loadout, p: Paint): MechParts {
     }
     const wide = arm ? CUFFS[c.id as ChassisId] : undefined;
     if (wide && !bare(h.section) && !list.some((w) => weapon(w.id).melee)) cuff(b, h, wide, !list.length, p);
-    for (const w of list) gunShape(b, g, w.id, w.at, p, list.length > 1 ? weapon(w.id).size * LANE : weapon(w.id).melee ? undefined : wide);
+    for (const w of list) {
+      const room = list.length > 1 ? weapon(w.id).size * LANE : weapon(w.id).melee ? undefined : wide;
+      gunShape(b, g, w.id, w.at, p, room);
+      if (!weapon(w.id).spin) continue;
+      const [turning, heat] = [new ShapeBuilder(), new ShapeBuilder()];
+      barrels(w.id, turning, heat, room);
+      spinners.push({ id: h.id, side: h.section === 'la' ? -1 : h.section === 'ra' ? 1 : 0, at: w.at, barrels: turning.build(), heat: heat.build() });
+    }
   }
   const lights = (g: ShapeBuilder) => (g.empty ? null : g.build());
   const parts = { ...legs(c, p), torso: torso.build(), armL: armL.build(), armR: armR.build(), glow: glow.build(), glowL: lights(glowL), glowR: lights(glowR) };
-  cache.set(key, parts);
-  return parts;
+  const made = { parts, spinners };
+  cache.set(key, made);
+  return made;
 }
 
 export interface VehicleParts {

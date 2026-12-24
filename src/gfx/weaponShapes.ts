@@ -74,6 +74,12 @@ const GUNS: Partial<Record<WeaponId, Model>> = {
     k.g.barrel(0.42, 0.18, [0, 0, -1.03], { color: 0x3a6890, sides: 16 });
     lens(k, 0.38, 0x90d0ff);
   } },
+  // The bearings of six barrels, which are drawn by `barrels` because they turn
+  laserR: { wide: 1, draw({ b, p, l }) {
+    b.box(0.8, 0.72, 1, [0, 0, 0.1], { color: p.second }).barrel(0.44, 0.4, [0, 0, -0.42], { color: p.main, sides: 14 });
+    for (const at of [0.46, 0.9]) for (const [x, y] of around(8, 0.4)) b.box(0.32 * (Math.abs(y) / 0.4) + 0.06, 0.32 * (Math.abs(x) / 0.4) + 0.06, 0.13, [x, y, -l * at], { color: DARK, bevel: 0.02 });
+    for (const s of [-1, 1]) b.box(0.08, 0.16, l * 0.5, [s * 0.42, 0, -l * 0.68], { color: p.second });
+  } },
   prism: { wide: 1.2, draw({ b, g, p, l }) {
     b.box(0.9, 0.7, 1.4, [0, 0, 0.1], { color: p.main }).barrel(0.2, l * 0.7, [0, 0, 0], { color: METAL }).box(1.2, 0.5, 0.7, [0, 0, -l * 0.7], { color: DARK });
     [0xff4040, 0xffc040, 0x50ff60, 0x40b0ff, 0xb060ff].forEach((color, i) => g.box(0.15, 0.24, 0.06, [(i - 2) * 0.21, 0, -l * 0.7 - 0.35], { color: shade(color, 0.42) }));
@@ -200,6 +206,21 @@ export function gunShape(b: ShapeBuilder, g: ShapeBuilder, id: WeaponId, at: Spo
   model.draw({ b, g, p, w, l: barrelLength(w) });
   b.from();
   g.from();
+}
+
+/** Six barrels that turn around the origin, and the skin that shines when they are hot; as thick as the gun around them */
+export function barrels(id: WeaponId, b: ShapeBuilder, heat: ShapeBuilder, room = Infinity): void {
+  const l = barrelLength(WEAPONS[id]);
+  const k = Math.min(1, room / GUNS[id]!.wide);
+  b.from({ x: 0, y: 0, z: 0 }, k);
+  heat.from({ x: 0, y: 0, z: 0 }, k);
+  b.barrel(0.12, l * 0.94, [0, 0, 0], { color: DARK, sides: 8 });
+  for (const [x, y] of around(6, 0.23)) {
+    b.barrel(0.085, l * 0.93, [x, y, -0.1], { color: METAL, sides: 8 }).barrel(0.1, 0.2, [x, y, -l + 0.16], { color: 0xc09038, sides: 8 }).barrel(0.055, 0.02, [x, y, -l - 0.035], { color: BLACK, sides: 6 });
+    heat.barrel(0.106, l * 0.34, [x, y, -l * 0.67], { color: 0xff5a18, sides: 8 }).barrel(0.092, l * 0.3, [x, y, -l * 0.4], { color: 0x702008, sides: 8 });
+  }
+  b.from();
+  heat.from();
 }
 
 /** Cover at the end of an arm: guns stick out of its dark opening, and without any it is closed. */

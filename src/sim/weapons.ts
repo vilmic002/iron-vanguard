@@ -1,6 +1,6 @@
 export type SlotType = 'energy' | 'ballistic' | 'missile';
 export type ShotKind = 'laser' | 'pulse' | 'bullet' | 'shell' | 'slug' | 'plasma' | 'rocket' | 'guided' | 'scatter' | 'arc' | 'mortar'
-  | 'beam' | 'prism' | 'flame' | 'swarm' | 'lance' | 'blade' | 'saw' | 'hammer' | 'buster' | 'torpedo' | 'cryo' | 'vortex' | 'disc' | 'thermite' | 'pulsar';
+  | 'beam' | 'prism' | 'flame' | 'swarm' | 'lance' | 'blade' | 'saw' | 'hammer' | 'buster' | 'torpedo' | 'cryo' | 'vortex' | 'disc' | 'thermite' | 'pulsar' | 'rotary';
 
 export interface WeaponSpec {
   name: string;
@@ -35,6 +35,8 @@ export interface WeaponSpec {
   melee?: boolean;
   /** Works as long as the trigger is held, the stronger the deeper it is pulled. */
   flow?: boolean;
+  /** Has to run up: it starts at less than half of its rate and gets faster as long as it fires. */
+  spin?: boolean;
   /** How deep the trigger is pulled when it fires decides how strong the shot or the blow is. */
   variable?: boolean;
   /** Goes through its target and hits whoever stands behind it. */
@@ -67,6 +69,7 @@ export const WEAPONS = define({
   flame: { name: 'Flamethrower', short: 'FLAME', type: 'energy', size: 1, tons: 1.5, damage: 0.75, heat: 0.75, cooldown: 0.1, range: 75, speed: 0, salvo: 1, interval: 0, spread: 0.07, shot: 'flame', burn: 1.6, flow: true },
   beam: { name: 'Cutting beam', short: 'CUTTER', type: 'energy', size: 2, tons: 5, damage: 0.85, heat: 0.95, cooldown: 0.1, range: 420, speed: 0, salvo: 1, interval: 0, spread: 0, shot: 'beam', flow: true },
   prism: { name: 'Prism laser', short: 'PRISM', type: 'energy', size: 3, tons: 6, damage: 4.2, heat: 13, cooldown: 3.6, range: 340, speed: 0, salvo: 7, interval: 0.0001, spread: 0, shot: 'prism' },
+  laserR: { name: 'Rotary laser', short: 'ROTARY', type: 'energy', size: 3, tons: 7, damage: 1.8, heat: 1.5, cooldown: 0.08, range: 360, speed: 0, salvo: 1, interval: 0, spread: 0.004, barrel: 1.1, shot: 'rotary', spin: true },
   saber: { name: 'Energy blade', short: 'BLADE', type: 'energy', size: 2, tons: 3, damage: 24, heat: 5, cooldown: 2.1, range: 12, speed: 0, salvo: 1, interval: 0, spread: 0, shot: 'blade', melee: true, variable: true, quiet: true },
   plasma: { name: 'Particle cannon', short: 'PARTICLE', type: 'energy', size: 3, tons: 7, damage: 22, heat: 16, cooldown: 5, range: 750, speed: 420, salvo: 1, interval: 0, spread: 0, shot: 'plasma', variable: true },
   arc: { name: 'Arc projector', short: 'ARC', type: 'energy', size: 2, tons: 4, damage: 5, heat: 6, cooldown: 2.2, range: 170, speed: 0, salvo: 1, interval: 0, spread: 0, shot: 'arc', burn: 13 },

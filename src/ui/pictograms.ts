@@ -28,6 +28,7 @@ const SIGNS: Record<WeaponId, string> = {
   pulse: [20, 30, 40].map((y) => wave(y, 13, 29) + wave(y, 34, 50) + wave(y, 55, 71)).join(''),
   flame: line('M27 12h7', 4) + flame(43, 12, 0.62) + flame(53, 11.5, 0.8) + flame(64, 12, 0.62),
   beam: '<path d="M10 27h44v7h-44z"/>' + `<polygon points="${star(58, 30.5, 8, 14, 5)}"/>`,
+  laserR: ring(30, 34, 18, 2.6) + [0, 60, 120, 180, 240, 300].map((a) => dot(30 + Math.cos((a * Math.PI) / 180) * 10.5, 34 + Math.sin((a * Math.PI) / 180) * 10.5, 4)).join('') + [22, 34, 46].map((y) => line(`M54 ${y}h19`, 3)).join(''),
   prism: line('M8 50h12', 3) + '<path d="M18 66L31 34L44 66z" class="stroke" stroke-width="3"/>' + [-24, -16, -8, 0, 8, 16, 24].map((a) => line(`M40 ${50 + a * 0.15}L70 ${50 + a}`, 2)).join(''),
   saber: '<path d="M27 42L64 9l6 -3 -2 7 -36 34z"/>' + line('M22 36l14 15', 3.5) + line('M27 45l-10 9', 5),
   plasma: dot(52, 44, 11) + ring(52, 44, 17, 2) + line('M34 34L22 40l5 3L9 48M36 52L25 57l4 3 -14 6', 3),
