@@ -20,6 +20,8 @@ export interface Settings {
   fps: boolean;
   /** What the D-pad does, at the left side of the display */
   hints: boolean;
+  /** Whether each mech has a reticle of its own; otherwise all have the green wheel */
+  ownReticle: boolean;
   /** Whether a wingman comes along on missions that offer one */
   wingman: boolean;
   /** Opening flight and dropship */
@@ -33,7 +35,7 @@ export const QUALITIES = ['Automatic', 'Full', 'Reduced'] as const;
 
 export const COMPUTERS = 4;
 
-export const DEFAULTS: Settings = { sensitivity: 3, invert: false, rightBumper: true, assist: 1, vibration: true, music: true, voice: true, computer: 0, language: 'en', crt: false, fps: true, hints: true, wingman: true, intro: true, quality: 0 };
+export const DEFAULTS: Settings = { sensitivity: 3, invert: false, rightBumper: true, assist: 1, vibration: true, music: true, voice: true, computer: 0, language: 'en', crt: false, fps: true, hints: true, ownReticle: false, wingman: true, intro: true, quality: 0 };
 
 export function parseSettings(text: string | null): Settings {
   const s = { ...DEFAULTS };
