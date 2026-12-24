@@ -1,3 +1,4 @@
+import type { HangarView } from '../gfx/Hangar';
 import { PAINTS } from '../gfx/mechShapes';
 import { SPECIALS } from '../sim/abilities';
 import { SMOOTH, type Measured, type Verdict } from './Benchmark';
@@ -8,12 +9,14 @@ import {
   type GearId, type Loadout, type ModuleId,
 } from '../sim/loadout';
 import { t } from '../i18n';
+import { NOTES, figures, icon } from './arsenal';
 import { controllerPicture } from './controller';
-import { MISSIONS, MISSION_IDS, THREATS, type MissionId } from '../sim/missions';
+import { block } from './pictograms';
+import { MISSIONS, MISSION_IDS, THREATS, createArena, type MissionId } from '../sim/missions';
+import { SEATS, SQUAD_GEAR, SQUAD_MODULES, companions, going, loadoutOf, memberLoadout, pressure, resize, seats, type Member } from '../sim/squad';
 import { Btn } from '../input/gamepad';
 import { GROUP_ORDER, TRIGGERS, groupLabel, setLabel } from '../input/layout';
-import { GROUPS, SET_NAMES, assign, buttonOf, defaultSets, place, tidy, unused, type Group } from '../sim/sets';
-import { createArena } from '../sim/missions';
+import { GROUPS, SET_NAMES, assign, buttonOf, place, tidy, unused, type Group } from '../sim/sets';
 import { chart } from './chart';
 import type { WeaponLine } from '../sim/battle';
 import { WEAPONS, type SlotType, type WeaponId } from '../sim/weapons';
@@ -21,7 +24,7 @@ import type { Direction } from '../input/InputManager';
 import { ASSISTS, COMPUTERS, QUALITIES, SENSITIVITIES, type Settings } from './settings';
 import { VERSION } from '../version';
 
-export type Page = 'controls' | 'title' | 'missions' | 'brief' | 'lab' | 'settings' | 'pause' | 'result' | 'loading' | 'test' | 'none';
+export type Page = 'title' | 'missions' | 'brief' | 'squad' | 'arms' | 'systems' | 'settings' | 'controls' | 'pause' | 'result' | 'loading' | 'test' | 'none';
 
 export interface MenuHost {
   save: Save;
@@ -39,22 +42,32 @@ export interface MenuHost {
   leave(): void;
   click(kind: 'move' | 'ok' | 'no'): void;
   report(): string;
+  /** Picture of a mech, or null until it has been taken */
+  mechPicture(l: Loadout): HTMLCanvasElement | null;
 }
 
-/** What a focusable row does. `change` reacts to left and right, `press` to confirm. */
+/**
+ * The same buttons do the same thing on every page:
+ * the D-pad moves the highlight and changes the value between ◀ and ▶, A confirms, B goes one step back,
+ * the shoulder buttons switch between the menus at the top, X and Y do what the bottom line says.
+ * Every page fits on the screen as a whole; nothing scrolls.
+ */
 interface Control {
   press?: () => void;
+  /** Left and right change its value */
   change?: (by: number) => void;
-  /** Secondary action on X */
-  extra?: () => void;
+  /** What A does, for the bottom line */
+  does?: string;
   /** Explanation shown while the control is highlighted */
   info?: () => string;
-  /** Place of the weapon, to show its buttons */
+  /** Hardpoint, to show its line and buttons */
   slot?: string;
   /** The mech as it would be after choosing this part */
   trial?: () => Loadout;
   /** Runs when the highlight arrives here */
   enter?: () => void;
+  /** The first tap only highlights it, the second one confirms. */
+  gentle?: boolean;
 }
 
 /** Where a part is being put: a hardpoint by its name, or a socket for a module or a tool by its number */
@@ -63,7 +76,7 @@ interface Place {
   tool: boolean;
 }
 
-/** What a button of the controller does on a page. Shown at the bottom; the D-pad never goes there. */
+/** What a button of the controller does on a page. Shown in the bottom line; the D-pad never goes there. */
 interface Action {
   button: number;
   press: () => void;
@@ -72,62 +85,72 @@ const KEYS: Record<number, string> = { [Btn.A]: 'A', [Btn.B]: 'B', [Btn.X]: 'X',
 
 const money = (v: number) => `${Math.round(v).toLocaleString('en-US').replaceAll(',', ' ')} ₡`;
 const SIZE = ['', 'small', 'medium', 'large'];
+/** Names over the slots */
+const PLACE = { ra: 'R. arm', rt: 'R. torso', ct: 'Centre', lt: 'L. torso', la: 'L. arm' } as const;
 const TYPE: Record<SlotType, string> = { energy: 'energy', ballistic: 'ballistic', missile: 'missile' };
-/** The menus between which the shoulder buttons switch. The middle three are the hangar. */
-const TABS = ['Missions', 'Mech', 'Weapons', 'Systems', 'Settings'] as const;
-const SECTION_ORDER = ['la', 'lt', 'ct', 'rt', 'ra'] as const;
+/** The menus between which the shoulder buttons switch */
+const TABS = [['missions', 'Missions'], ['squad', 'Squad'], ['arms', 'Weapons'], ['systems', 'Systems'], ['settings', 'Settings']] as const;
 const cycle = (v: number, by: number, n: number) => (v + by + n) % n;
+/** The space that every page is laid out for: an iPhone on its side without its rounded corners. Other screens show it larger or smaller. */
+const DESIGN = { w: 750, h: 371 };
+
+const PICTURES = import.meta.glob<string>('./missions/*.jpg', { eager: true, query: '?url', import: 'default' });
+const photo = (id: MissionId) => PICTURES[`./missions/${id === 'range' ? 'training' : id}.jpg`] ?? '';
 
 /** Menus as plain HTML, operated by controller, keyboard or touch. */
 export class Menus {
   readonly root = document.createElement('div');
   page: Page = 'title';
   mission: MissionId = 'canyon';
-  /** Mech shown in the hangar; may be one that is not owned yet. */
-  view: ChassisId;
-  private tab = 0;
-  /** Hardpoint or module socket for which a part is being chosen */
+  /** Whose mech is being fitted out: 0 is the player, then the pilots of the squad */
+  who = 0;
+  /** A mech is being chosen for somebody. */
+  private choosing = false;
+  /** Hardpoint or socket for which a part is being chosen */
   private picking: Place | null = null;
   private returnTo = 0;
-  /** Row of the picker to begin with */
+  /** Control to begin with on a new page */
   private start = -1;
   /** Finger movement over the mech since the last frame */
   readonly drag = { x: 0, y: 0 };
-  /** Direction of the turn button that is held down */
-  turning = 0;
   private focus = 0;
   private controls: Control[] = [];
   private actions: Action[] = [];
-  /** Where B leads from the pages that can be opened from several places */
-  private readonly parent = { lab: 'title' as Page, settings: 'title' as Page, controls: 'title' as Page };
-  /** Mech whose price has to be confirmed by a second press */
-  private confirming: ChassisId | null = null;
+  /** Pictures on the page that have not been taken yet */
+  private pictures: (() => HTMLCanvasElement | null)[] = [];
+  /** Where B leads from the menus at the top, and from the pages that can be opened from several places */
+  private home: 'title' | 'brief' = 'title';
+  private readonly parent = { settings: 'title' as Page, controls: 'title' as Page };
+  /** A second press is needed: to buy this mech, or to throw away a loadout */
+  private confirming: string | null = null;
   /** A weapon is waiting for the button that should fire it in one of the sets. */
   mapping: { slot: string } | null = null;
   /** Weapon set that is being changed */
   private side = 0;
   private outcome: { settlement: Settlement; stats: string; weapons: readonly WeaponLine[] } | null = null;
   private copied = '';
+  private scale = 1;
 
   constructor(parent: HTMLElement, private readonly host: MenuHost) {
     this.root.id = 'menu';
     parent.append(this.root);
-    this.view = host.save.current;
     this.watchDrag();
     this.root.addEventListener('click', (e) => {
-      const other = (e.target as HTMLElement).closest<HTMLElement>('[data-a], [data-t]');
-      if (other?.dataset.a) return this.run(this.actions[Number(other.dataset.a)]);
-      if (other?.dataset.t) return this.go(Number(other.dataset.t));
-      const target = (e.target as HTMLElement).closest<HTMLElement>('[data-c]');
-      if (!target) return;
-      const control = this.controls[Number(target.dataset.c)];
+      const at = (name: string) => (e.target as HTMLElement).closest<HTMLElement>(`[data-${name}]`)?.dataset[name];
+      const [action, tab, id] = [at('a'), at('t'), at('c')];
+      if (action === 'ok') return this.confirm();
+      if (action) return this.run(this.actions[Number(action)]);
+      if (tab) return this.go(Number(tab));
+      const control = this.controls[Number(id ?? -1)];
       if (!control) return;
-      this.focus = Number(target.dataset.c);
-      control.enter?.();
-      const part = (e.target as HTMLElement).closest<HTMLElement>('[data-part]')?.dataset.part;
-      if (part === 'extra') control.extra?.();
-      else if (control.change) control.change(part === 'less' ? -1 : 1);
-      else control.press?.();
+      const known = this.focus === Number(id);
+      this.focus = Number(id);
+      const part = at('part');
+      if (!known) control.enter?.();
+      if (known || !control.gentle) {
+        if (control.change) control.change(part === 'less' ? -1 : 1);
+        else control.press?.();
+      }
       this.host.click('ok');
       this.render();
     });
@@ -137,7 +160,6 @@ export class Menus {
   private watchDrag(): void {
     let last: { x: number; y: number } | null = null;
     this.root.addEventListener('pointerdown', (e) => {
-      this.turning = Number((e.target as HTMLElement).closest<HTMLElement>('[data-turn]')?.dataset.turn ?? 0);
       last = (e.target as HTMLElement).closest('.stage') ? { x: e.clientX, y: e.clientY } : null;
     });
     window.addEventListener('pointermove', (e) => {
@@ -146,18 +168,25 @@ export class Menus {
       this.drag.y += e.clientY - last.y;
       last = { x: e.clientX, y: e.clientY };
     });
-    for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, () => {
-      last = null;
-      this.turning = 0;
-    });
+    for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, () => (last = null));
   }
 
-  open(page: Page, focus = 0): void {
+  /** Fit the pages into the space beside the notch, whatever the size of the screen. */
+  resize(w: number, h: number): void {
+    this.scale = Math.min(w / DESIGN.w, h / DESIGN.h) || 1;
+    Object.assign(this.root.style, { width: `${w / this.scale}px`, height: `${h / this.scale}px`, transform: `scale(${this.scale})` });
+  }
+
+  open(page: Page, focus = page === 'brief' ? -1 : 0): void {
+    if (page === 'title') this.home = 'title';
     this.page = page;
     this.focus = focus;
     this.copied = '';
+    this.confirming = null;
+    this.choosing = false;
+    this.picking = null;
+    this.mapping = null;
     this.render();
-    this.root.querySelector('.scroll')?.scrollTo(0, 0);
   }
 
   showResult(settlement: Settlement, stats: string, weapons: readonly WeaponLine[]): void {
@@ -165,18 +194,47 @@ export class Menus {
     this.open('result');
   }
 
-  /** Whether the workshop view of the hangar is wanted. */
-  get workshop(): boolean {
-    return this.page === 'lab';
+  // ---- Whose mech ----------------------------------------------------------------------------
+
+  private get member(): Member | null {
+    return this.host.save.squad[this.who - 1] ?? null;
+  }
+
+  private loadoutFor(who: number): Loadout {
+    const { save } = this.host;
+    return who ? loadoutOf(save.squad[who - 1]!) : save.loadouts[save.current];
   }
 
   get loadout(): Loadout {
-    return this.host.save.loadouts[this.view];
+    return this.loadoutFor(this.who);
   }
 
-  /** The mech to show, with the part that is highlighted in the picker. */
-  get shown(): Loadout {
-    return (this.page === 'lab' && this.controls[this.focus]?.trial?.()) || this.loadout;
+  /** The loadout with whatever is highlighted already in it */
+  private get tried(): Loadout {
+    return this.controls[this.focus]?.trial?.() ?? this.loadout;
+  }
+
+  private get nameOf(): string {
+    return this.member?.name ?? t('YOU');
+  }
+
+  /** What the hangar behind the menus shows. `w` and `h` are the size of the whole picture, `left` and `top` where the menus begin in it. */
+  view(w: number, h: number, left: number, top: number): HangarView {
+    const { save } = this.host;
+    const x = (v: number) => (left + v * this.scale) / w;
+    const y = (v: number) => (top + v * this.scale) / h;
+    const width = this.root.clientWidth;
+    const height = this.root.clientHeight;
+    const tall = (v: number) => (v * this.scale) / h;
+    if (this.page === 'squad') {
+      const mechs = [0, ...save.squad.keys()].map((_, i) => (i === this.who ? this.tried : this.loadoutFor(i)));
+      const cell = width / (SEATS + 1);
+      return { mode: 'row', mechs, across: mechs.map((_, i) => x(cell * (i + 0.5))), down: y((66 + height - 132) / 2 + 4), tall: tall(height - 222), chosen: this.who, out: mechs.map((_, i) => i > 0 && !save.squad[i - 1]!.on) };
+    }
+    // Behind its slots the mech stands still and faces the player.
+    if (this.page === 'arms') return { mode: 'plan', mechs: [this.tried], across: [x((248 + width) / 2)], down: y((height + 2) / 2), tall: tall(height - 142) };
+    if (this.page === 'systems') return { mode: 'bench', mechs: [this.tried], across: [x(118)], down: y(height * 0.54), tall: tall(height - 158) };
+    return { mode: 'front', mechs: [0, 1, 2, 3].filter((i) => !i || save.squad[i - 1]!.on).map((i) => this.loadoutFor(i)), across: [x(width * 0.6)], down: y(height * 0.52), tall: tall(height * 0.68) };
   }
 
   // ---- Controller ----------------------------------------------------------------------------
@@ -189,10 +247,26 @@ export class Menus {
       this.render();
       return;
     }
-    // Go to the nearest control in that direction as it lies on the screen, but never out of the menu.
+    const best = this.next(d);
+    if (best < 0) return;
+    this.focus = best;
+    this.confirming = null;
+    this.host.click('move');
+    this.controls[best]!.enter?.();
+    this.render();
+  }
+
+  /** The nearest control in a direction as it lies on the screen */
+  private next(d: Direction): number {
     const items = [...this.root.querySelectorAll<HTMLElement>('[data-c]')];
+    const vertical = d === 'up' || d === 'down';
+    // Lists in columns are read like a newspaper: below the last line of a column comes the next column.
+    if (vertical && this.page === 'settings') {
+      const to = this.focus + (d === 'up' ? -1 : 1);
+      return to < this.controls.length ? to : -1;
+    }
     const here = items.find((i) => Number(i.dataset.c) === this.focus)?.getBoundingClientRect();
-    if (!here) return;
+    if (!here) return -1;
     let best = -1;
     let score = Infinity;
     for (const item of items) {
@@ -201,22 +275,16 @@ export class Menus {
       const dy = r.top + r.height / 2 - here.top - here.height / 2;
       const [along, across] = d === 'up' ? [-dy, dx] : d === 'down' ? [dy, dx] : d === 'left' ? [-dx, dy] : [dx, dy];
       if (along < 4) continue;
-      // Up and down stay in the column.
-      const vertical = d === 'up' || d === 'down';
-      if (vertical && Math.min(r.right, here.right) - Math.max(r.left, here.left) < 4) continue;
-      const s = along + Math.abs(across) * (vertical ? 1 : 2.5);
+      // Up and down stay in the column, left and right in the line where there is one.
+      const apart = vertical ? Math.max(r.left, here.left) - Math.min(r.right, here.right) : Math.max(r.top, here.top) - Math.min(r.bottom, here.bottom);
+      if (vertical && apart > -4) continue;
+      const s = along + Math.abs(across) * (vertical ? 1 : 2.5) + (apart > -4 ? 500 : 0);
       if (s < score) {
         score = s;
         best = Number(item.dataset.c);
       }
     }
-    if (best < 0) return;
-    this.focus = best;
-    this.host.click('move');
-    const { enter } = this.controls[best]!;
-    if (!enter) return this.mark();
-    enter();
-    this.render();
+    return best;
   }
 
   confirm(): void {
@@ -242,161 +310,187 @@ export class Menus {
     this.render();
   }
 
+  /** One step back */
   back(): void {
     const { page } = this;
     if (page === 'pause') this.host.resume();
-    else if (page === 'brief') this.open('missions', Math.max(0, MISSION_IDS.indexOf(this.mission)));
-    else if (page === 'lab') {
-      if (this.picking) this.cancel();
-      else this.leaveLab();
-    } else if (page === 'settings' || page === 'controls') this.open(this.parent[page]);
-    else if (page === 'result') this.open('missions');
+    else if (this.picking) this.cancel();
+    else if (this.choosing) this.open('squad', this.who);
+    else if (page === 'brief') this.open('missions', this.tiles.indexOf(this.mission));
     else if (page === 'missions') this.open('title');
+    else if (page === 'squad' || page === 'arms' || page === 'systems') this.open(this.home);
+    else if (page === 'settings') this.open(this.parent.settings === 'pause' ? 'pause' : this.home);
+    else if (page === 'controls') this.open(this.parent.controls);
+    else if (page === 'result') this.open('missions', this.tiles.indexOf(this.mission));
     else if (page === 'test') this.openSettings('title');
   }
 
-  /** The shoulder buttons switch between menus; while a part is being chosen, between the places for it. */
+  /** The shoulder buttons always switch between the menus at the top. */
   shoulder(by: number): void {
-    if (this.picking) {
-      const { what, tool } = this.picking;
-      const c = CHASSIS[this.view];
-      const list = typeof what === 'string' ? this.bays().map((h) => h.id) : Array.from({ length: tool ? c.toolSlots : c.moduleSlots }, (_, i) => i);
-      const i = cycle((list as (string | number)[]).indexOf(what), by, list.length);
-      this.returnTo += i - (list as (string | number)[]).indexOf(what);
-      this.picking = { what: list[i]!, tool };
-      this.focus = 0;
-      this.host.click('move');
-      this.render();
-      return;
-    }
-    const now = this.page === 'missions' ? 0 : this.page === 'lab' ? this.tab : this.page === 'settings' && this.parent.settings !== 'pause' ? 4 : -1;
-    if (now >= 0) this.go(cycle(now, by, TABS.length));
+    const now = TABS.findIndex(([page]) => page === (this.page === 'brief' ? 'missions' : this.page));
+    if (now >= 0 && !(this.page === 'settings' && this.parent.settings === 'pause')) this.go(cycle(now, by, TABS.length));
   }
 
-  /** Open one of the menus of the bar at the top. */
+  /** Open one of the menus at the top. */
   private go(tab: number): void {
     this.host.click('move');
-    this.confirming = null;
-    this.picking = null;
-    this.mapping = null;
-    if (tab === 0) this.open('missions');
-    else if (tab === 4) this.openSettings('title');
-    else {
-      if (this.page !== 'lab') {
-        this.parent.lab = 'title';
-        this.view = this.host.save.current;
-      }
-      this.tab = tab;
-      this.open('lab', tab === 1 ? CHASSIS_IDS.indexOf(this.view) : 0);
-    }
+    if (this.page === 'brief') this.home = 'brief';
+    const [page] = TABS[tab]!;
+    if (page === 'settings') this.openSettings('title');
+    else if (page === 'missions') this.open('missions', Math.max(0, this.tiles.indexOf(this.mission)));
+    else this.open(page, page === 'squad' ? this.who : 0);
   }
 
-  // ---- Pages ---------------------------------------------------------------------------------
+  // ---- Parts of pages ------------------------------------------------------------------------
 
   private add(c: Control): number {
     this.controls.push(c);
     return this.controls.length - 1;
   }
 
-  private button(label: string, press: () => void, kind = ''): string {
-    return `<button class="b ${kind}" data-c="${this.add({ press })}">${t(label)}</button>`;
+  /** Something that only a finger uses */
+  private touch(press: () => void): number {
+    return this.actions.push({ button: -1, press }) - 1;
   }
 
-  private action(button: number, label: string, press: () => void, kind = ''): string {
-    this.actions.push({ button, press });
-    return `<button class="b act ${kind}" data-a="${this.actions.length - 1}"><kbd>${KEYS[button]}</kbd>${t(label)}</button>`;
+  private button(label: string, press: () => void, kind = '', note = ''): string {
+    return `<button class="b ${kind}" data-c="${this.add({ press })}">${t(label)}${note ? `<small>${note}</small>` : ''}</button>`;
   }
 
-  private bar(active: number): string {
-    return `<div class="tabs"><kbd>LT</kbd>${TABS.map((name, i) => `<button class="tab ${i === active ? 'active' : ''}" data-t="${i}">${t(name)}</button>`).join('')}<kbd>RT</kbd><span>${money(this.host.save.credits)}</span></div>`;
+  /** The bottom line: what the buttons do here. B is always first and A always last. */
+  private keys(list: readonly (readonly [button: number, label: string, press: () => void, kind?: string] | null)[], confirm = true): string {
+    const order = [Btn.B, Btn.Menu, Btn.View, Btn.X, Btn.Y] as number[];
+    const items = list.filter((x) => x !== null).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([button, label, press, kind]) => {
+      this.actions.push({ button, press });
+      return `<button class="key ${kind ?? ''}" data-a="${this.actions.length - 1}"><kbd class="k${KEYS[button]}">${KEYS[button]}</kbd>${t(label)}</button>`;
+    });
+    return `<div class="keys">${items.join('')}${confirm ? '<button class="key main" data-a="ok"><kbd class="kA">A</kbd><span class="does"></span></button>' : ''}</div>`;
+  }
+
+  private tabs(active: Page): string {
+    return `<div class="tabs"><kbd>LB</kbd>${TABS.map(([page, name], i) => `<button class="tab ${page === active ? 'active' : ''}" data-t="${i}">${t(name)}</button>`).join('')}<kbd>RB</kbd><span>${money(this.host.save.credits)}</span></div>`;
   }
 
   /** Row whose value changes with left and right. */
-  private row(label: string, value: string, change: (by: number) => void, note = '', extra?: { label: string; run?: () => void }, info?: () => string): string {
-    const id = this.add({ change, extra: extra?.run, info });
-    return `<div class="row" data-c="${id}"><span class="l">${t(label)}</span><i data-part="less">◀</i><span class="v">${t(value)}</span><i data-part="more">▶</i>`
-      + `<span class="n">${t(note)}</span>${extra ? `<em data-part="extra">${extra.label}</em>` : ''}</div>`;
+  private row(label: string, value: string, change: (by: number) => void, note = '', more: Partial<Control> = {}): string {
+    return `<div class="row" data-c="${this.add({ change, does: 'Change', ...more })}"><span class="l">${label}</span><i data-part="less">◀</i><span class="v">${value}</span><i data-part="more">▶</i><span class="n">${note}</span></div>`;
+  }
+
+  private picture(of: () => HTMLCanvasElement | null): string {
+    this.pictures.push(of);
+    return `<canvas class="pic" width="224" height="104" data-pic="${this.pictures.length - 1}"></canvas>`;
+  }
+
+  /** Put pictures that are ready into their places. */
+  paint(): void {
+    for (const e of this.root.querySelectorAll<HTMLCanvasElement>('canvas[data-pic]')) {
+      const from = this.pictures[Number(e.dataset.pic)]?.();
+      if (!from) continue;
+      delete e.dataset.pic;
+      e.getContext('2d')!.drawImage(from, 0, 0, e.width, e.height);
+    }
   }
 
   private render(): void {
     this.controls = [];
     this.actions = [];
+    this.pictures = [];
     this.start = -1;
     const { root } = this;
-    root.className = this.page;
-    const scroll = root.querySelector('.scroll')?.scrollTop ?? 0;
+    root.className = `${this.page}${this.picking ? ' picking' : ''}${this.page === 'settings' && this.parent.settings === 'pause' ? ' over' : ''}`;
     root.innerHTML = this.page === 'none' ? '' : this.page === 'controls' ? this.controls_() : this[this.page]();
-    if (this.start >= 0 && this.focus === 0) this.focus = this.start;
+    if (this.start >= 0 && this.focus < 0) this.focus = this.start;
     this.focus = Math.max(0, Math.min(this.focus, this.controls.length - 1));
-    const list = root.querySelector('.scroll');
-    if (list) list.scrollTop = scroll;
     if (this.page === 'brief') this.drawMap();
+    this.paint();
     this.mark();
   }
 
+  /** Show what is highlighted and what belongs to it. */
   private mark(): void {
-    for (const e of this.root.querySelectorAll<HTMLElement>('[data-c]')) {
-      const on = Number(e.dataset.c) === this.focus;
-      e.classList.toggle('on', on);
-      if (on) e.scrollIntoView({ block: 'nearest' });
-    }
-    // The button of the weapon in focus stands out.
-    const slot = this.controls[this.focus]?.slot;
-    for (const e of this.root.querySelectorAll<HTMLElement>('[data-slot]')) e.classList.toggle('mine', !!slot && e.dataset.slot === slot);
-    const hint = this.root.querySelector('.detail');
-    if (hint) hint.innerHTML = (this.page === 'lab' && !this.picking && this.tried ? `${t('Last test, hits and damage:')} ${this.tried}<br>` : '') + (this.controls[this.focus]?.info?.() ?? '');
-    const stats = this.root.querySelector('.stats');
-    if (stats) stats.innerHTML = this.stats();
+    const control = this.controls[this.focus];
+    const put = (where: string, html: () => string) => {
+      const e = this.root.querySelector(where);
+      if (e) e.innerHTML = html();
+    };
+    for (const e of this.root.querySelectorAll<HTMLElement>('[data-c]')) e.classList.toggle('on', Number(e.dataset.c) === this.focus);
+    for (const e of this.root.querySelectorAll<HTMLElement>('[data-slot]')) e.classList.toggle('mine', !!control?.slot && e.dataset.slot === control.slot);
+    // The weapon that is highlighted in the list is already in the slot.
+    if (this.page === 'arms' && control?.trial) put(`.bay[data-slot="${control.slot}"] .art`, () => block(this.bay(control.slot!)!, control.trial!().weapons[control.slot!] ?? null));
+    put('.does', () => t(control?.does ?? 'Select'));
+    put('.detail', () => control?.info?.() ?? '');
+    put('.strip', () => this.stats());
   }
+
+  // ---- Title and missions --------------------------------------------------------------------
 
   private title(): string {
-    return `<h1>IRON<br>VANGUARD</h1><nav>${this.button('Missions', () => this.open('missions'), 'main')}`
-      + `${this.button('Hangar', () => this.openLab())}${this.button('Controls', () => this.openControls('title'))}${this.button('Settings', () => this.openSettings('title'))}</nav>`
-      + `<footer><b>${t(CHASSIS[this.host.save.current].name)}</b> · ${money(this.host.save.credits)}<span>${t('Connect a controller. The first tap on the screen turns on the sound.')}</span></footer><div class="version">${VERSION.join('<br>')}</div>`;
+    const { save } = this.host;
+    const along = save.squad.filter((m) => m.on);
+    const items = this.button('Missions', () => this.open('missions', Math.max(0, this.tiles.indexOf(this.mission))), 'main', t('{0} battlefields', MISSION_IDS.length))
+      + this.button('Squad', () => this.open('squad', (this.who = 0)), '', along.length ? t('you and {0}', along.map((m) => m.name).join(', ')) : t('you go alone'))
+      + this.button('Weapons', () => ((this.who = 0), this.open('arms')), '', t(CHASSIS[save.current].name))
+      + this.button('Settings', () => this.openSettings('title')) + this.button('Controls', () => this.openControls('title'));
+    return `<div class="hero"><h1>IRON<br>VANGUARD</h1><nav>${items}</nav></div><div class="version">${VERSION.join('<br>')}</div>`
+      + `<p class="tip">${t('Connect a controller. The first tap on the screen turns on the sound.')}</p>${this.keys([])}`;
   }
 
+  private readonly tiles: readonly MissionId[] = [...MISSION_IDS, 'training', 'range'];
+
   private missions(): string {
-    const cards = MISSION_IDS.map((id) => {
+    const { save } = this.host;
+    const cards = this.tiles.map((id) => {
       const m = MISSIONS[id];
-      const done = this.host.save.completed[id] ?? 0;
-      const press = () => {
-        this.mission = id;
-        this.open('brief');
-      };
-      return `<button class="card ${m.biome}" data-c="${this.add({ press })}"><small>${t(m.type)}</small><b>${t(m.name)}</b><span>${t(m.place)}</span>`
-        + `<span class="threat">${'▮'.repeat(m.threat)}${'▯'.repeat(THREATS - m.threat)}</span><span>${id === 'arena' ? `${money(m.pay)} / mech` : money(m.pay)}</span>${done ? `<u>${t('done {0}×', done)}</u>` : ''}</button>`;
+      const done = save.completed[id] ?? 0;
+      const control = this.add({ gentle: true, does: 'Briefing', enter: () => (this.mission = id), press: () => ((this.mission = id), this.open('brief')) });
+      return `<button class="tile" data-c="${control}" style="background-image:url(${photo(id)})"><b>${t(m.name)}</b>${m.threat ? `<span class="threat">${'▮'.repeat(m.threat)}</span>` : ''}${done ? '<u>✓</u>' : ''}</button>`;
     }).join('');
-    return `${this.bar(0)}<div class="cards">${cards}</div>`
-      + `<div class="bottom">${this.action(Btn.B, 'Back', () => this.back())}${this.action(Btn.Y, 'Training', () => {
-        this.mission = 'training';
-        this.open('brief');
-      })}</div>`;
+    // The highlight decides what is shown at the side.
+    this.mission = this.tiles[Math.max(0, Math.min(this.focus, this.tiles.length - 1))]!;
+    const m = MISSIONS[this.mission];
+    const done = save.completed[this.mission] ?? 0;
+    const { min, max } = seats(m);
+    const facts = [
+      ['Threat', m.threat ? `<span class="threat">${'▮'.repeat(m.threat)}${'▯'.repeat(THREATS - m.threat)}</span>` : t('none')],
+      ['Pay', this.mission === 'arena' ? t('{0} per mech', money(m.pay)) : m.pay ? money(m.pay) : '–'],
+      ['Squad', this.mission === 'training' ? t('one wingman') : max === 0 ? t('you go alone') : min ? t('all {0}', min) : t('up to {0}', max)],
+      ['Won', done ? `${done}×` : t('not yet')],
+    ].map(([k, v]) => `<span><small>${t(k!)}</small>${v}</span>`).join('');
+    return `${this.tabs('missions')}<div class="atlas"><div class="tiles">${cards}</div><article><div class="photo" style="background-image:url(${photo(this.mission)})"><small>${t(m.type)}</small><h2>${t(m.name)}</h2><span>${t(m.place)}</span></div>`
+      + `<div class="facts">${facts}</div><p>${t(m.brief)}</p></article></div>${this.keys([[Btn.B, 'Back', () => this.back()]])}`;
   }
 
   private brief(): string {
     const m = MISSIONS[this.mission];
-    const { save, settings } = this.host;
+    const { save } = this.host;
     const l = save.loadouts[save.current];
-    const bad = problems(l);
-    // First, so that it is highlighted when the page opens
-    const start = this.button('Launch', () => (bad.length ? this.openLab() : this.host.launch(this.mission)), 'main');
-    // The training needs one for its last lesson.
-    const choice = m.wingman && this.mission !== 'training';
-    const wingman = choice ? this.row('Wingman', settings.wingman ? CHASSIS[m.wingman!].name : 'Stays home', () => {
-      settings.wingman = !settings.wingman;
-      this.host.store();
-    }, settings.wingman ? '' : 'you fight alone') : '';
-    const level = this.row('Difficulty', DIFFICULTIES[save.difficulty]!.name, (by) => {
+    const { min, max } = seats(m);
+    const along = going(save.squad, m);
+    const bad = [t(problems(l)[0] ?? ''), ...along.map((x) => (problems(loadoutOf(x)).length ? `${x.name}: ${t(problems(loadoutOf(x))[0]!)}` : ''))].find(Boolean);
+    const level = DIFFICULTIES[save.difficulty]!;
+    const rows = this.row(t('Difficulty'), t(level.name), (by) => {
       save.difficulty = cycle(save.difficulty, by, DIFFICULTIES.length);
       this.host.store();
-    }, t('pay ×{0}', DIFFICULTIES[save.difficulty]!.pay));
-    const mech = this.row('Mech', CHASSIS[save.current].name, (by) => {
-      save.current = this.view = save.owned[cycle(save.owned.indexOf(save.current), by, save.owned.length)]!;
-      this.host.store();
-    }, bad.length ? `<strong>${t(bad[0]!)}</strong>` : `${CHASSIS[save.current].tons} t`);
-    return `<header><h2>${t(m.name)}</h2><span>${t(m.place)}</span></header><div class="plan"><canvas class="map" width="560" height="560"></canvas><div class="sheet"><div class="text"><p>${t(m.brief)}</p>${m.route ? `<ol>${m.goals.map((g, i) => (i < m.route!.length ? `<li>${t(g)}</li>` : `<p class="small">${t(g)}</p>`)).join('')}</ol>` : `<ul>${m.goals.map((g) => `<li>${t(g)}</li>`).join('')}</ul>`}</div>`
-      + `${choice ? '' : `<p class="small">${m.lance ? `${t('Lance')}: ${m.lance.map((l) => `${l.name} (${t(CHASSIS[l.chassis].name)})`).join(', ')}` : `Wingman: ${t(m.wingman ? CHASSIS[m.wingman].name : 'none')}`}</p>`}${level}${mech}${wingman}</div></div>`
-      + `<div class="bottom">${this.action(Btn.B, 'Back', () => this.back())}${this.action(Btn.Y, 'Edit mech', () => this.openLab())}${start}</div>`;
+    }, m.pay ? t('pay ×{0}', level.pay) : '')
+      + this.row(t('Your mech'), t(CHASSIS[save.current].name), (by) => {
+        save.current = save.owned[cycle(save.owned.indexOf(save.current), by, save.owned.length)]!;
+        this.host.store();
+      }, `${CHASSIS[save.current].tons} t`, { does: 'Weapons', press: () => ((this.home = 'brief'), (this.who = 0), this.open('arms')) });
+    const more = Math.round((pressure(m, companions(along)) - 1) * 100);
+    const names = along.map((x) => `${x.name} · ${t(CHASSIS[x.chassis].name)}`).join(', ');
+    const party = this.mission === 'training' || max === 0
+      ? `<div class="row still"><span class="l">${t('Squad')}</span><span class="v">${t(this.mission === 'training' ? 'one wingman' : 'you go alone')}</span></div>`
+      : this.row(t('Squad'), min ? t('all {0} are needed', min) : along.length ? t('you + {0}', along.length) : t('you go alone'), (by) => {
+        if (min) return this.host.click('no');
+        resize(save.squad, Math.max(0, Math.min(max, along.length + by)));
+        this.host.store();
+      }, more ? t('enemy +{0} %', more) : '', { does: 'Squad', press: () => ((this.home = 'brief'), this.open('squad', this.who)) });
+    this.start = this.add({ does: bad ? 'Repair loadout' : 'Launch', press: () => (bad ? this.open('systems') : this.host.launch(this.mission)) });
+    if (bad) this.who = problems(l).length ? 0 : save.squad.indexOf(along.find((x) => problems(loadoutOf(x)).length)!) + 1;
+    const goals = m.goals.map((g, i) => `<li class="${g.startsWith('Bonus') ? 'bonus' : ''}">${m.route && i < m.route.length ? `<i>${i + 1}</i>` : '<i>·</i>'}${t(g)}</li>`).join('');
+    return `${this.tabs('missions')}<div class="plan"><canvas class="map" width="560" height="560"></canvas><div class="sheet"><header><h2>${t(m.name)}</h2><span>${t(m.type)} · ${t(m.place)}</span></header>`
+      + `<ol>${goals}</ol><div class="rows">${rows}${party}<p class="names">${names}</p></div><button class="b go ${bad ? 'bad' : ''}" data-c="${this.start}">${bad ? bad : t('Launch')}</button></div></div>`
+      + this.keys([[Btn.B, 'Missions', () => this.back()], this.mission === 'training' ? null : [Btn.Y, 'Squad', () => ((this.home = 'brief'), this.open('squad', this.who))]]);
   }
 
   /** Map of the battlefield with the numbered goals, drawn once per mission. */
@@ -444,126 +538,95 @@ export class Menus {
     }, 60);
   }
 
-  private openSettings(from: Page): void {
-    this.parent.settings = from;
-    this.open('settings');
+  // ---- Squad ---------------------------------------------------------------------------------
+
+  private squad(): string {
+    const { save } = this.host;
+    if (this.choosing) return this.chooser();
+    const list = [null, ...save.squad];
+    const cards = list.map((m, who) => {
+      const l = this.loadoutFor(who);
+      const c = CHASSIS[l.chassis];
+      const out = m !== null && !m.on;
+      const control = this.add({ gentle: true, does: 'Change mech', enter: () => (this.who = who), press: () => this.choose() });
+      const bad = problems(l)[0];
+      return `<div class="seat ${out ? 'out' : ''}" data-c="${control}"><div class="who"><b>${m ? m.name : t('YOU')}</b><span>${t(out ? 'stays home' : m ? 'goes along' : 'commander')}</span></div><div class="what"><b>${t(c.name)}</b><span>${c.tons} t</span></div><div class="arms">${bad ? `<strong>${t(bad)}</strong>` : armament(l)}</div></div>`;
+    }).join('');
+    return `${this.tabs('squad')}<div class="strip"></div><div class="squadron">${cards}</div>`
+      + this.keys([[Btn.B, 'Back', () => this.back()], this.member ? [Btn.X, this.member.on ? 'Leave home' : 'Take along', () => this.toggle(this.who)] : null, [Btn.Y, 'Weapons', () => this.open('arms')]]);
   }
 
-  private openControls(from: Page): void {
-    this.parent.controls = from;
-    this.open('controls');
+  private toggle(who: number): void {
+    const m = this.host.save.squad[who - 1];
+    if (!m) return;
+    m.on = !m.on;
+    this.host.store();
   }
 
-  private controls_(): string {
-    return `<header><h2>${t('Controls')}</h2><span>${t('Press buttons to light them up. Back: Menu or a tap.')}</span></header>${controllerPicture(this.fired())}`
-      + `<div class="bottom">${this.action(Btn.Menu, 'Back', () => this.back())}</div>`;
+  private choose(): void {
+    this.choosing = true;
+    this.focus = CHASSIS_IDS.indexOf(this.loadout.chassis);
   }
 
-  /** Weapons of the current mech by the name of their button */
-  private fired(): Record<string, string> {
-    const l = this.host.save.loadouts[this.host.save.current];
-    const name = (slot: string | null) => (slot && l.weapons[slot] ? t(WEAPONS[l.weapons[slot]].short) : '—');
-    return Object.fromEntries(GROUPS.map((g) => {
-      const [near, far] = l.sets.map((s) => name(s[g]));
-      return [groupLabel(g), near === far ? (near === '—' ? '' : near!) : `${near} / ${far}`];
-    }));
+  /** Mechs from which one is chosen for the player or a pilot. It already stands in the row while it is highlighted. */
+  private chooser(): string {
+    const { save } = this.host;
+    const { member } = this;
+    const cards = CHASSIS_IDS.map((id) => {
+      const c = CHASSIS[id];
+      const owned = save.owned.includes(id);
+      const l = member ? (member.loadouts[id] ?? memberLoadout(id)) : save.loadouts[id];
+      const count = (type: SlotType) => c.hardpoints.filter((h) => h.type === type).length;
+      const control = this.add({
+        gentle: true, does: owned ? 'Choose' : 'Buy', trial: () => l,
+        press: () => {
+          if (!owned) {
+            if (save.credits < c.price) return this.host.click('no');
+            if (this.confirming !== id) return void (this.confirming = id);
+            buy(save, id);
+          }
+          if (member) member.chassis = id;
+          else save.current = id;
+          this.host.store();
+          this.open('squad', this.who);
+        },
+        info: () => {
+          const special = SPECIALS[id];
+          if (!owned) return save.credits < c.price ? t('You need {0} more', money(c.price - save.credits)) : this.confirming === id ? `<strong>${t('Press A again to buy it for {0}', money(c.price))}</strong>` : t('A buys this mech for {0}', money(c.price));
+          return member ? armament(l) : `<b>${t(special.name)}</b> · ${t(special.text)} · ${t('In battle: hold D-pad →')}`;
+        },
+      });
+      const now = l === this.loadout;
+      return `<div class="seat pick ${now ? 'now' : ''}" data-c="${control}"><div class="what"><b>${t(c.name)}</b><span>${c.tons} t</span></div>${this.picture(() => this.host.mechPicture(l))}<div class="slots">${(['energy', 'ballistic', 'missile'] as const).map((type) => `<q class="${type}">${count(type)}</q>`).join('')}<span>${owned ? t(c.role) : money(c.price)}</span></div></div>`;
+    }).join('');
+    return `${this.tabs('squad')}<div class="strip"></div><div class="squadron choosing">${cards}</div><div class="detail over"></div>${this.keys([[Btn.B, 'Cancel', () => this.back()]])}`;
   }
 
-  /** Light up the buttons that are pressed on the picture of the controller. */
-  lightUp(down: ReadonlySet<number>, axes: readonly number[]): void {
-    if (this.page !== 'controls') return;
-    for (const e of this.root.querySelectorAll<SVGElement>('[data-btn]')) e.classList.toggle('lit', down.has(Number(e.dataset.btn)));
-    for (const e of this.root.querySelectorAll<SVGElement>('[data-stick]')) {
-      const i = Number(e.dataset.stick);
-      e.setAttribute('transform', `translate(${(axes[i] ?? 0) * 9} ${(axes[i + 1] ?? 0) * 9})`);
-    }
+  /** Whose mech it is, its weight and what it can do. While a part is highlighted, what it would change. */
+  private stats(): string {
+    const now = this.loadout;
+    const next = this.tried;
+    const c = CHASSIS[next.chassis];
+    const [a, b] = [mechStats(now), mechStats(next)];
+    const cooling = (s: typeof a) => Math.min(1, s.cooling / Math.max(0.01, s.hps));
+    const [was, used] = [usedTons(now), usedTons(next)];
+    const cell = (label: string, before: number, after: number, text: string) => {
+      const [from, to] = [Math.min(1, before), Math.min(1, after)].map((v) => v * 100) as [number, number];
+      const kind = after > before + 1e-6 ? 'up' : after < before - 1e-6 ? 'down' : '';
+      return `<div class="cell ${kind}"><span>${t(label)}</span><b>${t(text)}</b><i><u style="width:${Math.min(from, to)}%"></u><s style="left:${Math.min(from, to)}%;width:${Math.abs(to - from)}%"></s></i></div>`;
+    };
+    const change = next.chassis === now.chassis && used !== was ? ` <em>${used > was ? '+' : '−'}${Math.abs(used - was).toFixed(1)}</em>` : '';
+    return `<div class="owner"><b>${this.nameOf}</b><span>${t(c.name)}</span></div>`
+      + `<div class="cell weight ${used > c.tons ? 'over' : ''}"><span>${t('Weight')}</span><b>${used.toFixed(1)}${change} / ${c.tons} t</b><i><u style="width:${Math.min(100, (used / c.tons) * 100)}%"></u></i></div>`
+      + cell('Armor', now.armor / 21, next.armor / 21, `${next.armor} t`) + cell('Speed', a.speed / 45, b.speed / 45, `${Math.round(b.speed * 3.6)} km/h`)
+      + cell('Firepower', a.dps / 45, b.dps / 45, `${b.dps.toFixed(1)}/s`) + cell('Cooling', cooling(a), cooling(b), `${Math.round(cooling(b) * 100)} %`)
+      + cell('Jump', a.jetTime / 5.8, b.jetTime / 5.8, b.jetTime ? `${b.jetTime.toFixed(1)} s` : 'none');
   }
 
-  private settings(): string {
-    const { settings: s } = this.host;
-    const flag = (key: 'vibration' | 'invert' | 'rightBumper' | 'music' | 'voice' | 'crt' | 'fps' | 'hints' | 'intro', label: string, note = '') => this.row(label, s[key] ? 'On' : 'Off', () => {
-      s[key] = !s[key];
-      this.host.store();
-    }, note);
-    const inside = this.parent.settings === 'pause';
-    return `${inside ? `<header><h2>${t('Settings')}</h2></header>` : this.bar(4)}<div class="sheet scroll">`
-      + this.row('Resolution', QUALITIES[s.quality]!, (by) => {
-        s.quality = cycle(s.quality, by, QUALITIES.length);
-        this.host.store();
-      }, this.host.resolution())
-      + this.row('Reticle', s.ownReticle ? 'Individual' : 'Default', () => {
-        s.ownReticle = !s.ownReticle;
-        this.host.store();
-      }, s.ownReticle ? 'shape and colour by mech' : 'the same in every mech')
-      + flag('hints', 'Show D-pad functions', 'on the right screen')
-      + flag('fps', 'Show fps', 'and share of full resolution')
-      + this.row('Aim sensitivity', `${s.sensitivity + 1} / ${SENSITIVITIES.length}`, (by) => {
-        s.sensitivity = Math.max(0, Math.min(SENSITIVITIES.length - 1, s.sensitivity + by));
-        this.host.store();
-      })
-      + this.row('Aim assist', ASSISTS[s.assist]!, (by) => {
-        s.assist = cycle(s.assist, by, ASSISTS.length);
-        this.host.store();
-      }, 'pulls shots to the target')
-      + flag('rightBumper', 'Right bumper (RB)', s.rightBumper ? 'switches weapon sets' : 'off: Y switches weapon sets')
-      + flag('invert', 'Invert vertical axis') + flag('vibration', 'Vibration', 'if controller and browser support it') + flag('crt', 'Old monitor picture', 'scanlines, mask, lower resolution')
-      + flag('music', 'Music') + flag('voice', 'Voices')
-      + this.row('Computer voice', `${s.computer + 1} / ${COMPUTERS}`, (by) => {
-        s.computer = cycle(s.computer, by, COMPUTERS);
-        this.host.store();
-        this.host.sample();
-      }, 'plays a sample')
-      + flag('intro', 'Opening scenes')
-      + `</div><div class="bottom">${this.action(Btn.B, 'Back', () => this.back())}${inside ? '' : this.action(Btn.X, 'Performance test', () => this.host.test()) + this.action(Btn.Y, 'Controls', () => this.openControls('settings'))}</div>`;
-  }
+  // ---- Weapons -------------------------------------------------------------------------------
 
-  private test(): string {
-    const { results, verdicts } = this.host.tested()!;
-    const rows = results.map((r) => `<tr><th>${t(r.name)}</th><td class="${r.fps >= SMOOTH ? '' : 'bad'}">${r.fps.toFixed(0)}</td><td>${r.code.toFixed(1)} ms</td><td>${r.calls}</td><td>${Math.round(r.triangles / 1000)} k</td></tr>`).join('');
-    return `<header><h2>${t('Performance test')}</h2></header><div class="sheet scroll"><div class="two"><table class="guns"><tr><td></td><td>fps</td><td>${t('game code')}</td><td>${t('commands')}</td><td>${t('triangles')}</td></tr>${rows}</table>`
-      + `<ul>${verdicts.map(([text, ...values]) => `<li>${t(text, ...values.map((v) => (typeof v === 'string' ? t(v) : v)))}</li>`).join('') || `<li>${t('The test was stopped too early.')}</li>`}</ul></div></div>`
-      + `<div class="bottom">${this.action(Btn.B, 'Back', () => this.back())}${this.action(Btn.X, 'Repeat', () => this.host.test())}${this.copyButton()}</div>`;
-  }
-
-  private pause(): string {
-    return `<h2>${t('Paused')}</h2><nav>${this.button('Continue', () => this.host.resume(), 'main')}${this.button('Settings', () => this.openSettings('pause'))}`
-      + `${this.button('Controls', () => this.openControls('pause'))}${this.copyButton()}${this.button(this.mission === 'range' ? 'Back to the hangar' : 'Quit mission', () => this.host.leave())}</nav>`;
-  }
-
-  private copyButton(): string {
-    return this.button(this.copied || 'Copy report', () => {
-      const text = this.host.report();
-      this.copied = 'Copied';
-      navigator.clipboard?.writeText(text).catch(() => window.prompt(t('Copy the report:'), text));
-    });
-  }
-
-  private loading(): string {
-    const m = MISSIONS[this.mission];
-    return `<h2>${t(m.name)}</h2><p>${t('Preparing the battlefield…')}</p>`;
-  }
-
-  private showLine(label: string, v: number): string {
-    return v === 0 && label !== 'Total' ? '' : `<tr><th>${t(label)}</th><td>${v < 0 ? '−' : '+'}${money(Math.abs(v))}</td></tr>`;
-  }
-
-  private result(): string {
-    const { settlement: s, stats, weapons } = this.outcome!;
-    const list = weapons.length ? `<table class="guns"><tr><td></td><td>${t('hits')}</td><td>${t('damage')}</td></tr>${weapons.map((w) => `<tr><th>${t(WEAPONS[w.id].name)}</th><td>${w.shots ? Math.round((w.hits / w.shots) * 100) : 0} %</td><td>${Math.round(w.damage)}</td></tr>`).join('')}</table>` : '';
-    return `<h2 class="${s.won ? 'won' : 'lost'}">${t(s.won ? 'Mission complete' : 'Mission failed')}</h2><div class="sheet"><div class="two"><table>`
-      + this.showLine('Pay', s.pay) + this.showLine('Bonus objectives', s.bonus) + this.showLine('Enemies destroyed', s.kills)
-      + this.showLine('Repairs', -s.repair) + this.showLine('Total', s.total) + `</table>${list}</div><p class="small">${stats}</p></div>`
-      + `<div class="bottom">${this.button('Continue', () => this.open('missions'), 'main')}${this.button('Play again', () => this.host.launch(this.mission))}${this.button('Hangar', () => this.openLab())}${this.copyButton()}</div>`;
-  }
-
-  // ---- Workshop ------------------------------------------------------------------------------
-
-  private openLab(): void {
-    this.parent.lab = this.page === 'result' ? 'missions' : this.page;
-    this.view = this.host.save.current;
-    this.tab = 1;
-    this.picking = null;
-    this.open('lab', CHASSIS_IDS.indexOf(this.view));
+  private bay(id: string): Hardpoint | null {
+    return CHASSIS[this.loadout.chassis].hardpoints.find((h) => h.id === id) ?? null;
   }
 
   /** Give the waiting weapon to a button; any other one ends the waiting. */
@@ -586,201 +649,117 @@ export class Menus {
     this.render();
   }
 
-  private leaveLab(): void {
-    this.mapping = null;
-    this.view = this.host.save.current;
-    this.picking = null;
-    this.confirming = null;
-    this.open(this.parent.lab);
-  }
-
-  /** Results of the last visit to the test range, shown in the workshop. */
-  private tried = '';
+  /** Hits and damage of each weapon at the last visit to the test range */
+  private practice: { who: number; chassis: ChassisId; lines: readonly WeaponLine[] } | null = null;
 
   backFromRange(weapons: readonly WeaponLine[]): void {
-    this.tried = weapons.filter((w) => w.shots > 0).map((w) => `${t(WEAPONS[w.id].name)} ${Math.round((w.hits / w.shots) * 100)} %, ${Math.round(w.damage)}`).join(' · ');
-    this.open('lab', this.tab === 1 ? CHASSIS_IDS.indexOf(this.view) : 0);
+    this.practice = { who: this.who, chassis: this.loadout.chassis, lines: weapons };
+    this.open('arms');
   }
 
   private testMech(): void {
-    this.mapping = null;
-    if (problems(this.loadout).length) {
-      this.host.click('no');
-      return;
-    }
+    if (problems(this.loadout).length) return this.host.click('no');
     this.mission = 'range';
     this.host.launch('range', this.loadout);
   }
 
-  private lab(): string {
-    const { save } = this.host;
-    const c = CHASSIS[this.view];
+  /** The slots over the mech, where they sit on it, and beside them the list of what fits into the highlighted one */
+  private arms(): string {
     const l = this.loadout;
-    const owned = save.owned.includes(this.view);
-    const side = `${this.bar(this.tab)}<div class="stage"></div><div class="turn"><i data-turn="-1">◀</i><i data-turn="1">▶</i></div><div class="name"><b>${t(c.name)}</b><span>${t(c.role)} · ${c.tons} t</span></div><div class="stats"></div>`;
-    const waiting = this.mapping && this.tab === 2;
-    if (this.picking) return `${side}<section>${this.picker(this.picking)}<div class="detail"></div><div class="bottom">${this.action(Btn.B, 'Cancel', () => this.cancel())}<span class="hint"><kbd>A</kbd>${t('Install')}</span></div></section>`;
-    const [body, below = ''] = [() => [this.labMech(l)], () => this.labWeapons(l), () => [this.labSystems(l)]][this.tab - 1]!();
-    const bad = problems(l)[0];
-    return `${side}<section><div class="scroll">${body}</div>${below}${bad ? `<strong class="bad-line">${t(bad)}</strong>` : ''}<div class="detail"></div>`
-      + `<div class="bottom">${waiting ? this.action(Btn.X, 'Cancel', () => this.map(Btn.X)) : this.labActions(bad !== undefined, owned)}</div></section>`;
-  }
-
-  private labActions(bad: boolean, owned: boolean): string {
-    const { save } = this.host;
-    const l = this.loadout;
-    return `${this.action(Btn.View, 'Default loadout', () => {
-        save.loadouts[this.view] = { ...playerLoadout(this.view), paint: l.paint };
-        this.host.store();
-      })}${this.tab === 2 ? this.action(Btn.X, 'Button', () => this.controls[this.focus]?.extra?.()) : ''}`
-      + `${this.action(Btn.Y, 'Test range', () => this.testMech(), bad ? 'bad' : '')}${this.action(Btn.B, owned ? 'Done' : 'Back', () => this.leaveLab())}`;
-  }
-
-  /** Weight and performance under the mech; while a part is being chosen, what it would change. */
-  private stats(): string {
-    const now = this.loadout;
-    const next = this.controls[this.focus]?.trial?.() ?? now;
-    const c = CHASSIS[this.view];
-    const [a, b] = [mechStats(now), mechStats(next)];
-    const cooling = (s: typeof a) => Math.min(1, s.cooling / Math.max(0.01, s.hps));
-    const [was, used] = [usedTons(now), usedTons(next)];
-    const line = (label: string, before: number, after: number, text: string) => {
-      const [from, to] = [Math.min(1, before), Math.min(1, after)].map((v) => v * 100) as [number, number];
-      const kind = after > before + 1e-6 ? 'up' : after < before - 1e-6 ? 'down' : '';
-      return `<div class="meter ${kind}"><span>${t(label)}</span><i><u style="width:${Math.min(from, to)}%"></u><s style="left:${Math.min(from, to)}%;width:${Math.abs(to - from)}%"></s></i><b>${t(text)}</b></div>`;
-    };
-    return `<div class="tons ${used > c.tons ? 'over' : ''}"><i style="width:${Math.min(100, (used / c.tons) * 100)}%"></i><span>${used.toFixed(1)} / ${c.tons} t${used === was ? '' : ` (${used > was ? '+' : '−'}${Math.abs(used - was).toFixed(1)})`}</span></div>`
-      + line('Armor', now.armor / 21, next.armor / 21, `${next.armor} t`) + line('Speed', a.speed / 36, b.speed / 36, `${Math.round(b.speed * 3.6)} km/h`)
-      + line('Firepower', a.dps / 24, b.dps / 24, `${b.dps.toFixed(1)}/s`) + line('Cooling', cooling(a), cooling(b), `${Math.round(cooling(b) * 100)} %`)
-      + line('Jump', a.jetTime / 5.1, b.jetTime / 5.1, b.jetTime ? `${b.jetTime.toFixed(1)} s` : 'none');
-  }
-
-  private labMech(l: Loadout): string {
-    const { save } = this.host;
-    const cards = CHASSIS_IDS.map((id) => {
-      const c = CHASSIS[id];
-      const owned = save.owned.includes(id);
-      const control = this.add({
-        // Whichever mech is highlighted stands in the hangar, and is the one that goes out if it is owned.
-        enter: () => {
-          if (this.confirming !== id) this.confirming = null;
-          this.view = id;
-          if (!owned) return;
-          save.current = id;
-          this.host.store();
-        },
-        press: () => {
-          if (owned) return this.go(2);
-          if (save.credits < c.price) return this.host.click('no');
-          if (this.confirming !== id) {
-            this.confirming = id;
-            return;
-          }
-          this.confirming = null;
-          if (buy(save, id)) save.current = id;
-          this.host.store();
-        },
-        info: () => (owned ? t('Chosen for the next mission. A goes on to its weapons')
-          : save.credits < c.price ? t('You need {0} more. You can already try it on the test range', money(c.price - save.credits))
-            : this.confirming === id ? `<strong>${t('Press A again to buy it for {0}', money(c.price))}</strong>` : t('A buys this mech for {0}', money(c.price))),
-      });
-      const count = (type: SlotType) => c.hardpoints.filter((h) => h.type === type).length;
-      const slots = (['energy', 'ballistic', 'missile'] as const).map((type) => `<q class="${type}">${count(type)}</q>`).join('');
-      return `<button class="frame ${id === this.view ? 'chosen' : ''}" data-c="${control}"><b>${t(c.name)}</b><span>${c.tons} t · ${t(c.role)}</span><span class="slots">${slots}</span><small>${owned ? t('owned') : money(c.price)}</small></button>`;
-    }).join('');
-    const special = SPECIALS[this.view];
-    return `<div class="frames">${cards}<div class="special"><b>${t('Special ability')}: ${t(special.name)}</b><span>${t(special.text)}. ${t('In battle: hold D-pad →')}</span></div></div>${this.row('Paint', PAINTS[l.paint]!.name, (by) => {
-      l.paint = cycle(l.paint, by, PAINTS.length);
-      this.host.store();
-    })}<p class="legend"><q class="energy"></q>${t('energy')} <q class="ballistic"></q>${t('ballistic')} <q class="missile"></q>${t('missile')}</p>`;
-  }
-
-  /** The mech laid out in parts; every hardpoint is a bay as tall as the weapon that fits into it. */
-  private labWeapons(l: Loadout): string[] {
-    const { hardpoints } = CHASSIS[this.view];
+    const { hardpoints } = CHASSIS[l.chassis];
     const { sets } = l;
-    const key = (g: Group) => `<kbd>${groupLabel(g)}</kbd>`;
+    const mine = this.who === 0;
     const missing = unused(sets, l.weapons);
-    const bay = (h: Hardpoint) => {
+    const { practice } = this;
+    const picking = this.picking ? String(this.picking.what) : null;
+    const about = (h: Hardpoint): string => {
       const id = l.weapons[h.id] ?? null;
-      const w = id && WEAPONS[id];
-      const keys = [...new Set(sets.flatMap((s) => buttonOf(s, h.id) ?? []))];
-      const control = this.add({
-        press: () => {
-          if (this.mapping) this.mapping = null;
-          else this.pick(h.id);
-        },
-        extra: id ? () => (this.mapping = { slot: h.id }) : undefined,
-        info: () => (this.mapping ? `<strong>${t('Press RT, LT, LB or B for {0}', t(SET_NAMES[this.side]!))}</strong><br>${t('D-pad ◀ ▶: the other set')}`
-          : w ? `${t(w.name)}: ${describe(id)}<br>${missing.includes(h.id) ? `<strong>${t('No button fires it.')}</strong> ${t('X puts it on a button, A changes the weapon')}` : t(NOTES[id])}` : `${t(TYPE[h.type])}, ${t(SIZE[h.size]!)}<br>${t('A chooses a weapon')}`),
-        slot: w ? h.id : undefined,
-      });
-      const cells = Array.from({ length: h.size }, (_, i) => `<i class="${w && i < w.size ? 'full' : ''}"></i>`).join('');
-      return `<div class="bay ${h.type} s${h.size}" data-c="${control}"><span class="cells">${cells}</span><b>${w ? t(w.short) : t('empty')}</b>`
-        + (w ? `<small>${w.tons} t</small><em data-part="extra">${keys.map(key).join('') || '<kbd class="none">?</kbd>'}</em>` : '') + '</div>';
+      const line = practice?.who === this.who && practice.chassis === l.chassis ? practice.lines.find((x) => x.id === id && x.shots > 0) : undefined;
+      const text = this.mapping ? `<strong>${t('Press RT, LT, LB or B for {0}', t(WEAPONS[l.weapons[this.mapping.slot]!].name))}</strong> · ${t(SET_NAMES[this.side]!)}, ${t('◀ ▶ other set')}`
+        : !id ? t('Room for a {0} {1} weapon', t(SIZE[h.size]!), t(TYPE[h.type])) : mine && missing.includes(h.id) ? `<strong>${t('No button fires it.')}</strong> ${t('X puts it on a button')}`
+          : line ? t('On the test range: {0} % hits, {1} damage', Math.round((line.hits / line.shots) * 100), Math.round(line.damage)) : t(NOTES[id]);
+      return `<p>${text}</p>${figures(id, id)}`;
     };
-    const parts = `<div class="parts">${SECTION_ORDER.map((s) => `<div class="part ${s}"><h5>${t(SECTION_NAMES[s])}</h5>${hardpoints.filter((h) => h.section === s).map(bay).join('') || '<div class="bay none"></div>'}</div>`).join('')}</div>`;
-    // Below: what each button fires in both sets
-    const board = sets.map((set, side) => {
-      const cells = GROUP_ORDER.map((g) => {
-        const slot = set[g];
-        const id = slot ? l.weapons[slot] : null;
-        const control = this.add({
-          slot: slot ?? undefined,
-          press: () => {
-            // With a finger: the waiting weapon goes where one taps.
-            if (!this.mapping) return this.host.click('no');
-            this.side = side;
-            this.map(TRIGGERS[g - 1]!);
-          },
-          extra: () => {
-            l.sets = defaultSets(l.weapons);
-            this.host.store();
-          },
-          info: () => `${id ? `${t(SET_NAMES[side]!)}, ${key(g)}: ${t(WEAPONS[id].name)}` : t('{0} fires nothing', key(g))}. ${t('To change it, press X on a weapon')}<br>${t('X: default buttons for all weapons')}`,
-        });
-        return `<div class="trigger ${id ? '' : 'idle'}" data-c="${control}" data-slot="${slot ?? ''}">${key(g)}<span>${id ? t(WEAPONS[id].short) : '—'}</span></div>`;
+    // The mech faces the player, so its right arm is on the left.
+    const sections = ['ra', 'rt', 'ct', 'lt', 'la'] as const;
+    const order = sections.flatMap((section) => hardpoints.filter((h) => h.section === section));
+    const slots = sections.map((section) => {
+      const list = order.filter((h) => h.section === section).map((h) => {
+        const id = l.weapons[h.id] ?? null;
+        // While a weapon is being chosen the D-pad stays in the list; a finger may still go to another slot.
+        const tie = picking ? `data-a="${this.touch(() => ((this.returnTo = order.indexOf(h)), (this.picking = { what: h.id, tool: false }), (this.focus = -1)))}"`
+          : `data-c="${this.add({ slot: h.id, gentle: true, does: id ? 'Change weapon' : 'Choose weapon', press: () => this.pick(h.id), info: () => about(h) })}"`;
+        const keys = !id || !mine ? '' : missing.includes(h.id) ? '<kbd class="none">?</kbd>' : sets.map((s) => {
+          const g = buttonOf(s, h.id);
+          return `<kbd class="${g ? '' : 'no'}">${g ? groupLabel(g) : ''}</kbd>`;
+        }).join('');
+        return `<div class="bay ${h.type}" data-slot="${h.id}" ${tie}><span class="art">${block(h, id)}</span><em>${keys}</em></div>`;
       }).join('');
-      return `<div class="triggers ${this.mapping && side === this.side ? 'waiting' : ''}"><b>${t(SET_NAMES[side]!)}</b>${cells}</div>`;
+      return `<div class="place ${section}">${list ? `<h5>${t(PLACE[section])}</h5>${list}` : ''}</div>`;
     }).join('');
-    return [parts, `<div class="board"><h5>${t('{0} in battle switches the set', setLabel())}</h5>${board}</div>`];
+    const bad = problems(l)[0];
+    const legend = `<div class="legend">${(['energy', 'ballistic', 'missile'] as const).map((type) => `<span class="${type}"><i></i>${t(TYPE[type])}</span>`).join('')}${bad ? `<strong>${t(bad)}</strong>` : mine ? `<span class="sides">${t('Buttons: close above, long range below')}</span>` : ''}</div>`;
+    // The slots of the largest mech need the whole height.
+    const full = (['rt', 'lt'] as const).some((section) => order.filter((h) => h.section === section).reduce((n, h) => n + h.size, 0) > 4);
+    const board = this.mapping ? `<div class="board">${sets.map((set, side) => `<div class="triggers ${side === this.side ? 'waiting' : ''}"><b>${t(SET_NAMES[side]!)}</b>${GROUP_ORDER.map((g) => {
+      const slot = set[g];
+      const id = slot ? l.weapons[slot] : null;
+      // With a finger the waiting weapon goes where one taps.
+      return `<button class="trigger ${id ? '' : 'idle'}" data-slot="${slot ?? ''}" data-a="${this.touch(() => ((this.side = side), this.map(TRIGGERS[g - 1]!)))}"><kbd>${groupLabel(g)}</kbd>${id ? t(WEAPONS[id].short) : '—'}</button>`;
+    }).join('')}</div>`).join('')}</div>` : '';
+    const keys = picking ? this.keys([[Btn.B, 'Cancel', () => this.back()]])
+      // While a weapon waits for its button, B is one of those buttons.
+      : this.mapping ? this.keys([[Btn.X, 'Cancel', () => this.map(Btn.X)]], false) : this.keys([[Btn.B, 'Back', () => this.back()], [Btn.Y, 'Test range', () => this.testMech(), bad ? 'bad' : ''],
+        [Btn.View, 'Next pilot', () => this.nextPilot()], mine ? [Btn.X, 'Set button', () => this.beginMapping()] : null]);
+    const at = picking ?? order[Math.max(0, Math.min(this.focus, order.length - 1))]!.id;
+    return `${this.tabs('arms')}<div class="strip"></div>${this.arsenal(this.bay(at)!, picking !== null)}<div class="scheme"><div class="slots ${full ? 'full' : ''}">${slots}</div>${legend}${board}<div class="detail"></div></div>${keys}`;
   }
 
-  /** Hardpoints from left to right, as they lie on the screen. */
-  private bays(): Hardpoint[] {
-    return SECTION_ORDER.flatMap((s) => CHASSIS[this.view].hardpoints.filter((h) => h.section === s));
-  }
-
-  private labSystems(l: Loadout): string {
-    const c = CHASSIS[this.view];
-    const step = (label: string, value: string, key: 'engine' | 'armor' | 'sinks' | 'jets', size: number, max: number, min: number, note: string) => {
-      const level = Array.from({ length: Math.round((max - min) / size / (key === 'armor' ? 2 : 1)) }, (_, i) => `<i class="${(l[key] - min) / size / (key === 'armor' ? 2 : 1) > i ? 'full' : ''}"></i>`).join('');
-      return this.row(`${t(label)}<span class="level">${level}</span>`, value, (by) => {
-        l[key] = Math.max(min, Math.min(max, l[key] + by * size));
-        this.host.store();
-      }, note, undefined, () => t('Free: {0} t', freeTons(l).toFixed(1)));
+  /** Everything that fits into a slot, as a list. It is only read until a weapon is being chosen. */
+  private arsenal(h: Hardpoint, choosing: boolean): string {
+    const l = this.loadout;
+    const now = l.weapons[h.id] ?? null;
+    const refit = (id: WeaponId | null) => {
+      const sets = structuredClone(l.sets);
+      // A changed weapon keeps the buttons of its place.
+      if (id && !sets.some((s) => buttonOf(s, h.id))) place(sets, h.id, id);
+      tidy(sets, { ...l.weapons, [h.id]: id });
+      return sets;
     };
-    const sockets = Array.from({ length: c.moduleSlots }, (_, i) => {
-      const id = l.modules[i];
-      const control = this.add({ press: () => this.pick(i), info: () => (id ? t(MODULES[id].text) : t('A chooses a module')) });
-      return `<div class="bay module" data-c="${control}"><b>${id ? t(MODULES[id].name) : t('empty')}</b><small>${id ? `${MODULES[id].tons} t` : ''}</small></div>`;
-    }).join('');
-    const tools = Array.from({ length: c.toolSlots }, (_, i) => {
-      const id = l.tools[i];
-      const control = this.add({ press: () => this.pick(i, true), info: () => `${id ? t(GEAR[id].text) : t('A chooses a tool')}<br>${t('In battle: hold {0} for the tool wheel, D-pad ↓ uses the tool', setLabel())}` });
-      return `<div class="bay module device" data-c="${control}"><b>${id ? t(GEAR[id].name) : t('empty')}</b><small>${id ? `${GEAR[id].tons} t` : ''}</small></div>`;
-    }).join('');
-    return step('Armor', `${l.armor} t`, 'armor', 0.5, c.maxArmor, 1, `max ${c.maxArmor} t`)
-      + step('Engine', ENGINES[l.engine]!, 'engine', 1, ENGINES.length - 1, 0, `${Math.round(mechStats(l).speed * 3.6)} km/h`)
-      + step('Heat sinks', `${BASE_SINKS} + ${l.sinks}`, 'sinks', 1, MAX_EXTRA_SINKS, 0, `${mechStats(l).cooling.toFixed(1)}/s`)
-      + step('Jump jets', `${l.jets} / ${c.maxJets}`, 'jets', 1, c.maxJets, 0, l.jets ? `${mechStats(l).jetTime.toFixed(1)} s` : '')
-      + `<h4>${t('Modules')} ${l.modules.length} / ${c.moduleSlots}</h4><div class="sockets">${sockets}</div><h4>${t('Tools')} ${l.tools.length} / ${c.toolSlots}</h4><div class="sockets tools">${tools}</div>`;
+    const row = (id: WeaponId | null, i: number) => {
+      const w = id && WEAPONS[id];
+      const trial = () => ({ ...l, weapons: { ...l.weapons, [h.id]: id }, sets: refit(id) });
+      const tie = choosing ? `data-c="${this.add({
+        slot: h.id, trial, gentle: true, does: id === now ? 'Keep' : 'Install',
+        press: () => {
+          Object.assign(l, trial());
+          this.cancel();
+          this.host.store();
+        },
+        info: () => `<p>${id ? t(NOTES[id]) : t('Leaves this place free and saves weight')}</p>${figures(id, now)}`,
+      })}"` : `data-a="${this.touch(() => (this.pick(h.id), (this.focus = i)))}"`;
+      if (choosing && id === now) this.start = this.controls.length - 1;
+      return `<div class="gun ${id === now ? 'now' : ''} ${freeTons(trial()) < 0 ? 'heavy' : ''}" ${tie}><span class="size">${'<i></i>'.repeat(w ? w.size : 0)}</span><b>${t(w ? w.name : 'empty')}</b><small>${w ? w.tons.toFixed(1) : ''}</small></div>`;
+    };
+    return `<section class="arsenal ${h.type} ${choosing ? 'live' : ''}" data-of="${h.id}"><header><b>${t(SECTION_NAMES[h.section])}</b>${t(SIZE[h.size]!)} · ${t(TYPE[h.type])}</header><div class="heads"><span>${t('Slots')}</span><span>${t('Name')}</span><span>${t('Tons')}</span></div>${[null, ...weaponsFor(h)].map(row).join('')}</section>`;
+  }
+
+  private beginMapping(): void {
+    const { slot } = this.controls[this.focus] ?? {};
+    if (slot && this.loadout.weapons[slot]) this.mapping = { slot };
+    else this.host.click('no');
+  }
+
+  private nextPilot(): void {
+    this.who = cycle(this.who, 1, SEATS + 1);
+    this.focus = 0;
+    this.confirming = null;
   }
 
   private pick(what: string | number, tool = false): void {
     this.returnTo = this.focus;
     this.picking = { what, tool };
-    this.focus = 0;
+    this.focus = -1;
   }
 
   private cancel(): void {
@@ -788,63 +767,174 @@ export class Menus {
     this.focus = this.returnTo;
   }
 
-  private picked(): void {
-    this.cancel();
-    this.host.store();
+  /** Modules or tools that fit into a socket. The mech and its values already show the highlighted one. */
+  private picker(what: number, tool: boolean): string {
+    const l = this.loadout;
+    const mine = this.who === 0;
+    const tiles = <T extends ModuleId | GearId>(key: 'modules' | 'tools', all: readonly T[], from: Record<T, { name: string; tons: number; text: string }>, kind: string) => {
+      const list = l[key] as readonly (ModuleId | GearId)[] as readonly T[];
+      const now = list[what] ?? null;
+      return [null, ...all.filter((id) => id === now || !list.includes(id))].map((id) => {
+        const trial = () => ({ ...l, [key]: replaced(list, what, id) });
+        const control = this.add({
+          trial, gentle: true, does: id === now ? 'Keep' : 'Install',
+          press: () => {
+            Object.assign(l, trial());
+            this.cancel();
+            this.host.store();
+          },
+          info: () => `<h3>${t(id ? from[id].name : 'empty')}</h3><p>${t(id ? from[id].text : 'Leaves this place free and saves weight')}</p>`,
+        });
+        if (id === now) this.start = control;
+        return `<div class="item ${id ? kind : 'none'} ${id === now ? 'chosen' : ''} ${freeTons(trial()) < 0 ? 'heavy' : ''}" data-c="${control}">${id ? icon(id) : '<span class="nothing">–</span>'}<b>${t(id ? from[id].name : 'empty')}</b>${id ? `<small>${from[id].tons} t</small>` : ''}</div>`;
+      }).join('');
+    };
+    const items = tool ? tiles('tools', mine ? GEAR_IDS : SQUAD_GEAR, GEAR, 'device') : tiles('modules', mine ? MODULE_IDS : SQUAD_MODULES, MODULES, 'module');
+    return `${this.tabs('systems')}<div class="strip"></div><div class="stage half"></div><section class="panel"><header><b>${t(tool ? 'Tools' : 'Modules')}</b> ${mine ? '' : t('what {0} can use', this.nameOf)}</header><div class="grid">${items}</div><div class="detail about"></div></section>${this.keys([[Btn.B, 'Cancel', () => this.back()]])}`;
   }
 
-  /** Everything that fits into a bay; the mech and its values already show the highlighted part. */
-  private picker({ what, tool }: Place): string {
+  // ---- Systems -------------------------------------------------------------------------------
+
+  private systems(): string {
+    if (this.picking) return this.picker(Number(this.picking.what), this.picking.tool);
+    const { save } = this.host;
     const l = this.loadout;
-    const item = (name: string, cells: readonly string[], chosen: boolean, trial: () => Loadout, info: string, kind = '') => {
-      const control = this.add({
-        trial, info: () => info,
-        press: () => {
-          Object.assign(l, trial());
-          this.picked();
-        },
-      });
-      if (chosen) this.start = control;
-      return `<tr class="part-row ${kind} ${chosen ? 'chosen' : ''}" data-c="${control}"><td>${t(name)}</td>${cells.map((x) => `<td>${x}</td>`).join('')}</tr>`;
+    const c = CHASSIS[l.chassis];
+    const mine = this.who === 0;
+    const step = (label: string, value: string, key: 'engine' | 'armor' | 'sinks' | 'jets', size: number, max: number, min: number, note: string, about: string) => {
+      const per = size * (key === 'armor' ? 2 : 1);
+      const level = Array.from({ length: Math.round((max - min) / per) }, (_, i) => `<i class="${(l[key] - min) / per > i ? 'full' : ''}"></i>`).join('');
+      return this.row(`${t(label)}<span class="level">${level}</span>`, value, (by) => {
+        l[key] = Math.max(min, Math.min(max, l[key] + by * size));
+        this.host.store();
+      }, note, { info: () => `${t(about)} · ${freeTons(l) < 0 ? `<strong>${t('Overweight by {0} t', (-freeTons(l)).toFixed(1))}</strong>` : t('Free: {0} t', freeTons(l).toFixed(1))}` });
     };
-    let title: string;
-    let head: string[];
-    let rows: string;
-    if (typeof what === 'string') {
-      const h = CHASSIS[this.view].hardpoints.find((x) => x.id === what)!;
-      const now = l.weapons[what] ?? null;
-      title = `${t(SECTION_NAMES[h.section])} · ${t(TYPE[h.type])}, ${t(SIZE[h.size]!)}`;
-      head = ['Damage', 'Heat', 'Reload', 'Range', 'Tons'];
-      const fit = (id: WeaponId | null) => () => ({
-        ...l, weapons: { ...l.weapons, [what]: id }, sets: refit(id),
+    const sockets = (label: string, n: number, list: readonly (ModuleId | GearId)[], from: Record<string, { name: string; tons: number; text: string }>, tool: boolean) =>
+      `<div class="sockets"><h4>${t(label)}<small>${list.length} / ${n}</small></h4>${Array.from({ length: n }, (_, i) => {
+        const id = list[i];
+        const control = this.add({ press: () => this.pick(i, tool), does: id ? 'Change' : 'Choose', info: () => (id ? `<b>${t(from[id]!.name)}</b> · ${t(from[id]!.text)}` : tool && mine ? t('In battle: hold {0} for the tool wheel, D-pad ↓ uses the tool', setLabel()) : t('Room for one more')) });
+        return `<div class="socket ${tool ? 'device' : 'module'} ${id ? '' : 'empty'}" data-c="${control}">${id ? icon(id) : ''}<b>${id ? t(from[id]!.name) : t('empty')}</b><small>${id ? `${from[id]!.tons} t` : ''}</small></div>`;
+      }).join('')}</div>`;
+    const bad = problems(l)[0];
+    const rows = step('Armor', `${l.armor} t`, 'armor', 0.5, c.maxArmor, 1, `max ${c.maxArmor} t`, 'Every ton makes each part last longer')
+      + step('Engine', t(ENGINES[l.engine]!), 'engine', 1, ENGINES.length - 1, 0, `${Math.round(mechStats(l).speed * 3.6)} km/h`, 'A stronger one is faster and heavier')
+      + step('Heat sinks', `${BASE_SINKS} + ${l.sinks}`, 'sinks', 1, MAX_EXTRA_SINKS, 0, `${mechStats(l).cooling.toFixed(1)}/s`, 'They cool the weapons; one ton each')
+      + step('Jump jets', `${l.jets} / ${c.maxJets}`, 'jets', 1, c.maxJets, 0, l.jets ? `${mechStats(l).jetTime.toFixed(1)} s` : '', 'More jets carry the mech longer')
+      + this.row(`${t('Paint')}<span class="level paint">${[PAINTS[l.paint]!.main, PAINTS[l.paint]!.second, PAINTS[l.paint]!.accent].map((x) => `<i style="background:#${x.toString(16).padStart(6, '0')}"></i>`).join('')}</span>`, t(PAINTS[l.paint]!.name), (by) => {
+        l.paint = cycle(l.paint, by, PAINTS.length);
+        this.host.store();
       });
-      const refit = (id: WeaponId | null) => {
-        const sets = structuredClone(l.sets);
-        // A changed weapon keeps the buttons of its place.
-        if (id && !sets.some((s) => buttonOf(s, what))) place(sets, what, id);
-        tidy(sets, { ...l.weapons, [what]: id });
-        return sets;
-      };
-      const keys = (id: WeaponId) => [...new Set(refit(id).flatMap((s) => buttonOf(s, what) ?? []))].map((g) => `<kbd>${groupLabel(g)}</kbd>`).join(' ');
-      rows = item('empty', ['', '', '', '', ''], now === null, fit(null), '')
-        + weaponsFor(h).map((id) => {
-          const w = WEAPONS[id];
-          return item(w.name, [`${w.salvo > 1 ? `${w.salvo}×` : ''}${w.damage}`, `${w.heat}`, `${w.cooldown} s`, `${w.range} m`, `${w.tons}`], id === now, fit(id), `${keys(id) ? t('Fires with {0}', keys(id)) : t('No button is free; X puts it on one')}. ${t(NOTES[id])}`, h.type);
-        }).join('');
-    } else if (tool) {
-      const now = l.tools[what];
-      title = t('Tools');
-      head = ['Tons'];
-      const fit = (id: GearId | null) => () => ({ ...l, tools: replaced(l.tools, what, id) });
-      rows = item('empty', [''], !now, fit(null), '') + GEAR_IDS.filter((id) => id === now || !l.tools.includes(id)).map((id) => item(GEAR[id].name, [`${GEAR[id].tons}`], id === now, fit(id), t(GEAR[id].text), 'device')).join('');
-    } else {
-      const now = l.modules[what];
-      title = t('Modules');
-      head = ['Tons'];
-      const fit = (id: ModuleId | null) => () => ({ ...l, modules: replaced(l.modules, what, id) });
-      rows = item('empty', [''], !now, fit(null), '') + MODULE_IDS.filter((id) => id === now || !l.modules.includes(id)).map((id) => item(MODULES[id].name, [`${MODULES[id].tons}`], id === now, fit(id), t(MODULES[id].text))).join('');
+    return `${this.tabs('systems')}<div class="strip"></div><div class="stage half"></div><section class="panel"><div class="rows">${rows}</div>${sockets('Modules', c.moduleSlots, l.modules, MODULES, false)}${sockets('Tools', c.toolSlots, l.tools, GEAR, true)}<div class="detail"></div></section>`
+      + this.keys([[Btn.B, 'Back', () => this.back()], [Btn.View, 'Next pilot', () => this.nextPilot()], [Btn.Y, 'Test range', () => this.testMech(), bad ? 'bad' : ''],
+        [Btn.X, this.confirming === 'reset' ? 'Press again to reset' : 'Usual loadout', () => {
+          if (this.confirming !== 'reset') return void (this.confirming = 'reset');
+          this.confirming = null;
+          const usual = { ...(mine ? playerLoadout(l.chassis) : memberLoadout(l.chassis)), paint: l.paint };
+          if (this.member) this.member.loadouts[l.chassis] = usual;
+          else save.loadouts[l.chassis] = usual;
+          this.host.store();
+        }, this.confirming === 'reset' ? 'bad' : '']]);
+  }
+
+  // ---- Settings and the rest -----------------------------------------------------------------
+
+  private openSettings(from: Page): void {
+    this.parent.settings = from;
+    this.open('settings');
+  }
+
+  private openControls(from: Page): void {
+    this.parent.controls = from;
+    this.open('controls');
+  }
+
+  private controls_(): string {
+    return `<header><h2>${t('Controls')}</h2><span>${t('Press buttons to light them up.')}</span></header>${controllerPicture(this.fired())}${this.keys([[Btn.Menu, 'Back', () => this.back()]], false)}`;
+  }
+
+  /** Weapons of the player's mech by the name of their button */
+  private fired(): Record<string, string> {
+    const l = this.loadoutFor(0);
+    const name = (slot: string | null) => (slot && l.weapons[slot] ? t(WEAPONS[l.weapons[slot]].short) : '—');
+    return Object.fromEntries(GROUPS.map((g) => {
+      const [near, far] = l.sets.map((s) => name(s[g]));
+      return [groupLabel(g), near === far ? (near === '—' ? '' : near!) : `${near} / ${far}`];
+    }));
+  }
+
+  /** Light up the buttons that are pressed on the picture of the controller. */
+  lightUp(down: ReadonlySet<number>, axes: readonly number[]): void {
+    if (this.page !== 'controls') return;
+    for (const e of this.root.querySelectorAll<SVGElement>('[data-btn]')) e.classList.toggle('lit', down.has(Number(e.dataset.btn)));
+    for (const e of this.root.querySelectorAll<SVGElement>('[data-stick]')) {
+      const i = Number(e.dataset.stick);
+      e.setAttribute('transform', `translate(${(axes[i] ?? 0) * 9} ${(axes[i + 1] ?? 0) * 9})`);
     }
-    return `<header><b>${title}</b><span class="places"><kbd>LT</kbd>${t(typeof what === 'string' ? 'other place' : 'other socket')}<kbd>RT</kbd></span></header><div class="scroll"><table class="picker"><tr><th></th>${head.map((x) => `<th>${t(x)}</th>`).join('')}</tr>${rows}</table></div>`;
+  }
+
+  private settings(): string {
+    const { settings: s } = this.host;
+    const set = (label: string, value: string, change: (by: number) => void, about = '') => this.row(t(label), t(value), (by) => {
+      change(by);
+      this.host.store();
+    }, '', { info: () => t(about) });
+    const flag = (key: 'vibration' | 'invert' | 'music' | 'voice' | 'crt' | 'fps' | 'hints' | 'intro', label: string, about: string) => set(label, s[key] ? 'On' : 'Off', () => (s[key] = !s[key]), about);
+    const inside = this.parent.settings === 'pause';
+    const picture = set('Resolution', QUALITIES[s.quality]!, (by) => (s.quality = cycle(s.quality, by, QUALITIES.length)), t('Automatic lowers it when the battle would stutter. Now {0}', this.host.resolution()))
+      + flag('fps', 'Show fps', 'Frames per second in the corner of the display') + flag('hints', 'D-pad help', 'What the D-pad does, on the display in battle')
+      + set('Reticle', s.ownReticle ? 'Individual' : 'Default', () => (s.ownReticle = !s.ownReticle), 'Individual: every mech has its own shape and colour')
+      + flag('intro', 'Opening scenes', 'Flight over the battlefield and the landing before a mission') + flag('crt', 'Old monitor', 'Scanlines and rounded glass');
+    const control = set('Aim speed', `${s.sensitivity + 1} / ${SENSITIVITIES.length}`, (by) => (s.sensitivity = Math.max(0, Math.min(SENSITIVITIES.length - 1, s.sensitivity + by))), 'How fast the right stick turns the torso')
+      + set('Aim assist', ASSISTS[s.assist]!, (by) => (s.assist = cycle(s.assist, by, ASSISTS.length)), 'Slows the reticle down over an enemy and pulls it closer')
+      + set('Weapon sets', s.rightBumper ? 'RB' : 'Y', () => (s.rightBumper = !s.rightBumper), 'Button that switches between close and long range weapons. Choose Y if RB does not work on your controller.')
+      + flag('invert', 'Inverted aim', 'Pushing the right stick up looks down') + flag('vibration', 'Vibration', 'Not every phone passes it on to the controller');
+    const audio = flag('music', 'Music', 'Music in the menus and in battle') + flag('voice', 'Voices', 'Radio and the computer of the mech') + set('Computer', `${s.computer + 1} / ${COMPUTERS}`, (by) => {
+      s.computer = cycle(s.computer, by, COMPUTERS);
+      this.host.store();
+      this.host.sample();
+    }, 'Voice of the computer; it speaks when you change it');
+    const sheet = (name: string, rows: string) => `<div class="sheet"><h4>${t(name)}</h4>${rows}</div>`;
+    return `${inside ? `<header><h2>${t('Settings')}</h2></header>` : this.tabs('settings')}<div class="columns">${sheet('Picture', picture)}${sheet('Controller', control)}${sheet('Sound', audio)}</div><div class="detail foot"></div>`
+      + this.keys([[Btn.B, 'Back', () => this.back()], inside ? null : [Btn.X, 'Performance test', () => this.host.test()], [Btn.Y, 'Controls', () => this.openControls('settings')]]);
+  }
+
+  private test(): string {
+    const { results, verdicts } = this.host.tested()!;
+    const half = Math.ceil(results.length / 2);
+    const table = (list: readonly Measured[]) => `<table class="guns"><tr><td></td><td>fps</td><td>${t('code')}</td><td>${t('commands')}</td><td>${t('triangles')}</td></tr>${list.map((r) => `<tr><th>${t(r.name)}</th><td class="${r.fps >= SMOOTH ? '' : 'bad'}">${r.fps.toFixed(0)}</td><td>${r.code.toFixed(1)} ms</td><td>${r.calls}</td><td>${Math.round(r.triangles / 1000)} k</td></tr>`).join('')}</table>`;
+    return `<header><h2>${t('Performance test')}</h2></header><div class="sheet"><div class="two">${table(results.slice(0, half))}${table(results.slice(half))}</div>`
+      + `<ul>${verdicts.map(([text, ...values]) => `<li>${t(text, ...values.map((v) => (typeof v === 'string' ? t(v) : v)))}</li>`).join('') || `<li>${t('The test was stopped too early.')}</li>`}</ul></div>`
+      + this.keys([[Btn.B, 'Back', () => this.back()], [Btn.X, 'Repeat', () => this.host.test()], [Btn.Y, this.copied || 'Copy report', () => this.copy()]], false);
+  }
+
+  private pause(): string {
+    return `<div class="hero"><h2>${t('Paused')}</h2><nav>${this.button('Continue', () => this.host.resume(), 'main')}${this.button('Settings', () => this.openSettings('pause'))}`
+      + `${this.button('Controls', () => this.openControls('pause'))}${this.button(this.copied || 'Copy report', () => this.copy())}${this.button(this.mission === 'range' ? 'Back to the hangar' : 'Quit mission', () => this.host.leave())}</nav></div>${this.keys([[Btn.B, 'Continue', () => this.host.resume()]])}`;
+  }
+
+  private copy(): void {
+    const text = this.host.report();
+    this.copied = 'Copied';
+    navigator.clipboard?.writeText(text).catch(() => window.prompt(t('Copy the report:'), text));
+  }
+
+  private loading(): string {
+    const m = MISSIONS[this.mission];
+    return `<div class="photo" style="background-image:url(${photo(this.mission)})"></div><div class="hero"><h2>${t(m.name)}</h2><p>${t('Preparing the battlefield…')}</p></div>`;
+  }
+
+  private showLine(label: string, v: number): string {
+    return v === 0 && label !== 'Total' ? '' : `<tr><th>${t(label)}</th><td>${v < 0 ? '−' : '+'}${money(Math.abs(v))}</td></tr>`;
+  }
+
+  private result(): string {
+    const { settlement: s, stats, weapons } = this.outcome!;
+    const list = weapons.length ? `<table class="guns"><tr><td></td><td>${t('hits')}</td><td>${t('damage')}</td></tr>${weapons.map((w) => `<tr><th>${t(WEAPONS[w.id].name)}</th><td>${w.shots ? Math.round((w.hits / w.shots) * 100) : 0} %</td><td>${Math.round(w.damage)}</td></tr>`).join('')}</table>` : '';
+    return `<header><h2 class="${s.won ? 'won' : 'lost'}">${t(s.won ? 'Mission complete' : 'Mission failed')}</h2><span>${t(MISSIONS[this.mission].name)}</span></header><div class="sheet"><div class="two"><table class="pay">`
+      + this.showLine('Pay', s.pay) + this.showLine('Bonus objectives', s.bonus) + this.showLine('Enemies destroyed', s.kills)
+      + this.showLine('Repairs', -s.repair) + this.showLine('Total', s.total) + `</table>${list}</div><p class="small">${stats}</p></div>`
+      + `<div class="choices">${this.button('Continue', () => this.open('missions', this.tiles.indexOf(this.mission)), 'main')}${this.button('Play again', () => this.host.launch(this.mission))}${this.button('Briefing', () => this.open('brief'))}${this.button(this.copied || 'Copy report', () => this.copy())}</div>`
+      + this.keys([[Btn.B, 'Missions', () => this.back()]]);
   }
 }
 
@@ -854,41 +944,11 @@ function replaced<T>(list: readonly T[], at: number, by: T | null): T[] {
   return by === null ? others : [...others.slice(0, at), by, ...others.slice(at)];
 }
 
-/** What the numbers do not say; every weapon needs a line. */
-const NOTES: Record<WeaponId, string> = {
-  laserS: 'Hits at once and weighs only a ton, but does not reach far',
-  laserM: 'Hits at once, so there is no need to aim ahead',
-  pulse: 'Three quick pulses; keep the reticle on one part until all have hit',
-  laserL: 'Hits at once even far away, but runs hot',
-  gun: 'Steady fire with hardly any heat; hold the trigger',
-  gunH: 'Strong steady fire with little heat; hold the trigger and stay on the target',
-  cannonL: 'Two shells that reach far; aim ahead of a moving target',
-  cannonH: 'One heavy shell; aim well ahead of a moving target',
-  buster: 'Nine times the damage to buildings, three times to gates; closed bunkers do not stop it',
-  torpedo: 'Made for water, where it follows the selected target; on land it reaches only 110 m',
-  cryo: 'Slows an enemy and its weapons down; turns water into ice that carries you',
-  vortex: 'Draws all enemies around the hit together for three seconds, light ones the most',
-  pulsar: 'Goes through walls, hits everybody in a narrow cone and shakes them',
-  disc: 'Flies back from walls up to four times, so it reaches around corners',
-  thermite: 'Sticks to whatever it hits and burns on for seven seconds',
-  rifle: 'Hard to hear from afar and hides where you are',
-  arc: 'Overheats its target; enough hits shut it down',
-  scatter: 'Nine pellets at once, deadly up close',
-  sniper: 'One very strong shot across the whole map; use the sniper mode',
-  mortar: 'Fires over hills at the selected target, damages everything nearby',
-  guided10: 'Needs a lock on the target', guided20: 'Needs a lock on the target',
-  rockets6: 'Unguided, best at short range', gauss: 'Almost no heat',
-  flame: 'Heats its target up; hold the trigger, pull it lightly to save heat',
-  beam: 'Hold it on one spot: it grows hotter and cuts faster and faster',
-  prism: 'Seven coloured rays side by side, all hit a big target up close',
-  saber: 'Leaps at an enemy in front. Pull the trigger lightly for a quick cut, deep for a heavy one',
-  plasma: 'The deeper the trigger, the stronger the shot, its heat and its reload',
-  lance: 'Goes through everybody in line. The deeper the trigger, the stronger the shot',
-  saw: 'Hold it into the enemy. The deeper the trigger, the faster it runs',
-  hammer: 'Slow, but a full blow knocks the enemy off balance for two seconds',
-  swarm: 'Twelve small missiles share out all marked enemies in front of you',
-};
-const describe = (id: WeaponId) => {
-  const w = WEAPONS[id];
-  return t('Damage {0} · heat {1} · {2} s · {3} m', `${w.salvo > 1 ? `${w.salvo}× ` : ''}${w.damage}`, w.heat, w.cooldown, w.range);
-};
+/** All weapons of a mech in one line, in the colours of their types */
+function armament(l: Loadout): string {
+  const arms = CHASSIS[l.chassis].hardpoints.flatMap((h) => l.weapons[h.id] ?? []);
+  return [...new Set(arms)].map((id) => {
+    const n = arms.filter((x) => x === id).length;
+    return `<q class="${WEAPONS[id].type}">${n > 1 ? `${n}× ` : ''}${t(WEAPONS[id].short)}</q>`;
+  }).join('');
+}

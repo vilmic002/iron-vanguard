@@ -1,11 +1,11 @@
 import { defineConfig, type Plugin } from 'vite';
 
-/** Name the recordings in the page: the service worker stores what the page refers to, so the game has sound offline. */
+/** Name the recordings, fonts and pictures in the page: the service worker stores what the page refers to, so the game has them offline. */
 const recordings: Plugin = {
   name: 'recordings',
   transformIndexHtml: {
     order: 'post',
-    handler: (_html, { bundle }) => Object.keys(bundle ?? {}).filter((f) => /\.(pack|mp3)$/.test(f)).map((f) => ({ tag: 'link', attrs: { rel: 'prefetch', href: `./${f}` }, injectTo: 'head' as const })),
+    handler: (_html, { bundle }) => Object.keys(bundle ?? {}).filter((f) => /\.(pack|mp3|woff2|jpg)$/.test(f)).map((f) => ({ tag: 'link', attrs: { rel: 'prefetch', href: `./${f}` }, injectTo: 'head' as const })),
   },
 };
 

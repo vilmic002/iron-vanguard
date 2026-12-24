@@ -7,6 +7,7 @@ import { WebGLRenderer } from 'three';
 import { Sound } from './audio/Sound';
 import { BOOT, DROP, FLYOVER, INTRO, LOCKED, REPORTS, TOUCHDOWN, drop, flyover, orbit, rise, type Shot, overhead } from './gfx/cinema';
 import { Filter, type Vision } from './gfx/Filter';
+import { Gallery } from './gfx/Gallery';
 import { Hangar } from './gfx/Hangar';
 import { World, type UnitView } from './gfx/World';
 import { setLanguage, t } from './i18n';
@@ -19,7 +20,8 @@ import type { MechState } from './sim/mech';
 import { challenge } from './sim/sparring';
 import { defaultLoadout, type Loadout } from './sim/loadout';
 import { BOMBS, SUPPORT_CHARGES, type SupportId } from './sim/abilities';
-import { MISSIONS, createArena, wingmanLoadout, type MissionId } from './sim/missions';
+import { MISSIONS, createArena, type MissionId } from './sim/missions';
+import { companions, deploy, going, pressure, usual } from './sim/squad';
 import { along, bearing, distance2d, type Vec2 } from './sim/vec';
 import { levelFor } from './sim/tactics';
 import { alive, condition } from './sim/unit';
@@ -62,6 +64,7 @@ const renderer = new WebGLRenderer({ canvas: document.querySelector<HTMLCanvasEl
 renderer.info.autoReset = false;
 const filter = new Filter();
 const hangar = new Hangar(renderer, filter);
+const gallery = new Gallery(renderer);
 const input = new InputManager();
 const sound = new Sound();
 const stats = new FrameStats();
@@ -146,6 +149,7 @@ const menus = new Menus(ui, {
   tested: () => (tested ? { results: tested.results, verdicts: verdicts(tested) } : null),
   resolution: () => `${renderer.domElement.width}×${renderer.domElement.height}`,
   sample: () => sound.sample(),
+  mechPicture: (l) => gallery.mech(l),
   report,
 });
 
@@ -188,16 +192,13 @@ async function launch(id: MissionId, trial?: Loadout, test: Benchmark | null = n
   const loadout = trial ?? save.loadouts[save.current];
   const arena = createArena(mission);
   arena.climb(0, 0);
+  // The training needs its own wingman for the last lesson.
+  const squad = test ? [] : id === 'training' ? usual(mission) : companions(going(save.squad, mission));
   const battle = new Battle({
     arena, loadout: structuredClone(loadout), start: place?.at ?? mission.start, heading: mission.heading, script: test ? { start() {}, update() {} } : mission.script(),
-    enemyPower: DIFFICULTIES[save.difficulty]!.power * (mission.ease ?? 1), tactics: levelFor(DIFFICULTIES[save.difficulty]!.power), seed: test ? 1 : Date.now() % 1e9, assist: settings.assist,
+    enemyPower: DIFFICULTIES[save.difficulty]!.power * (mission.ease ?? 1) * pressure(mission, squad), tactics: levelFor(DIFFICULTIES[save.difficulty]!.power), seed: test ? 1 : Date.now() % 1e9, assist: settings.assist,
   });
-  const wing = test ? null : settings.wingman || id === 'training' ? wingmanLoadout(mission) : null;
-  if (wing) {
-    const u = battle.addMech(0, wing, { x: mission.start.x + 18, z: mission.start.z + 14 }, { skill: 0.5, name: 'Wingman' });
-    u.ai!.leader = battle.player;
-    u.mech.heading = mission.heading;
-  }
+  deploy(battle, mission, squad);
   battle.bumper = settings.rightBumper;
   hud.equip(loadout.chassis);
   const world = new World(renderer, arena, mission, loadout, filter, hud.screens);
@@ -317,6 +318,7 @@ function resize(): void {
   const px = (v: string) => Number.parseFloat(v) || 0;
   insets = { left: px(style.left), right: px(style.right), top: px(style.top), bottom: px(style.bottom) };
   hud.resize(insets);
+  menus.resize(ui.clientWidth, ui.clientHeight);
 }
 
 function adapt(elapsed: number): void {
@@ -659,11 +661,14 @@ function frame(now: number): void {
   if (session && stage !== 'loading') play(session, player, polled.look, dt);
   else {
     if (stage === 'menu') {
-      hangar.show(menus.shown);
-      hangar.turn((polled.look[0] + menus.turning * 0.7) * dt * 2.6 + menus.drag.x * 0.011, polled.look[1] * dt * 1.4 + menus.drag.y * 0.006);
-      menus.drag.x = menus.drag.y = 0;
       const { clientWidth: w, clientHeight: h } = renderer.domElement;
-      hangar.render(dt, w / Math.max(1, h), menus.workshop ? (insets.left + (w - insets.left - insets.right) * 0.178) / Math.max(1, w) : null);
+      const { left, top } = menus.root.getBoundingClientRect();
+      // Pictures for the menus are drawn on the same canvas, so they come before the hangar.
+      if (gallery.work()) menus.paint();
+      hangar.show(menus.view(w, h, left, top));
+      hangar.turn(polled.look[0] * dt * 2.6 + menus.drag.x * 0.011, polled.look[1] * dt * 1.4 + menus.drag.y * 0.006);
+      menus.drag.x = menus.drag.y = 0;
+      hangar.render(dt, w / Math.max(1, h));
     }
     sound.update(null, false, 0, dt);
   }

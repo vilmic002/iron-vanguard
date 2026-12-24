@@ -1,6 +1,7 @@
 import type { Group } from './sets';
 import { createAi, velocity } from './ai';
 import { Lance } from './lance';
+import { useGear } from './squad';
 import { lookedAt, standsThere } from './landmark';
 import { t } from '../i18n';
 import { MAX_SLOPE, covers, type Arena, type Building } from './arena';
@@ -1256,6 +1257,7 @@ export class Battle {
       this.move(u, NO_CONTROLS, dt);
       return;
     }
+    if (u.team === 0) useGear(this, u);
     const orders = this.lance.think(u, this, dt);
     if (orders.aim) u.aim = orders.aim;
     this.move(u, orders.controls, dt);

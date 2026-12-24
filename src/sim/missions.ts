@@ -4,7 +4,6 @@ import type { Battle, MissionScript } from './battle';
 import { VEHICLES, type ChassisId, type VehicleId } from './chassis';
 import type { Unit } from './unit';
 import { awake, rouse } from './sparring';
-import type { Loadout } from './loadout';
 import { cityBlocks } from './city';
 import { Terrain, type BiomeId, type Flat, type Road } from './terrain';
 import { advance, around, at, count, drive, escort, left, near, nearest, staged, variant } from './stages';
@@ -39,6 +38,8 @@ export interface MissionDef {
   wingman: ChassisId | null;
   /** Several mechs that go with the player instead of a wingman */
   lance?: readonly { name: string; chassis: ChassisId }[];
+  /** How many of the player's squad can come along; without it three where there is a wingman, and nobody elsewhere */
+  squad?: number;
   seed: number;
   /** Length of a side of the map in metres; must be divisible by 144. */
   size?: number;
@@ -928,9 +929,9 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   undertow: UNDERTOW,
   arena: {
     id: 'arena', name: 'Crater', place: 'Lunar arena', type: 'Survival', biome: 'moon', threat: 1, pay: 450_000,
-    brief: 'Endless waves of opponents in low gravity, where jump jets carry you much further. The pay grows with every mech destroyed. No wingman.',
+    brief: 'Endless waves of opponents in low gravity, where jump jets carry you much further. The pay grows with every mech destroyed.',
     goals: ['Survive as many waves as you can'],
-    start: { x: 0, z: 0 }, heading: 0, wingman: null, seed: 12,
+    start: { x: 0, z: 0 }, heading: 0, wingman: null, squad: 3, seed: 12,
     flats: [{ x: 0, z: 0, radius: 70 }], roads: [], buildings: [], script: moonArena,
   },
 };
@@ -940,7 +941,3 @@ export const THREATS = 5;
 export const MISSION_IDS: MissionId[] = ['canyon', 'timber', 'divided', 'wildfire', 'icefield', 'harbor', 'valley', 'vault', 'highwater', 'crucible', 'dustline', 'undertow', 'arena'];
 
 export const createArena = (m: MissionDef) => new Arena(new Terrain(m.biome, m.seed, m.flats, m.roads, m.size, m.works), m.buildings, m.woods, [m.start, ...m.flats], m.pools);
-
-export function wingmanLoadout(m: MissionDef): Loadout | null {
-  return m.wingman ? { ...variant(m.wingman), paint: 1 } : null;
-}
