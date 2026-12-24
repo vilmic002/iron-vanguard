@@ -496,7 +496,7 @@ export class Menus {
       + `<p class="tip">${t('Connect a controller. The first tap on the screen turns on the sound.')}</p>${this.keys([])}`;
   }
 
-  private readonly tiles: readonly MissionId[] = [...MISSION_IDS, 'training', 'range'];
+  private readonly tiles: readonly MissionId[] = [...MISSION_IDS, 'training', 'proving', 'range'];
 
   private missions(): string {
     const { save } = this.host;
@@ -546,7 +546,7 @@ export class Menus {
         resize(save.squad, Math.max(0, Math.min(max, along.length + by)));
         this.host.store();
       }, more ? t('enemy +{0} %', more) : '', { does: 'Squad', press: () => ((this.home = 'brief'), this.open('squad', this.who)) });
-    this.start = this.add({ does: bad ? 'Repair loadout' : 'Launch', press: () => (bad ? this.open('systems') : this.host.launch(this.mission)) });
+    this.start = this.add({ does: bad ? 'Repair loadout' : 'Launch', press: () => (bad ? this.open('systems') : ((this.rig = save.current), this.host.launch(this.mission))) });
     if (bad) this.who = problems(l).length ? 0 : save.squad.indexOf(along.find((x) => problems(loadoutOf(x)).length)!) + 1;
     const goals = m.goals.map((g, i) => `<li class="${g.startsWith('Bonus') ? 'bonus' : ''}">${m.route && i < m.route.length ? `<i>${i + 1}</i>` : '<i>·</i>'}${t(g)}</li>`).join('');
     return `${this.tabs('missions')}<div class="plan"><canvas class="map" width="560" height="560"></canvas><div class="sheet"><header><h2>${t(m.name)}</h2><span>${t(m.type)} · ${t(m.place)}</span></header>`
@@ -1057,9 +1057,21 @@ export class Menus {
       + this.keys([[Btn.B, 'Back', () => this.back()], [Btn.X, 'Repeat', () => this.host.test()], [Btn.Y, this.copied || 'Copy report', () => this.copy()]], false);
   }
 
+  /** The mech on the proving ground, and the one to start again with */
+  private rig: ChassisId = 'kondor';
+
+  /** On the proving ground another mech can be chosen on the spot; A starts again with it, and everything stands as before. */
+  private swap(): string {
+    const { save } = this.host;
+    const l = () => save.loadouts[this.rig];
+    return this.row(t('Mech'), t(CHASSIS[this.rig].name), (by) => (this.rig = save.owned[cycle(save.owned.indexOf(this.rig), by, save.owned.length)]!), `${CHASSIS[this.rig].tons} t`,
+      { does: 'Start again', press: () => (problems(l()).length ? this.host.click('no') : this.host.launch('proving', l())) });
+  }
+
   private pause(): string {
-    return `<div class="hero"><h2>${t('Paused')}</h2><nav>${this.button('Continue', () => this.host.resume(), 'main')}${this.mission === 'range' ? '' : this.button('Mission log', () => this.host.log())}${this.button('Settings', () => this.openSettings('pause'))}`
-      + `${this.button('Controls', () => this.openControls('pause'))}${this.button(this.copied || 'Copy report', () => this.copy())}${this.button(this.mission === 'range' ? 'Back to the hangar' : 'Quit mission', () => this.host.leave())}</nav></div>${this.keys([[Btn.B, 'Continue', () => this.host.resume()]])}`;
+    const proving = this.mission === 'proving';
+    return `<div class="hero"><h2>${t('Paused')}</h2><nav>${this.button('Continue', () => this.host.resume(), 'main')}${this.mission === 'range' ? '' : this.button('Mission log', () => this.host.log())}${proving ? this.swap() : ''}${this.button('Settings', () => this.openSettings('pause'))}`
+      + `${this.button('Controls', () => this.openControls('pause'))}${proving ? '' : this.button(this.copied || 'Copy report', () => this.copy())}${this.button(this.mission === 'range' ? 'Back to the hangar' : 'Quit mission', () => this.host.leave())}</nav></div>${this.keys([[Btn.B, 'Continue', () => this.host.resume()]])}`;
   }
 
   private copy(): void {

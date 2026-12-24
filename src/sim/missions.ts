@@ -12,13 +12,14 @@ import { BRIDGE, CORE, CROSSING, DATA as RECORDS, DOOR, HALL, VAULT, VAULT_BUILD
 import { CRUCIBLE } from './crucible';
 import { divided } from './divided';
 import { DUSTLINE } from './dustline';
+import { PROVING } from './proving';
 import { UNDERTOW } from './undertow';
 import { HIGHWATER } from './highwater';
 import type { WeaponId } from './weapons';
 import type { WoodsSpec } from './woods';
 import type { Works } from './works';
 
-export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber' | 'vault' | 'wildfire' | 'highwater' | 'dustline' | 'crucible' | 'undertow' | 'divided';
+export type MissionId = 'canyon' | 'icefield' | 'harbor' | 'arena' | 'training' | 'valley' | 'range' | 'timber' | 'vault' | 'wildfire' | 'highwater' | 'dustline' | 'crucible' | 'undertow' | 'divided' | 'proving';
 
 export interface MissionDef {
   id: MissionId;
@@ -931,6 +932,7 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   dustline: DUSTLINE,
   crucible: CRUCIBLE,
   undertow: UNDERTOW,
+  proving: PROVING,
   arena: {
     id: 'arena', name: 'Crater', place: 'Lunar arena', type: 'Survival', biome: 'moon', threat: 1, pay: 450_000,
     brief: 'Endless waves of opponents in low gravity, where jump jets carry you much further. The pay grows with every mech destroyed.',

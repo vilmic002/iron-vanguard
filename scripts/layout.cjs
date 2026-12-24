@@ -113,7 +113,8 @@ const [w = 874, h = 402, side = 62, bottom = 21] = process.argv.slice(2).map(Num
     menus.openSettings('title'); each('settings');
     menus.openSettings('pause'); each('settings in a pause');
     menus.openControls('title'); look('controls');
-    menus.open('pause'); each('pause');
+    menus.mission = 'proving'; menus.open('pause'); each('pause on the proving ground');
+    menus.mission = 'dustline'; menus.open('pause'); each('pause');
     // As much as a long mission can say about one goal
     const said = Array.from({ length: 7 }, (_, i) => ({ at: 600 + i * 90, from: 'command', text: 'That is all of it. Now bring down the keep, and mind the towers on both sides. Breaching rounds are made for this, or an air strike.' }));
     const log = Array.from({ length: 14 }, (_, i) => ({ state: ['done', 'done', 'failed', 'done', 'done', 'done', 'ahead', 'ahead'][i % 8], title: 'Get to the extraction point before the dam breaks', bonus: i > 10, how: 'D-pad sends the team to the marks. Guard them while they work.', said: i % 2 ? said : [], marker: null, progress: '3/5', from: 0, to: 754 }));

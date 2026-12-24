@@ -209,7 +209,7 @@ async function launch(id: MissionId, trial?: Loadout, test: Benchmark | null = n
   battle.bumper = settings.rightBumper;
   hud.equip(loadout.chassis);
   const world = new World(renderer, arena, mission, loadout, filter, hud.screens);
-  session = { battle, world, mission: id, stage: settings.intro && id !== 'range' && !test ? 'intro' : 'fight', paused: false, map: null, aim: null, command: null, wheel: null, hush: false, clock: 0, test, burden: null, before: new Map() };
+  session = { battle, world, mission: id, stage: settings.intro && id !== 'range' && !(id === 'proving' && trial) && !test ? 'intro' : 'fight', paused: false, map: null, aim: null, command: null, wheel: null, hush: false, clock: 0, test, burden: null, before: new Map() };
   world.resize(renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight));
   hud.reset();
   await world.prepare({ unit: battle.player, mech: battle.player.mech });
@@ -251,7 +251,7 @@ function resume(): void {
 function close(abandoned: boolean): void {
   const s = session!;
   const { battle } = s;
-  if (s.mission === 'range' || s.test) {
+  if (s.mission === 'range' || s.mission === 'proving' || s.test) {
     // Nothing is paid or repaired; straight back to where it was started.
     s.world.dispose();
     session = null;
@@ -265,7 +265,8 @@ function close(abandoned: boolean): void {
       localStorage.setItem(TEST_KEY, tested.toString());
       needsResize = true;
       menus.open('test');
-    } else menus.backFromRange(battle.weaponReport());
+    } else if (s.mission === 'proving') menus.open('brief');
+    else menus.backFromRange(battle.weaponReport());
     return;
   }
   if (abandoned) battle.finish('lost');

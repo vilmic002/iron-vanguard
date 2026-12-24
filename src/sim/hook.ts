@@ -108,13 +108,28 @@ export class Hook {
     return Math.hypot(i, j) / 4 < 0.8 ? null : { at: { ...at }, face: Math.atan2(i, j), wall: null };
   }
 
+  /** How far the body of the mech, with the pilot in it, reaches towards the wall */
+  private nose(b: Battle): number {
+    const { radius, eye } = b.player.chassis;
+    return Math.max(radius + 0.5, 1 - eye.z);
+  }
+
+  /** Whether some part of the mech would be inside the wall there. Rock leans outwards the lower one gets. */
+  private stuck(b: Battle, x: number, z: number, y: number): boolean {
+    const { arena, player: { chassis } } = b;
+    const { face } = this.rope!;
+    const near = this.nose(b);
+    return arena.terrain.height(x, z) > y + 0.5 || arena.terrain.height(x - Math.sin(face) * near, z - Math.cos(face) * near) > y + chassis.hip || !!arena.obstacle(x, z, y, chassis.radius * 0.9);
+  }
+
   /** Where a mech hangs in front of its wall at a height: as close as the rock lets it */
   private beside(b: Battle, y: number): { x: number; z: number } {
     const { at, face } = this.rope!;
     const { radius } = b.player.chassis;
-    for (let k = radius + 0.5; k < radius + 26; k++) {
+    const near = this.nose(b);
+    for (let k = near; k < near + 26; k += 0.5) {
       const [x, z] = [at.x + Math.sin(face) * k, at.z + Math.cos(face) * k];
-      if (b.arena.terrain.height(x, z) <= y + 0.5 && !b.arena.obstacle(x, z, y, radius * 0.9)) return { x, z };
+      if (!this.stuck(b, x, z, y)) return { x, z };
     }
     return { x: at.x + Math.sin(face) * radius, z: at.z + Math.cos(face) * radius };
   }
@@ -298,7 +313,7 @@ export class Hook {
     const k = t * t * (3 - 2 * t);
     const y = start.y + (land.y - start.y) * k;
     let [x, z] = [start.x + (land.x - start.x) * k, start.z + (land.z - start.z) * k];
-    if (b.arena.terrain.height(x, z) > y + 0.5 || b.arena.obstacle(x, z, y, b.player.chassis.radius * 0.9)) ({ x, z } = this.beside(b, y));
+    if (this.stuck(b, x, z, y)) ({ x, z } = this.beside(b, y));
     const most = 40 * dt;
     [x, z] = [clamp(x, mech.x - most, mech.x + most), clamp(z, mech.z - most, mech.z + most)];
     Object.assign(mech, { x, y, z, airborne: true, thrusting: false, vx: 0, vy: 0, vz: 0, speed: 0 });

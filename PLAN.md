@@ -23,6 +23,7 @@
 - Lano: `HOOK` v `src/sim/hook.ts`, rýchlosti podľa hmotnosti `LIFT` a `TOW`; lezenie po stenách: `CLIMB`, `LIGHT` a `MEDIUM` v `climb.ts`; tím ženistov: `CREW` v `crew.ts`; strelivo: `AMMO` v `ammo.ts`
 - Pozornosť stráží (výbuch, zásah, vrak, rádio): `ALERT` v `src/sim/alert.ts`; pechota: `LAUNCH` v `infantry.ts`; míny a mínové polia: `FIELD` v `minefield.ts`
 - Denník misie: záznam `src/sim/journal.ts`, kresba pri mape `src/ui/MissionLog.ts`. Čo má hráč v etape urobiť, hovorí krátko pole `how`; dlhé misie ho majú pri každej etape
+- Proving ground (skúšobná mapa so siedmimi stanovišťami): `STATIONS` v `src/sim/proving.ts`. Nová vec na vyskúšanie je nový záznam v `tasks`: čo urobiť (`how`), kedy je hotovo (`done`) a pre ktoré stroje platí (`when`)
 - Voda, láva, ľad, víry a počasie: `src/sim/hazards.ts`; tvor v piesku a v mori: `BEAST` v `beast.ts`; zvieratá: `fauna.ts`; noví nepriatelia: `foes.ts`
 - Živý les (krytie, padanie stromov, požiar): `WOODS` v `src/sim/woods.ts`; na novej mape sa zapína poľom `woods`, návod je v `docs/zivy-les.md`
 - Velenie čate: rozkazy a ich vykonávanie `LANCE` v `src/sim/lance.ts` (do hlavy stroja vkladajú plán, `ai.ts` a `tactics.ts` o nich nevedia); ovládanie pohľadu a spomalenie času `src/ui/command.ts`, kresba `src/ui/CommandView.ts`, spoločná s podporou zhora `src/ui/Drone.ts`. Kameru oboch pohľadov vedie `glide` v `command.ts`: ľavá páčka posúva, pravá otáča alebo približuje. Misia, ktorá ho potrebuje: `src/sim/divided.ts`; vlastnú čatu má misia v poli `lance`

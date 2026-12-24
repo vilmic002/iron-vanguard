@@ -235,6 +235,7 @@ export class Hud {
       if (e.type === 'radio') this.messages = [...this.messages.slice(-2), { text: t(e.text), age: 0, life: lasts(t(e.text)) }];
       else if (e.type === 'objective') this.news = 0;
       else if (e.type === 'stage') (this.stage = { step: e.step, steps: e.steps, text: e.text, age: 0 }), (this.hint = { text: e.how ?? '', age: 0 });
+      else if (e.type === 'hint') this.hint = { text: e.text, age: 0 };
       else if (e.type === 'fallen' && e.wiped && e.by.player) this.say('SQUAD WIPED OUT', '#fff');
       else if (e.type === 'spotted') this.say('SPOTTED', RED);
       else if (e.type === 'alarm') this.say('ALARM', RED);
@@ -1103,6 +1104,8 @@ export class Hud {
       const pulse = 8 + Math.sin(performance.now() / 260) * 2;
       c.strokeRect(x - pulse, y - pulse, pulse * 2, pulse * 2);
       this.text(`${Math.round(distance2d(player.mech, o.marker))} m`, x, y + 17, 9.5, color, 'center', true);
+      // Names of neighbours stand at different heights.
+      if (o.label) this.text(o.label, x, y - 16 - (b.objectives.indexOf(o) % 2) * 11, 9, color, 'center', true);
     }
     // Where the goal lies that is highlighted in the log
     const goals = chapters(b);
@@ -1533,6 +1536,8 @@ export class Hud {
       this.poly(color, x, y, x - 5, y - 8, x + 5, y - 8);
       // Not over the distance above the reticle
       if (Math.abs(x - w / 2) > 46 || Math.abs(y - h / 2) > 60) this.text(`${Math.round(distance2d(player.mech, o.marker))} m`, x, y - 15, 9, color, 'center');
+      // The name stands above the reticle rather than on it
+      if (o.label && !zoom) this.text(o.label, x, Math.abs(x - w / 2) < 100 && Math.abs(y - h / 2) < 90 ? h / 2 - 66 : y - 26, 9, color, 'center', true);
       if (o.step && !zoom) {
         this.text(`${o.step}/${o.steps}`, x, y - 26, 9, color, 'center', true);
       }
@@ -1693,7 +1698,7 @@ export class Hud {
       c.fillRect(w / 2 - wide / 2, y - 9, wide, 1.5);
       c.fillRect(w / 2 - wide / 2, y + 27.5, wide, 1.5);
       if (age > 0.18) {
-        this.text(t('GOAL {0} OF {1}', step, steps), w / 2, y + 0.5, 9, AMBER, 'center', true);
+        if (steps > 1) this.text(t('GOAL {0} OF {1}', step, steps), w / 2, y + 0.5, 9, AMBER, 'center', true);
         this.text(words, w / 2, y + 16, size, '#fff', 'center', true);
       }
       c.globalAlpha = 1;

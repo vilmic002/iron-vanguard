@@ -78,6 +78,7 @@ export type BattleEvent =
   | { type: 'pulse'; at: Vec3; radius: number }
   | { type: 'objective' }
   | { type: 'stage'; step: number; steps: number; text: string; how?: string }
+  | { type: 'hint'; text: string }
   | { type: 'rifle'; from: Vec3; to: Vec3 }
   | { type: 'fallen'; at: Vec3; count: number; squad: Squad; wiped: boolean; by: Unit }
   | { type: 'silent' | 'lamp'; on: boolean }
@@ -114,6 +115,8 @@ export interface Objective {
   /** Optional objectives only add to the pay. */
   bonus?: boolean;
   marker?: Vec2 | null;
+  /** Name that stands above the marker */
+  label?: string;
   progress?: string;
   /** The main goal of the moment: which one it is, of how many. */
   step?: number;
@@ -266,6 +269,8 @@ export class Battle {
   radars: Radar[] = [];
   /** The enemy has to notice the player first, searches for him, and calls for help after a few seconds of fighting. Other missions are balanced for enemies that simply attack whoever comes near. */
   guarded = false;
+  /** On the proving ground the player's mech is damaged, but no part of it is ever lost. */
+  safe = false;
   /** Seconds left of the alarm, and how often it has been raised. */
   alarm = 0;
   alarms = 0;
@@ -1961,6 +1966,7 @@ export class Battle {
       if (u.shield <= 0) this.stopDevice(u, 'shield');
       if (damage <= 0) return;
     }
+    if (u.player && this.safe) damage = Math.min(damage, s.core * 0.9);
     const absorbed = Math.min(s.armor, damage * (1 - keen));
     s.armor -= absorbed;
     s.core -= damage - absorbed;
