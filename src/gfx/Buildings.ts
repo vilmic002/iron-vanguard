@@ -451,6 +451,15 @@ export class Buildings {
   private pose(b: Building, scale: number): Matrix4 {
     if (b.lying) return this.lying(b, { ...b.lying, y: b.lying.y - (1 - scale) * 4 }, b.lying.yaw, 1, this.turns.get(b.id) ?? 0);
     const tilt = (1 - scale) * 0.12;
+    if (b.lean) {
+      // Over its front edge
+      const { x, z, angle } = b.lean;
+      return new Matrix4().compose(
+        new Vector3(b.x, b.y + Math.sin(angle) * Math.min(b.w, b.d) * 0.5, b.z),
+        new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), b.yaw + (b.turned ? Math.PI / 2 : 0)).premultiply(new Quaternion().setFromAxisAngle(new Vector3(z, 0, -x).normalize(), angle)),
+        new Vector3(b.wide, b.tall, b.deep),
+      );
+    }
     return new Matrix4().compose(
       new Vector3(b.x, b.y - (1 - scale) * b.h * 0.25 + (this.raised.get(b.id) ?? (b.open ? 1 : 0)) * b.h * 0.94, b.z),
       new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), b.yaw + (b.turned ? Math.PI / 2 : 0))

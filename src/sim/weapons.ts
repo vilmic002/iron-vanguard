@@ -54,6 +54,8 @@ export interface WeaponSpec {
   /** Set on a single shot: its strength, 0..1, and which ray of a fan it is. */
   level?: number;
   ray?: number;
+  /** Help from above that dropped it, which the report counts by itself */
+  source?: 'strike' | 'mines' | 'shells';
 }
 
 /** Strength of a shot or a blow for the depth of the trigger, 0..1. Buttons that are not analogue give full strength. */

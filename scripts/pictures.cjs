@@ -5,7 +5,7 @@ const { execFileSync } = require('node:child_process');
 const { unlinkSync } = require('node:fs');
 
 /** Second of the flight that shows the most of the place */
-const MOMENTS = { canyon: 2.3, icefield: 0.6, harbor: 2.3, valley: 2.3, timber: 2.3, wildfire: 0.6, divided: 2.3, vault: 0.6, highwater: 2.3, crucible: 0.6, undertow: 2.3, dustline: 0.6, arena: 2.3, training: 2.3 };
+const MOMENTS = { canyon: 2.3, icefield: 0.6, harbor: 2.3, valley: 2.3, timber: 2.3, wildfire: 0.6, divided: 2.3, vault: 0.6, highwater: 2.3, crucible: 0.6, undertow: 2.3, dustline: 0.6, arena: 2.3, training: 2.3, proving: 0.6 };
 
 (async () => {
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });

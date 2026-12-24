@@ -59,10 +59,18 @@ export interface Unit {
   tag: string;
   /** Seconds since destruction; null while alive. */
   deadFor: number | null;
+  /** Seconds after its destruction at which a falling wreck met the ground; null before that */
+  crashed: number | null;
   /** Out of the fight, but not a wreck: the pilot is gone or has given up, and the machine stays where it is. */
   disabled: boolean;
   /** Seconds since it lost both legs and fell; null while it stands. */
   fallen: number | null;
+  /** A friend has seen its wreck. */
+  noted: boolean;
+  /** Seconds for which its cloak fails, after a hit or in water, smoke and fire */
+  flicker: number;
+  /** Where and how long ago its cloak hid it, null while it can be seen */
+  vanished: (Vec2 & { age: number }) | null;
   /** Seconds that a fallen one has had nobody to shoot at, and who brought it down */
   idle: number;
   felledBy: Unit | null;
@@ -104,7 +112,7 @@ const mount = (slot: Hardpoint, id: WeaponId, barrels: Vec3[] = [slot.at]): Moun
 function base(id: number, team: Team, chassis: Chassis, mech: MechState) {
   return {
     id, team, player: false, chassis, mech, heat: 0, shutdown: false, target: null, lock: 0, power: 1, tag: '',
-    deadFor: null, disabled: false, fallen: null, idle: 0, felledBy: null, intercept: 0, devices: {}, shield: 0, silent: false, lamp: false, flare: 0, chill: 0, drowning: 0, ai: null, hologram: null, stagger: 0, lunge: 0, cargo: false, aim: { x: mech.x, y: mech.y + 6, z: mech.z - 100 },
+    deadFor: null, crashed: null, noted: false, flicker: 0, vanished: null, disabled: false, fallen: null, idle: 0, felledBy: null, intercept: 0, devices: {}, shield: 0, silent: false, lamp: false, flare: 0, chill: 0, drowning: 0, ai: null, hologram: null, stagger: 0, lunge: 0, cargo: false, aim: { x: mech.x, y: mech.y + 6, z: mech.z - 100 },
   };
 }
 
@@ -153,7 +161,7 @@ export const alive = (u: Unit) => u.deadFor === null;
 export const solid = (u: Unit) => alive(u) || u.disabled;
 export const working = (u: Unit, id: DeviceId) => (u.devices[id]?.active ?? 0) > 0;
 /** Hidden from everyone who is not close. */
-export const cloaked = (u: Unit) => working(u, 'cloak');
+export const cloaked = (u: Unit) => working(u, 'cloak') && u.flicker <= 0;
 /** From how near a cloaked unit is noticed: whoever stands still can be much nearer than whoever runs. */
 export const cloakReach = (u: Unit) => 14 + 31 * Math.min(1, Math.abs(u.mech.speed) / 22) * (u.silent ? 0.6 : 1);
 export const sectionAlive = (u: Unit, s: SectionId) => (u.sections[s]?.core ?? 0) > 0;

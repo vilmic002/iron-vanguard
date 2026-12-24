@@ -139,12 +139,15 @@ describe('Silent Valley', () => {
       const b = valley('lelek', seed);
       const { player } = b;
       const m = player.mech;
-      const way = [{ x: -560, z: 430 }, { x: -590, z: 60 }, { x: -600, z: -240 }, { x: -300, z: -480 }, { x: -72, z: -602 }, { x: -300, z: -480 }];
+      const way = [{ x: -560, z: 430 }, { x: -490, z: 30 }, { x: -600, z: -240 }, { x: -300, z: -480 }, { x: -72, z: -602 }, { x: -300, z: -480 }];
+      const patrol = b.hostiles().find((u) => u.ai?.patrol?.[0]?.x === -590)!;
       let i = 0;
       while (i < way.length && b.time < 500 && b.phase === 'fighting') {
         const to = way[i]!;
+        // The valley is narrow, so the patrol on its road is let past where there is room beside it.
+        const passing = i === 1 && distance2d(m, to) < 14 && alive(patrol) && patrol.mech.z < 130;
         const copying = i === 4 && b.objective('data').state === 'active' && distance2d(m, to) < 14;
-        if (distance2d(m, to) < 14 && !copying) i++;
+        if (distance2d(m, to) < 14 && !copying && !passing) i++;
         // Cloak only while somebody could see the mech without it.
         const cloak = player.devices.cloak!;
         const { active } = cloak;
@@ -158,7 +161,7 @@ describe('Silent Valley', () => {
         const wait = !danger && cloak.charge < 0.98 && i === 4;
         const course = b.arena.pathHeading('sneak', m, to, b.time) ?? bearing(m, to);
         const off = wrapAngle(course - m.heading);
-        b.step({ ...NO_INPUT, controls: { ...NO_INPUT.controls, turn: clamp(-off * 3, -1, 1), throttle: copying || wait ? 0 : Math.abs(off) > 0.8 ? 0.2 : 1 } }, DT);
+        b.step({ ...NO_INPUT, controls: { ...NO_INPUT.controls, turn: clamp(-off * 3, -1, 1), throttle: copying || wait || passing ? 0 : Math.abs(off) > 0.8 ? 0.2 : 1 } }, DT);
         b.takeEvents();
       }
       return { seed, leg: i, data: b.objective('data').state, time: Math.round(b.time), alarms: b.alarms, state: b.watch.state, taken: Math.round(b.record.damageTaken), x: Math.round(m.x), z: Math.round(m.z) };

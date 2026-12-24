@@ -122,18 +122,18 @@ function crucible(): MissionScript {
   };
   return staged([
     {
-      text: 'Break through to the lava river', say: 'There is a foundry inside that volcano, and they cast armor for their mechs there. A river of lava runs around it. Their outpost holds the ford.', marker: around('bank', { x: FORD.x, z: 490 }), progress: count('bank'),
+      text: 'Break through to the lava river', how: 'Clear the outpost at the ford.', say: 'There is a foundry inside that volcano, and they cast armor for their mechs there. A river of lava runs around it. Their outpost holds the ford.', marker: around('bank', { x: FORD.x, z: 490 }), progress: count('bank'),
       done: (b) => left(b, 'bank') === 0,
     },
     {
-      text: 'Cross the river of lava', say: 'The river breathes. When it sinks, the ford comes up for a few seconds. Do not stand in it when it rises. Cold weapons make a crust on lava that carries you.', marker: { x: FORD.x, z: 345 },
+      text: 'Cross the river of lava', how: 'Wait until the ford comes up, then cross at once.', say: 'The river breathes. When it sinks, the ford comes up for a few seconds. Do not stand in it when it rises. Cold weapons make a crust on lava that carries you.', marker: { x: FORD.x, z: 345 },
       begin(b) {
         for (const x of [-190, -90]) atop(b, 'turret', { x, z: 318 }, { tag: 'far', sight: 200 });
       },
       done: (b) => b.player.mech.z < river(b.player.mech.x) - 34,
     },
     {
-      text: 'Get into the foundry', say: 'You are across. The gate has a panel, and it also has a garrison.', marker: (b) => (left(b, 'yard') > 0 ? YARD : intact(b, 'gate').some((x) => !x.open) ? GATE : { x: GATE.x, z: 160 }), progress: (b) => (left(b, 'yard') > 0 ? count('yard')(b) : ''),
+      text: 'Get into the foundry', how: 'Clear the yard, then use the panel beside the gate.', say: 'You are across. The gate has a panel, and it also has a garrison.', marker: (b) => (left(b, 'yard') > 0 ? YARD : intact(b, 'gate').some((x) => !x.open) ? GATE : { x: GATE.x, z: 160 }), progress: (b) => (left(b, 'yard') > 0 ? count('yard')(b) : ''),
       begin(b) {
         const own = { tag: 'yard', sight: 300 };
         if (b.random() < 0.5) {
@@ -149,7 +149,7 @@ function crucible(): MissionScript {
       done: (b) => below(b) && b.player.mech.z < 190,
     },
     {
-      text: 'Free the captured engineers', say: 'They keep six of our engineers in the cells in the west wing. We need them in there, and they would like to leave.', marker: JAIL, progress: count('jail'),
+      text: 'Free the captured engineers', how: 'Destroy the guards in the west wing and go to the cells.', say: 'They keep six of our engineers in the cells in the west wing. We need them in there, and they would like to leave.', marker: JAIL, progress: count('jail'),
       done: (b) => left(b, 'jail') === 0 && near(b, JAIL, 48),
       after(b) {
         const crew = b.addCrew();
@@ -161,26 +161,26 @@ function crucible(): MissionScript {
       },
     },
     {
-      text: 'Find a way into the casting hall', delay: 4,
+      text: 'Find a way into the casting hall', how: 'Power both relays with energy weapons, push the eastern blocks on the plates, or break the cracked western wall.', delay: 4,
       say: 'The engineers know the place. The door ahead opens when both relays have power at once: energy weapons do that. In the east, two heavy blocks belong on two plates. In the west a wall is cracked. Pick one.',
       marker: SOUTH, done: inHall,
     },
     {
-      text: 'Destroy the four furnaces', say: 'Four furnaces. Two of them stand behind the channel. The team can shut the channel off at the valve in the west, there are passages on both sides, and that tower looks as if it could fall.',
+      text: 'Destroy the four furnaces', how: 'Two are in the open. For the others cross the channel or shut it off at the valve.', say: 'Four furnaces. Two of them stand behind the channel. The team can shut the channel off at the valve in the west, there are passages on both sides, and that tower looks as if it could fall.',
       marker: (b) => intact(b, 'furnace').sort((p, q) => distance2d(p, b.player.mech) - distance2d(q, b.player.mech))[0] ?? NORTH, progress: (b) => `${4 - intact(b, 'furnace').length}/4`,
       done: (b) => intact(b, 'furnace').length === 0,
     },
     {
-      text: 'Go down into the pit', say: 'That stops the casting. Their overseer sits at the bottom of the pit with everything he has finished so far. Two ramps lead down.', marker: (b) => ({ x: b.player.mech.x < 0 ? -105 : 105, z: -495 }),
+      text: 'Go down into the pit', how: 'Take one of the two ramps.', say: 'That stops the casting. Their overseer sits at the bottom of the pit with everything he has finished so far. Two ramps lead down.', marker: (b) => ({ x: b.player.mech.x < 0 ? -105 : 105, z: -495 }),
       done: (b) => b.player.mech.z < -486,
     },
     {
-      text: 'Destroy the overseer', say: 'There he is. A Colossus fresh from the mould. Break the shield carrier, use the pillars, and do not let him stand still.', marker: nearest('boss', PIT),
+      text: 'Destroy the overseer', how: 'Shield carrier first, then the Colossus. Use the pillars as cover.', say: 'There he is. A Colossus fresh from the mould. Break the shield carrier, use the pillars, and do not let him stand still.', marker: nearest('boss', PIT),
       progress: (b) => (left(b, 'guard') ? count('guard')(b) : ''),
       done: (b) => left(b, 'boss') === 0,
     },
     {
-      text: 'Get out before the lava gets you', say: 'He is down, and so are the pumps. The lava is coming up behind you! Back to the gate, all doors are open.', marker: { x: GATE.x, z: 250 }, delay: 1,
+      text: 'Get out before the lava gets you', how: 'Do not fight. Run back to the gate, all doors are open.', say: 'He is down, and so are the pumps. The lava is coming up behind you! Back to the gate, all doors are open.', marker: { x: GATE.x, z: 250 }, delay: 1,
       begin(b) {
         lightsOut(b);
         pool(b, 'pit').goal = 1;
@@ -193,7 +193,7 @@ function crucible(): MissionScript {
       done: (b) => !below(b) && b.player.mech.z > 225,
     },
     {
-      text: 'Get to the extraction point', say: 'The whole mountain is going up. The dropship waits in the east, on this side of the river. Watch the sky!', marker: PICKUP, delay: 0.5,
+      text: 'Get to the extraction point', how: 'Go to the mark in the east and keep an eye on the sky.', say: 'The whole mountain is going up. The dropship waits in the east, on this side of the river. Watch the sky!', marker: PICKUP, delay: 0.5,
       begin(b) {
         b.weather = { ...weather({ calm: 0, blow: 9999, wait: 0, sight: 170 }) };
         b.disturb(YARD, 900, 1);

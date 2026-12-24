@@ -33,7 +33,9 @@ import { Sky } from './Sky';
 import { armorSurface, cloudTexture, groundSurfaces, spriteTexture } from './textures';
 import { WATER } from '../sim/streets';
 import { Troops } from './Troops';
-import { Spring, UnitModel, dip, glowWarm } from './UnitModel';
+import { Marks } from './Marks';
+import { FIELD } from '../sim/minefield';
+import { Spring, UnitModel, dip, glowWarm, setAir } from './UnitModel';
 
 /** What the pilot's place shows besides the world. */
 export interface CockpitState {
@@ -131,6 +133,7 @@ export class World {
   private readonly extras: Extras;
   private readonly buildings: Buildings;
   private readonly effects: Effects;
+  private readonly marks: Marks;
   private readonly scenery: Scenery;
   private readonly ground: Group;
   private readonly troops = new Troops();
@@ -180,6 +183,8 @@ export class World {
     const surfaces = groundSurfaces(arena.terrain.biome);
     this.buildings = new Buildings(arena, look.night);
     this.effects = new Effects(sprites, { near: look.fogNear, far: look.fogFar }, look.dust, arena.woods !== null);
+    this.marks = new Marks(arena);
+    this.scene.add(this.marks.group);
     this.ground = buildGround(arena.terrain, surfaces);
     this.interior = arena.terrain.works?.rooms.length ? new Interior(arena, armorSurface('plain'), surfaces.rock) : null;
     if (this.interior) this.scene.add(this.interior.group);
@@ -236,11 +241,14 @@ export class World {
         this.models.get(e.unit.id)?.swing(side, e.spec);
         if (e.unit === player) this.cockpit.swing(side, e.spec);
       }
-      if (e.type === 'support') {
+      // Mines are shot over from afar. An aircraft comes only with bombs, so the two cannot be mistaken for each other.
+      if (e.type === 'support' && e.kind !== 'mines') {
         const mesh = plane();
         this.scene.add(mesh);
         this.planes.push({ mesh, at: e.at, yaw: e.yaw, time: -SUPPORT[e.kind].delay - 0.4 });
       }
+      if (e.type === 'impact' && !e.target && !e.tree) this.marks.add(e.at, e.spec, e.building);
+      else if (e.type === 'mine') this.marks.add(e.at, null, null, 3.6);
       if (e.type === 'fire') this.models.get(e.unit.id)?.recoil(e.spec, e.from);
       else if (e.type === 'felled') {
         this.scenery.fell(e.tree);
@@ -267,6 +275,18 @@ export class World {
       if (e.type === 'impact' && e.owner === player && e.spec.melee) this.kick(e.spec.shot === 'saw' ? 0.09 : 0.25 + 0.45 * (e.spec.level ?? 1));
       if (e.type === 'pulse') this.kick(0.6);
       if (e.type === 'land' && e.unit === player) this.jolt.pitch.velocity -= Math.min(0.9, e.speed * 0.05);
+      if (e.type === 'hook' && e.what === 'tight') {
+        // Torn off the ground, with the shoulder first
+        this.kick(0.15 + e.force * 0.3);
+        this.jolt.pitch.velocity += 1.1 * e.force;
+        this.jolt.roll.velocity += 0.7 * e.force;
+        this.jolt.push.velocity += 2.4 * e.force;
+      } else if (e.type === 'hook' && e.what === 'slam') {
+        this.kick(0.45 + e.force * 0.45);
+        this.jolt.pitch.velocity -= 0.8 + e.force * 1.3;
+        this.jolt.roll.velocity -= 0.6 + e.force * 0.7;
+      }
+      if (e.type === 'claw' && e.unit === player) this.jolt.pitch.velocity += e.last ? -0.25 : 0.1 + player.chassis.tons * 0.002;
       if (e.type === 'land' && e.unit === player) this.kick(Math.min(0.8, e.speed * 0.035));
       else if (e.type === 'destroyed') this.kick(e.unit === player ? 1 : 22 / (22 + distance2d(e.unit.mech, player.mech)));
       else if (e.type === 'door') this.buildings.slide(e.building);
@@ -318,6 +338,9 @@ export class World {
     }
   }
 
+  /** How fast the cable pulls the mech, 0..1 */
+  private rush = 0;
+
   private kick(strength: number): void {
     this.shake = Math.min(1, this.shake + strength);
   }
@@ -346,12 +369,14 @@ export class World {
       model.shade(distance2d(mech, this.camera.position) < 55);
       model.root.visible = !(unit.player && mode === 'cockpit' && !shot);
     }
+    const rush = battle.hook.rush * (dt > 0 ? 1 : 0);
+    if (dt > 0) this.rush = Math.abs(rush - this.rush) < 0.004 ? rush : this.rush + (rush - this.rush) * Math.min(1, dt * (rush > this.rush ? 9 : 5));
     this.effects.inside = mode === 'cockpit' && !shot;
     this.effects.units(battle.units, dt);
     this.effects.buildings(this.arena.buildings, dt);
     if (this.arena.woods) this.effects.wildfire(this.arena.woods, this.camera.position, dt);
     this.moveParts(dt);
-    this.effects.mines(battle.mines, battle.decoys);
+    this.effects.mines(battle.mines, battle.decoys, battle.player.mech, this.vision !== 2 ? FIELD.bare : this.zoom || battle.precise ? FIELD.scoped : FIELD.thermal, this.vision === 2 ? 9 : 0);
     this.troops.update(battle.infantry, this.camera.position);
     this.guide(battle, shot !== null);
     for (const p of this.planes) {
@@ -364,8 +389,9 @@ export class World {
     }
     while (this.planes[0] && this.planes[0].time > 4) this.planes.shift();
     this.effects.update(projectiles, dt);
+    this.marks.update(dt);
     this.buildings.update(dt);
-    this.extras.update(battle, this.camera.position, this.scene.fog as Fog, dt);
+    this.extras.update(battle, this.camera.position, this.scene.fog as Fog, dt, this.vision);
 
     const player = views.find((v) => v.unit.player)!;
     if (shot) this.film(shot);
@@ -498,6 +524,7 @@ export class World {
     this.troops.warm([0, blend(0.3, 0.2, 0.06, 0.15), blend(3.4, 1.4, 3.4)][this.vision]!);
     const fog = this.scene.fog as Fog;
     const air = { near: fog.near, far: fog.far, color: fog.color.clone() };
+    setAir(air.color, performance.now() / 1000 % 1000, this.vision === 2 ? 1 : 0);
     if (this.vision) {
       fog.near *= VISION_RANGE;
       fog.far *= VISION_RANGE;
@@ -611,7 +638,7 @@ export class World {
     const beat = dip(mech.cycle);
     const sway = Math.sin(mech.cycle * Math.PI * 2) * 0.009 * stride * weight;
 
-    this.shake = Math.max(0, this.shake - dt * 1.9);
+    this.shake = Math.max(this.rush * 0.3, this.shake - dt * 1.9);
     const s = this.shake * this.shake;
     const jitter = () => (dt > 0 ? (Math.random() * 2 - 1) * s : 0);
     const old = this.viewed ?? { yaw: pose.yaw, pitch: pose.pitch, speed: mech.speed, heading: mech.heading };
@@ -636,7 +663,9 @@ export class World {
       }, dt);
     }
     this.flash = Math.max(0, this.flash - dt * 7);
-    if (this.camera.fov !== FOV) this.fit(FOV);
+    // The view opens up while the cable carries the mech off.
+    const fov = FOV + this.rush * 11;
+    if (this.camera.fov !== fov) this.fit(fov);
   }
 
   private film({ eye, look, fov }: Shot): void {

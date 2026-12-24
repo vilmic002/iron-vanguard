@@ -1,5 +1,5 @@
 import type { Battle } from './battle';
-import { alive, centre, type Unit } from './unit';
+import { alive, centre, cloakReach, cloaked, type Unit } from './unit';
 import { bearing, distance2d, wrapAngle } from './vec';
 
 /** Seconds for which a lost contact stays on the display at its last known place. */
@@ -65,6 +65,8 @@ export class Contacts {
     this.timer -= dt;
     for (const c of this.known.values()) {
       c.age += dt;
+      // A cloak shakes off every mark.
+      if (c.marked && battle.unseen(c.unit)) c.marked = false;
       if (c.marked) Object.assign(c, { x: c.unit.mech.x, y: c.unit.mech.y, z: c.unit.mech.z, age: 0 });
     }
     if (this.timer > 0) return;
@@ -81,7 +83,7 @@ export class Contacts {
   private notice(battle: Battle, u: Unit): 'seen' | 'heard' | null {
     const { player, arena } = battle;
     const d = distance2d(player.mech, u.mech);
-    if (alive(player)) {
+    if (alive(player) && !battle.unseen(u)) {
       const eye = { x: player.mech.x, y: player.mech.y + player.chassis.height * 0.9, z: player.mech.z };
       const off = Math.abs(wrapAngle(bearing(player.mech, u.mech) - player.mech.heading - player.mech.torsoYaw));
       const sight = off < (battle.precise ? 0.12 : 0.75) ? (battle.precise ? SCOPE : EYE) : 0;
@@ -89,6 +91,7 @@ export class Contacts {
     }
     for (const w of battle.allies) {
       const far = distance2d(w.mech, u.mech);
+      if (cloaked(u) && far > cloakReach(u)) continue;
       if (far < (w.chassis.kind === 'mech' ? 500 : 260) && arena.clear({ x: w.mech.x, y: w.mech.y + w.chassis.height * 0.9, z: w.mech.z }, centre(u))) return 'seen';
     }
     // Heavy steps carry through hills, and a scan looks through everything.

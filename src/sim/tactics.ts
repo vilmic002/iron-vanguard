@@ -81,6 +81,8 @@ export interface Maneuver {
   rest: number;
   /** A matter of life: done also without an enemy, against orders, and instead of whatever it is doing */
   urgent?: boolean;
+  /** Done also by whoever has no enemy in sight */
+  alone?: boolean;
   /** Seconds after which the place is chosen anew on the way, for goals that move; 0 for never */
   renew: number;
   /** How much it wants to do this now; 0 means not at all. The strongest wish wins. */
@@ -130,6 +132,12 @@ export const MANEUVERS: readonly Maneuver[] = [
       return Math.max(hurt * habits.cover, hot * habits.cover, reloading(u) > 0.6 ? habits.peek * 0.6 : 0) * tactics.cover;
     },
     place: (s) => hidden(s, s.habits.peek ? 70 : 110),
+  },
+  {
+    // Hit from farther away than it can shoot: out of the line of fire, wherever that is.
+    id: 'withdraw', time: 14, wait: 7, rest: 12, renew: 0, alone: true,
+    wish: ({ ai, target }) => (!target && ai.from && ai.outranged && ai.shock > 34 ? 1.2 : 0),
+    place: (s) => hidden(s, 110),
   },
   {
     id: 'flank', time: 24, wait: 0, rest: 14, renew: 3,
@@ -193,9 +201,10 @@ function reachable({ u, battle }: Situation, p: Vec2, most: number): boolean {
 
 /** Nearest place that the enemy cannot see. It comes from the shape of the map alone, so every new map works. */
 function hidden(s: Situation, reach: number): Vec2 | null {
-  const { u, battle: { arena }, target } = s;
-  const eye = { x: target!.mech.x, y: target!.mech.y + target!.chassis.height * 0.9, z: target!.mech.z };
-  const away = bearing(target!.mech, u.mech);
+  const { u, ai, battle: { arena }, target } = s;
+  const threat = target?.mech ?? { ...ai.from!, y: arena.footing(ai.from!.x, ai.from!.z) };
+  const eye = { x: threat.x, y: threat.y + (target?.chassis.height ?? 9) * 0.9, z: threat.z };
+  const away = bearing(threat, u.mech);
   let tries = 2;
   for (let r = 18; r <= reach; r += r < 50 ? 14 : 24) {
     // Away from the enemy first, then more and more to the sides; never towards it
@@ -287,7 +296,7 @@ export function plan(u: Unit, battle: Battle, preferred: number, brawler: boolea
     if (p.there > 0 || (maneuver.wait > 0 && distance2d(u.mech, p.to) < 6)) p.there += dt;
     // Found where it hides
     const found = p.there > 0.7 && ai.canSee;
-    let goes = (target !== null || maneuver.urgent === true) && !found && (p.there > 0 ? p.there < maneuver.wait : p.left > 0);
+    let goes = (target !== null || maneuver.urgent === true || maneuver.alone === true) && !found && (p.there > 0 ? p.there < maneuver.wait : p.left > 0);
     if (goes && !busy && maneuver.renew > 0 && (p.renew <= 0 || distance2d(u.mech, p.to) < 10)) {
       p.renew = maneuver.renew;
       searched.set(battle, battle.time);

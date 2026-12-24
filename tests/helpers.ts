@@ -35,6 +35,7 @@ export function run(b: Battle, input: PlayerInput, seconds: number): BattleEvent
 export type Solve = Record<string, (b: Battle) => void>;
 /** Play a mission with a simple automatic pilot that fights, then follows the objectives. */
 export function autoplay(b: Battle, limit: number, look?: () => void, solve: Solve = {}): void {
+  b.climbing = false;
   let stage = '';
   let since = 0;
   let rest = 90;
@@ -52,7 +53,10 @@ export function autoplay(b: Battle, limit: number, look?: () => void, solve: Sol
       b.player.ai = ai = createAi(() => 0.5, 0.75, 380);
     }
     // In rooms it minds only what is near, not what stands behind three walls; in the dark it runs.
-    ai.sight = b.arena.terrain.indoors(b.player.mech.x, b.player.mech.z, b.player.mech.y) ? (b.dark ? 45 : 120) : /extraction|Get out/.test(b.objectives.find((o) => o.state === 'active' && o.step)?.text ?? '') ? 60 : Object.keys(solve).length ? 170 : 380;
+    const aimed = b.objectives.find((o) => o.state === 'active' && o.step);
+    // On the way to a place far off it does not turn back to those who follow.
+    const passing = /submarine pen/.test(aimed?.text ?? '') && !!aimed?.marker && distance2d(aimed.marker, b.player.mech) > 200;
+    ai.sight = b.arena.terrain.indoors(b.player.mech.x, b.player.mech.z, b.player.mech.y) ? (b.dark ? 45 : 120) : /extraction|Get out/.test(b.objectives.find((o) => o.state === 'active' && o.step)?.text ?? '') || passing ? 60 : Object.keys(solve).length ? 170 : 380;
     if (Object.keys(solve).length) ai.alerted = false;
     const marker = b.objectives.find((o) => o.state === 'active' && !o.bonus && o.marker)?.marker ?? null;
     const aim = b.objectives.find((o) => o.state === 'active' && o.step)?.text ?? '';
@@ -73,6 +77,8 @@ export function autoplay(b: Battle, limit: number, look?: () => void, solve: Sol
       solve[key]!(b);
       b.arena.invalidatePaths();
     }
+    // It never looks through the thermal view; a player would see the mines there and go round them.
+    if (Object.keys(solve).length) b.mines = b.mines.filter((m) => m.team === 0 || distance2d(m, b.player.mech) > 60);
     const { crew, player: { target } } = b;
     // Nor does it know that bunkers fall to breaching rounds.
     if (Object.keys(solve).length && target?.chassis.id === 'pillbox' && distance2d(target.mech, b.player.mech) < 160) b.hurt(target, 'ct', 6 * DT, b.player);
@@ -93,7 +99,7 @@ export function autoplay(b: Battle, limit: number, look?: () => void, solve: Sol
     if (crew?.count && crew.order !== 'work' && !crew.aboard && b.player.mech.speed < 4 && crew.order !== 'come') crew.command(b, 'come');
     if (crew?.aboard && b.sites.some((x) => x.open && !x.done && distance2d(x, b.player.mech) < 40)) crew.command(b, 'work');
     const service = aim.includes('blast door') ? b.panels.find((p) => p.door === 'service' && p.console.z > 0) : undefined;
-    const bay = b.panels.find((p) => p.door === 'service' && Math.abs(p.console.y - b.player.mech.y) < 5 && distance2d(p.console, b.player.mech) < (p === service ? 27 : 60));
+    const bay = b.panels.find((p) => p.door === 'service' && Math.abs(p.console.y - b.player.mech.y) < 5 && distance2d(p.console, b.player.mech) < (p === service ? 33 : 60));
     if (bay && condition(b.player) < 0.7) b.service(bay);
     else if (service && bay === service) b.panels = b.panels.filter((p) => p !== service);
     ai.post = service?.console ?? marker ?? null;

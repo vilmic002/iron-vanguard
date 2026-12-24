@@ -11,7 +11,11 @@ import { VORTEX } from '../sim/hazards';
 import { Hook } from '../sim/hook';
 import { alive } from '../sim/unit';
 import type { Effects } from './Effects';
+import { plantMaterial, shrub } from './plants';
 import { ShapeBuilder } from './shapes';
+
+/** Most plants of one shape that stand over the minefields near the eye */
+const SCRUB = 260;
 
 /** Waves for water, slow glowing cracks for molten rock */
 function surface(kind: 'water' | 'lava', shade: Color, fog: { color: Color }): ShaderMaterial {
@@ -87,6 +91,8 @@ export class Extras {
   private readonly swirl: InstancedMesh;
   private readonly sites: InstancedMesh;
   private readonly rain: LineSegments;
+  private readonly scrub: InstancedMesh[];
+  private grown = { x: Infinity, z: 0, changes: 0, vision: 0 };
   private readonly tone = new Color();
   private time = 0;
   /** 0 under the open sky, 1 with the eyes under water */
@@ -105,6 +111,8 @@ export class Extras {
     };
     const plain = (o: { color?: number; vertexColors?: boolean } = {}) => new MeshStandardMaterial({ roughness: 0.85, vertexColors: true, ...o });
     this.cable = pool(new CylinderGeometry(0.09, 0.09, 1, 5), new MeshStandardMaterial({ color: 0x2a2c2e, roughness: 0.5, metalness: 0.6 }), 24);
+    const plants = plantMaterial(false);
+    this.scrub = [3, 4].map((i) => pool(shrub(i), plants as MeshStandardMaterial, SCRUB, true));
     this.claw = new Mesh(new ShapeBuilder(1).box(0.5, 0.5, 1.1, [0, 0, 0], { color: 0x6a7075 }).box(0.2, 1.7, 0.4, [0, 0, -0.6], { color: 0xd89030, rot: [0.5, 0, 0] }).box(1.7, 0.2, 0.4, [0, 0, -0.6], { color: 0xd89030 }).build(), plain());
     this.claw.visible = false;
     this.group.add(this.claw);
@@ -165,7 +173,7 @@ export class Extras {
     if (color !== undefined) mesh.setColorAt(n, this.tone.set(color));
   }
 
-  update(b: Battle, eye: Vector3, fog: { near: number; far: number }, dt: number): void {
+  update(b: Battle, eye: Vector3, fog: { near: number; far: number }, dt: number, vision = 0): void {
     this.time += dt;
     const { o } = this;
     // ---- Cable
@@ -175,8 +183,10 @@ export class Extras {
       const from = Hook.origin(b.player);
       const to = hook.tip;
       const far = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
-      const sag = hook.work === 'out' ? 0.5 : hook.work === 'drag' ? 1.4 : 0.1;
-      const at = (k: number) => new Vector3(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k - Math.sin(k * Math.PI) * sag, from.z + (to.z - from.z) * k);
+      // It hangs through until somebody pulls, and then it hums.
+      const sag = hook.slack(b.player);
+      const hum = hook.work !== 'out' && sag < 0.1 ? Math.sin(this.time * 95) * 0.05 * (1 + far * 0.02) : 0;
+      const at = (k: number) => new Vector3(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k - Math.sin(k * Math.PI) * sag + Math.sin(k * Math.PI * 3) * hum, from.z + (to.z - from.z) * k);
       const parts = Math.min(24, Math.max(2, Math.ceil(far / 5)));
       for (let i = 0; i < parts; i++) {
         const [p, q] = [at(i / parts), at((i + 1) / parts)];
@@ -193,6 +203,25 @@ export class Extras {
     this.claw.visible = n > 0;
     this.commit(this.cable, n);
     o.rotation.set(0, 0, 0);
+    // ---- Scrub over the minefields, only when the eye has moved or a mine has torn a hole in it
+    const { fields } = b;
+    if (fields.scrub.length + this.grown.changes > 0 && (fields.changes !== this.grown.changes || vision !== this.grown.vision || Math.hypot(eye.x - this.grown.x, eye.z - this.grown.z) > 15)) {
+      this.grown = { x: eye.x, z: eye.z, changes: fields.changes, vision };
+      // Dry twigs hide nothing warm.
+      const thin = vision === 2 ? 0.3 : 1;
+      const count = this.scrub.map(() => 0);
+      for (const [i, p] of fields.scrub.entries()) {
+        const kind = i % this.scrub.length;
+        if (Math.hypot(p.x - eye.x, p.z - eye.z) > 340 || count[kind]! >= SCRUB) continue;
+        o.position.set(p.x, p.y - 0.05, p.z);
+        o.rotation.set(0, p.turn, 0);
+        o.scale.setScalar(p.size * thin);
+        this.put(this.scrub[kind]!, count[kind]!++);
+      }
+      this.scrub.forEach((mesh, i) => this.commit(mesh, count[i]!));
+      o.rotation.set(0, 0, 0);
+      o.scale.setScalar(1);
+    }
     // ---- Water, ice, molten rock
     this.submerged = 0;
     for (const { mesh, index } of this.pools) {
