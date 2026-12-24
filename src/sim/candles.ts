@@ -283,9 +283,9 @@ function threeCandles(): MissionScript {
     },
     {
       text: () => (choice === 'korrova' ? 'Stop Colonel Korrova' : choice === 'people' ? 'Bring the train with the people to the tunnel' : 'Break out of the launch field'), delay: 3,
-      how: () => (choice === 'korrova' ? 'She comes out of the ship in her own mech. Her guards fight as long as she does.' : choice === 'people' ? 'Hold the platform until everybody is on the train, then stay with it. If the locomotive is lost, so are they.' : 'Go to the mark.'),
+      how: () => (choice === 'korrova' ? 'She comes out of the ship in her own mech. Her people hold their fire as long as the duel lasts.' : choice === 'people' ? 'Hold the platform until everybody is on the train, then stay with it. If the locomotive is lost, so are they.' : 'Go to the mark.'),
       say: () => (choice === 'korrova'
-        ? 'The clamps have closed. She is not going anywhere. And there is her voice on the open channel: I would have preferred to talk about this in an office. She is coming down, and she has brought her mech.'
+        ? 'The clamps have closed. She is not going anywhere. And there is her voice on the open channel: I would have preferred to talk about this in an office. She is coming down, in her own mech, and she tells everybody else to hold their fire. This one is hers.'
         : choice === 'people'
           ? 'The doors are open. Look at them, they are miners, and clerks, and children. The train on the rails can take them all to the tunnel. Keep everybody away from that platform.'
           : 'There is nothing left to hold here. Fight your way out.'),
@@ -295,8 +295,12 @@ function threeCandles(): MissionScript {
         next = b.time + 10;
         if (choice === 'korrova') {
           const from = { x: WICK.x - 6, z: WICK.z + 66 };
-          korrova = mech(b, 'kolos', from, { armor: 1, skill: 0.55, sight: 2000, tag: 'korrova', name: 'Colonel Korrova' });
-          for (const s of [-1]) mech(b, 'rys', { x: from.x + s * 34, z: from.z + 14 }, { armor: 0.9, skill: 0.45, sight: 2000, tag: 'korrova', name: 'Colonel\'s guard' });
+          korrova = mech(b, 'kolos', from, { armor: 1.2, skill: 0.6, sight: 2000, tag: 'korrova', name: 'Colonel Korrova' });
+          // It is a duel: her people lower their guns until it is over.
+          for (const u of b.hostiles()) if (u !== korrova && u.ai) {
+            Object.assign(u.ai, { sight: 0, alerted: false, siege: null, seen: null });
+            u.target = null;
+          }
         } else if (choice === 'people') {
           Object.assign(engine(b), { hp: 700, maxHp: 700, team: 0 });
           for (let i = 0; i < 6; i++) {
@@ -310,7 +314,10 @@ function threeCandles(): MissionScript {
         if (choice === 'korrova') {
           if (wave === 0 && korrova && (!alive(korrova) || b.time > next + 90)) {
             wave++;
-            if (alive(korrova)) send(b, 'west', ['heli', 'scout'], 'korrova');
+            if (alive(korrova)) {
+              send(b, 'west', ['heli', 'heli'], 'korrova');
+              b.radio('So much for the duel. She has called for gunships.');
+            }
           }
           return;
         }

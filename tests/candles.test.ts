@@ -71,6 +71,8 @@ describe('Three Candles', () => {
     wait(b, 8);
     expect(b.decided.candle).toBe('korrova');
     expect(b.hostiles('korrova').some((u) => u.name === 'Colonel Korrova')).toBe(true);
+    // It is a duel: nobody else looks for the player.
+    expect(b.hostiles().filter((u) => u.tag !== 'korrova' && u.ai && u.ai.sight > 0)).toEqual([]);
     wait(b, 60);
     expect(rigOf(b.arena, 'taper').y).toBeGreaterThan(150);
     expect(rigOf(b.arena, 'wick').y).toBeLessThan(30);

@@ -40,8 +40,8 @@ export const longhaul: Solve = { 'Stop the harvester': unlock('track'), 'blow it
 export const candles: Solve = {
   // Somebody who has listened to the radio cuts the power first.
   'Destroy Tallow': unlock('line:tallow'),
-  // It fights the guards of the pad for longer than the clock runs. The other choice is tried in candles.test.ts.
-  'Korrova, or': quietly('clamps'),
+  // It would chase the guards of the pad until the clock has run out. The other choice is tried in candles.test.ts.
+  'Korrova, or': (b) => move(b, 34, -500),
 };
 // It is still behind somebody a long way off when the ramp opens.
 export const lastlight: Solve = { 'Walk up the ramp': (b) => move(b, 0, 110) };
