@@ -88,6 +88,18 @@ interface Action {
 }
 const KEYS: Record<number, string> = { [Btn.A]: 'A', [Btn.B]: 'B', [Btn.X]: 'X', [Btn.Y]: 'Y', [Btn.View]: 'VIEW', [Btn.Menu]: 'MENU' };
 
+/** The order for a goal and the last messages about it, as many as fit on the page. Null stands for those left out. */
+function gist(said: Chapter['said']): (Chapter['said'][number] | null)[] {
+  const last: (typeof said)[number][] = [];
+  let room = 620 - (said[0]?.text.length ?? 0);
+  for (const e of said.slice(1).reverse()) {
+    room -= Math.max(90, e.text.length);
+    if (room < 0) break;
+    last.unshift(e);
+  }
+  return said.length ? [said[0]!, ...(last.length < said.length - 1 ? [null] : []), ...last] : [];
+}
+
 const money = (v: number) => `${Math.round(v).toLocaleString('en-US').replaceAll(',', ' ')} ₡`;
 const SIZE = ['', 'small', 'medium', 'large'];
 /** Names over the slots */
@@ -1021,7 +1033,6 @@ export class Menus {
     const picture = set('Resolution', QUALITIES[s.quality]!, (by) => (s.quality = cycle(s.quality, by, QUALITIES.length)), t('Automatic lowers it when the battle would stutter. Now {0}', this.host.resolution()))
       + set('Reticle', s.ownReticle ? 'Individual' : 'Default', () => (s.ownReticle = !s.ownReticle), s.ownReticle ? 'Shape and colour by mech' : 'The same in every mech')
       + flag('fps', 'Show fps', 'Frames per second in the corner of the display') + flag('hints', 'D-pad help', 'What the D-pad does, on the display in battle')
-      + set('Reticle', s.ownReticle ? 'Individual' : 'Default', () => (s.ownReticle = !s.ownReticle), 'Individual: every mech has its own shape and colour')
       + flag('intro', 'Opening scenes', 'Flight over the battlefield and the landing before a mission') + flag('crt', 'Old monitor', 'Scanlines and rounded glass');
     const control = set('Aim speed', `${s.sensitivity + 1} / ${SENSITIVITIES.length}`, (by) => (s.sensitivity = Math.max(0, Math.min(SENSITIVITIES.length - 1, s.sensitivity + by))), 'How fast the right stick turns the torso')
       + set('Aim assist', ASSISTS[s.assist]!, (by) => (s.assist = cycle(s.assist, by, ASSISTS.length)), 'Slows the reticle down over an enemy and pulls it closer')
@@ -1070,7 +1081,7 @@ export class Menus {
   private log(): string {
     const list = this.outcome!.log;
     const rows = list.map((c, i) => {
-      const info = () => (c.state === 'ahead' ? `<p>${t('The mission ended before.')}</p>` : `<h3>${t(c.title)}</h3><small>${stateOf(c)}</small>${c.how ? `<p><b>${t(c.how)}</b></p>` : ''}${c.said.map((e) => `<p>${stamp(e.at)} ${t(e.text)}</p>`).join('')}`);
+      const info = () => (c.state === 'ahead' ? `<p>${t('The mission ended before.')}</p>` : `<h3>${t(c.title)}</h3><small>${stateOf(c)}</small>${c.how ? `<p><b>${t(c.how)}</b></p>` : ''}${gist(c.said).map((e) => (e ? `<p>${stamp(e.at)} ${t(e.text)}</p>` : '<p>…</p>')).join('')}`);
       return `<button class="goal ${c.state} ${c.bonus ? 'bonus' : ''}" data-c="${this.add({ gentle: true, does: 'Back', press: () => this.back(), info })}">${nameOf(c, i)}</button>`;
     }).join('');
     return `<header><h2>${t('Mission log')}</h2><span>${t(MISSIONS[this.mission].name)}</span></header><div class="chronicle"><div class="goals">${rows}</div><div class="detail"></div></div>${this.keys([[Btn.B, 'Back', () => this.back()]], false)}`;

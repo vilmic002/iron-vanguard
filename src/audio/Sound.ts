@@ -412,9 +412,13 @@ export class Sound {
             break;
           }
           if (e.target?.player) this.effect('struck', 0.35 + big * 0.5);
-          if (e.spec.type === 'energy') this.effect('hitBeam', 0.65 * big * p.gain, p);
-          else if (e.spec.shot !== 'bullet' && e.spec.shot !== 'scatter') this.effect('hitBlast', 0.9 * big * p.gain, p);
+          if (e.spec.type === 'energy') {
+            // The melted spot sizzles for a moment.
+            this.effect('hitBeam', 0.65 * big * p.gain, p);
+            this.hiss(5200, 0.2 + big * 0.35, 0.1 * big * p.gain, p, 'highpass', 0.04);
+          } else if (e.spec.shot !== 'bullet' && e.spec.shot !== 'scatter') this.effect('hitBlast', 0.9 * big * p.gain, p);
           else if (e.target) this.effect('hitMetal', 0.35 * p.gain, p);
+          else this.hiss(900, 0.07, 0.12 * p.gain, p);
           break;
         }
         case 'aiming':

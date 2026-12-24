@@ -20,7 +20,9 @@
 - Cold Vault: krajina, miestnosti a budovy `src/sim/vault.ts`; miestnosti pod zemou `src/sim/works.ts`, ich vzhľad `src/gfx/Interior.ts`; ovládacie panely `src/sim/battle.ts` (`PANEL`)
 - Správanie nepriateľov: `src/sim/ai.ts`; pomoc pri mierení: `src/sim/battle.ts` (`ASSIST_CONE`)
 - Dlhé misie: `src/sim/highwater.ts`, `crucible.ts`, `dustline.ts`, `undertow.ts`; etapy a pomôcky na ich skladanie `src/sim/stages.ts`, opevnenia a hliadky `src/sim/fort.ts`. Poškodenie od nepriateľov v misii zmierňuje pole `ease` v `MissionDef`, čiastočnú opravu panciera po každej etape určuje `mend` v `staged`
-- Lano: `HOOK` v `src/sim/hook.ts`; lezenie po stenách: `CLIMB` v `climb.ts`; tím ženistov: `CREW` v `crew.ts`; strelivo: `AMMO` v `ammo.ts`
+- Lano: `HOOK` v `src/sim/hook.ts`, rýchlosti podľa hmotnosti `LIFT` a `TOW`; lezenie po stenách: `CLIMB`, `LIGHT` a `MEDIUM` v `climb.ts`; tím ženistov: `CREW` v `crew.ts`; strelivo: `AMMO` v `ammo.ts`
+- Pozornosť stráží (výbuch, zásah, vrak, rádio): `ALERT` v `src/sim/alert.ts`; pechota: `LAUNCH` v `infantry.ts`; míny a mínové polia: `FIELD` v `minefield.ts`
+- Denník misie: záznam `src/sim/journal.ts`, kresba pri mape `src/ui/MissionLog.ts`. Čo má hráč v etape urobiť, hovorí krátko pole `how`; dlhé misie ho majú pri každej etape
 - Voda, láva, ľad, víry a počasie: `src/sim/hazards.ts`; tvor v piesku a v mori: `BEAST` v `beast.ts`; zvieratá: `fauna.ts`; noví nepriatelia: `foes.ts`
 - Živý les (krytie, padanie stromov, požiar): `WOODS` v `src/sim/woods.ts`; na novej mape sa zapína poľom `woods`, návod je v `docs/zivy-les.md`
 - Velenie čate: rozkazy a ich vykonávanie `LANCE` v `src/sim/lance.ts` (do hlavy stroja vkladajú plán, `ai.ts` a `tactics.ts` o nich nevedia); ovládanie pohľadu a spomalenie času `src/ui/command.ts`, kresba `src/ui/CommandView.ts`, spoločná s podporou zhora `src/ui/Drone.ts`. Kameru oboch pohľadov vedie `glide` v `command.ts`: ľavá páčka posúva, pravá otáča alebo približuje. Misia, ktorá ho potrebuje: `src/sim/divided.ts`; vlastnú čatu má misia v poli `lance`
@@ -56,12 +58,13 @@ Hotové, na iPhone ešte neskúšané:
 - nové menu (23. 12. 2026): všade LB/RB alebo LT/RT mení obrazovku, D-pad sa hýbe v nej, A potvrdí, B o krok späť; zbrane sa ukladajú do blokov slotov na schéme mecha, typ ukazuje piktogram (modely zbraní sa v menu neukazujú, tak to chcel používateľ), vľavo je zoznam toho, čo sa do slotu zmestí; na tej istej obrazovke sa pod MENU ukladá výbava ako preset s menom (najviac 8 na typ mecha)
 - verzia 4.0 (23. 12. 2026), hrané len automatickým pilotom. S Condorom na Easy dohral asi polovicu behov, na Normal z desiatich behov High Water a Undertow tri a Dust Line ani raz (neplíži sa, nepoužíva lano ani trysky). Testy `win-*` nových misií bežia proti nepriateľom slabším než na Easy a overujú len to, že sa misia dá dohrať:
   - High Water (rieka, pevnosť a priehrada v daždi), Crucible (zlievareň v sopke), Dust Line (päť základní, konvoj a pevnosť s citadelou v púšti), Undertow (prístav v snehu, pochod po morskom dne a suchá stanica); 9 až 10 etáp, viac ciest k cieľu
-  - lano (šplhanie, ťahanie blokov, strhávanie veží), lezenie po stenách pri plížení, tím ženistov s rozkazmi, päť druhov streliva, šesť nových zbraní
+  - lano (visenie na stene, ťahanie blokov, strhávanie veží), lezenie po stenách pre ľahké a stredné mechy, tím ženistov s rozkazmi, päť druhov streliva, šesť nových zbraní
   - bunkre, opravár, štítový stroj, neviditeľný lovec, torpédové člny, tvor v piesku a v mori, zvieratá, ktoré prezradia pohyb
   - voda a láva, ktoré stúpajú a klesajú, ľadové kryhy, búrky, pohyb pod vodou, relé, nášľapné dosky a panely
 - velenie čate zhora (D-pad ←): presun, tlak, útok, smer alebo strana útoku ťahaním, poradie rozkazov, zákaz streľby; misia Divided Front. Automatický pilot na Normal s jednoduchým plánom rozkazov vyhral 6 z 12 behov (2 nestihol do 15 minút) a pozície udržal vo všetkých; keď ho čata iba nasledovala, prehral všetkých 6; keď robila, čo chcela, vyhral 3 zo 6 a vždy stratil aspoň jednu pozíciu
 - označenie budovy podržaním X (`src/sim/landmark.ts`): pohľad velenia sa potom otvorí nad ňou a jeden rozkaz na ňu pošle čatu; modrý kríž v mieridle na vlastných (`crossed` v `src/ui/Hud.ts`)
 - kabíny podľa tvaru mechov: okno, steny a palubovka každého stroja, vlastný trup pred sklom vo farbe náteru, tri kontrolky (teplo, prerazený pancier, rakety), rámy obrazoviek, kompas podľa kabíny; mieridlo je v základe všade rovnaké, podľa mechu sa zapína v nastaveniach (`Reticle`)
+- opravy z hlásení 1 až 16 (24. 12. 2026, `docs/hlasenia.md`): lezenie, skok a lano podľa hmotnosti, stráže reagujú na výbuchy a zásahy, pechota mieri a kryje sa, míny sa dajú odpáliť a majú ich aj nepriatelia, denník misie
 - živý les a skúšobná misia Wildfire (kópia Timberline, tá ostáva nezmenená); zmerať treba hlavne dym a oheň
 
 ## Čo hra ešte nemá

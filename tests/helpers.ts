@@ -97,7 +97,7 @@ export function autoplay(b: Battle, limit: number, look?: () => void, solve: Sol
     if (crew?.count && crew.order !== 'work' && !crew.aboard && b.player.mech.speed < 4 && crew.order !== 'come') crew.command(b, 'come');
     if (crew?.aboard && b.sites.some((x) => x.open && !x.done && distance2d(x, b.player.mech) < 40)) crew.command(b, 'work');
     const service = aim.includes('blast door') ? b.panels.find((p) => p.door === 'service' && p.console.z > 0) : undefined;
-    const bay = b.panels.find((p) => p.door === 'service' && Math.abs(p.console.y - b.player.mech.y) < 5 && distance2d(p.console, b.player.mech) < (p === service ? 27 : 60));
+    const bay = b.panels.find((p) => p.door === 'service' && Math.abs(p.console.y - b.player.mech.y) < 5 && distance2d(p.console, b.player.mech) < (p === service ? 33 : 60));
     if (bay && condition(b.player) < 0.7) b.service(bay);
     else if (service && bay === service) b.panels = b.panels.filter((p) => p !== service);
     ai.post = service?.console ?? marker ?? null;

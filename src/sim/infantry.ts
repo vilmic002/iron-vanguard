@@ -2,7 +2,7 @@ import type { Battle } from './battle';
 import { ALERT, radio } from './alert';
 import { CURIOUS, footfall, signature } from './stealth';
 import { alive, centre, cloakReach, cloaked, createVehicle, muzzle, mountAlive, type Team, type Unit } from './unit';
-import { distance2d, towards, type Vec2, type Vec3 } from './vec';
+import { clamp, distance2d, towards, type Vec2, type Vec3 } from './vec';
 import { WEAPONS, type ShotKind, type WeaponSpec } from './weapons';
 
 export interface Soldier extends Vec3 {
@@ -371,9 +371,11 @@ export class Infantry {
     if (first) s.aim = LAUNCH.aim;
     const before = s.aim;
     s.aim -= dt;
-    // At the legs, or where its armour is gone already
-    const legs = s.target.chassis.kind === 'mech' && s.target.fallen === null && Object.values(s.target.sections).every((p) => p.core <= 0 || p.armor > 0);
+    // Half of the time at the legs, unless one of them or something else is open already
+    const legs = s.target.chassis.kind === 'mech' && s.target.fallen === null && Math.floor(b.time / 10) % 2 === 0 && Object.values(s.target.sections).every((p) => p.core <= 0 || p.armor > 0);
     const spot = { x: goal.x, y: legs ? s.target.mech.y + s.target.chassis.hip * 0.55 : goal.y, z: goal.z };
+    // A light mech is a small target that they hardly ever hit squarely. Otherwise two volleys would be the end of it.
+    const tube = { ...TUBE, damage: TUBE.damage * (s.target.player ? clamp(s.target.chassis.tons / 55, 0.4, 1) : 1) };
     for (const p of left.slice(0, LAUNCH.tubes)) {
       const from = { x: p.x, y: p.y + 1.7, z: p.z };
       if (s.aim > 0) {
@@ -381,7 +383,7 @@ export class Infantry {
         continue;
       }
       const wild = () => (b.random() - 0.5) * (1.5 + d * 0.022);
-      b.launch(TUBE, 'rockets6', s.gunner, from, towards(from, { x: spot.x + wild(), y: spot.y + wild() * 0.5, z: spot.z + wild() }).dir);
+      b.launch(tube, 'rockets6', s.gunner, from, towards(from, { x: spot.x + wild(), y: spot.y + wild() * 0.5, z: spot.z + wild() }).dir);
     }
     if (s.aim <= 0) {
       s.aim = 0;

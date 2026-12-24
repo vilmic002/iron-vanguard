@@ -116,6 +116,14 @@ const TOWER_PARTS: Partial<Record<SectionId, string>> = { head: 'GUNS', ct: 'BAS
 const rank = (o: Objective) => (o.state !== 'active' ? 3 : o.step ? 0 : o.bonus ? 2 : 1);
 
 /** Everything drawn over the battle: instruments, markers, titles of the camera shots. */
+/** A radio message. One that would cover the reticle waits until those above it are gone; its time does not run meanwhile. */
+interface Message {
+  text: string;
+  age: number;
+  life: number;
+  waits?: boolean;
+}
+
 export class Hud {
   readonly canvas = document.createElement('canvas');
   /** What is drawn on right now: the layer over the view, or one of the screens */
@@ -147,7 +155,7 @@ export class Hud {
   inset = { left: 0, right: 0, top: 0, bottom: 0 };
   /** What to do about the new goal, shown once the radio is silent */
   private hint = { text: '', age: 0 };
-  private messages: { text: string; age: number; life: number }[] = [];
+  private messages: Message[] = [];
   private hits: { angle: number; age: number }[] = [];
   /** Where somebody takes aim with a rocket launcher */
   private aims: { angle: number; age: number }[] = [];
@@ -224,7 +232,7 @@ export class Hud {
 
   handle(events: readonly BattleEvent[], player: Unit): void {
     for (const e of events) {
-      if (e.type === 'radio') this.messages = [...this.messages.slice(-1), { text: t(e.text), age: 0, life: lasts(t(e.text)) }];
+      if (e.type === 'radio') this.messages = [...this.messages.slice(-2), { text: t(e.text), age: 0, life: lasts(t(e.text)) }];
       else if (e.type === 'objective') this.news = 0;
       else if (e.type === 'stage') (this.stage = { step: e.step, steps: e.steps, text: e.text, age: 0 }), (this.hint = { text: e.how ?? '', age: 0 });
       else if (e.type === 'fallen' && e.wiped && e.by.player) this.say('SQUAD WIPED OUT', '#fff');
@@ -279,7 +287,9 @@ export class Hud {
     this.step = dt;
     this.clear();
     if (w === 0) return;
-    for (const m of this.messages) m.age += dt;
+    // With another one waiting, a message stays only as long as it takes to read.
+    const more = this.messages.some((m) => m.waits);
+    for (const m of this.messages) if (!m.waits) m.age += more ? dt * Math.max(1, m.life / Math.max(5, m.text.length / 20)) : dt;
     this.messages = this.messages.filter((m) => m.age < m.life);
     for (const m of this.hits) m.age += dt;
     this.hits = this.hits.filter((m) => m.age < 1.2);
@@ -366,8 +376,9 @@ export class Hud {
     const near = cloaked(player) ? ` < ${Math.round(cloakReach(player))} m` : '';
     if (modes.length) this.text(modes.map((m) => t(m)).join('  ·  ') + near, w / 2, h * 0.67, 9, AMBER, 'center');
     c.globalAlpha = 1;
+    // The wheel needs the room of the radio.
     if (s.wheel) this.chooser(battle, s.wheel.tool);
-    this.radio();
+    else this.radio();
     this.warnings(battle);
     if (s.intro !== null) this.boot(s.intro - FLYOVER - DROP);
     if (s.speed) {
@@ -837,7 +848,7 @@ export class Hud {
     const { hook } = b;
     if (b.tool !== 'hook' && !hook.work) return this.errand(b);
     const offer = hook.work ? { out: null, drag: 'DRAGGING: D-PAD ↓ LETS GO', reel: null, hang: 'HANGING: STICK ↑↓, D-PAD ↓ LETS GO', yank: 'PULLING', tear: 'PULLING', topple: 'PULLING' }[hook.work] : hook.charge < 1 ? null : hook.offer(b);
-    if (typeof offer === 'string') this.text(t(offer), this.w / 2, this.h * 0.61, 10, hook.work ? AMBER : GREEN, 'center', true);
+    if (typeof offer === 'string') this.text(t(offer), this.w / 2, this.h * 0.642, 10, hook.work ? AMBER : GREEN, 'center', true);
     else this.errand(b);
   }
 
@@ -846,8 +857,8 @@ export class Hud {
     const { crew } = b;
     const site = crew?.offer(b);
     const own = crew && b.sites.find((s) => s.open && !s.done && distance2d(s, b.player.mech) < LABOUR.reach && !(crew.order === 'work' && crew.site === s));
-    if (own) this.text(`${t(own.name)} ${Math.round((own.worked / own.time) * 100)} %`, this.w / 2, this.h * 0.58, 10, GREEN, 'center', true);
-    if (site) this.text('D-PAD ←: SEND THE TEAM', this.w / 2, this.h * 0.61, 10, AMBER, 'center', true);
+    const words = [own && `${t(own.name)} ${Math.round((own.worked / own.time) * 100)} %`, site && t('D-PAD ←: SEND THE TEAM')].filter(Boolean);
+    if (words.length) this.text(words.join('  ·  '), this.w / 2, this.h * 0.642, 10, own ? GREEN : AMBER, 'center', true);
   }
 
   /** Name, condition and present order of the wingman, or of every mech of the lance in a cell of its own. */
@@ -1684,7 +1695,7 @@ export class Hud {
     // Its time runs only while it can be read.
     const { hint } = this;
     if (hint.text && !this.messages.length && age >= 5 && (hint.age += this.step) > 7) hint.text = '';
-    const said = this.messages.length || !hint.text || age < 5 ? this.messages : [{ text: t(hint.text), age: hint.age, life: 7 }];
+    const said: Message[] = this.messages.length || !hint.text || age < 5 ? this.messages : [{ text: t(hint.text), age: hint.age, life: 7 }];
     for (const m of said) {
       c.globalAlpha = Math.min(1, (m.life - m.age) * 1.5);
       c.font = `11px ${FONT}`;
@@ -1698,6 +1709,8 @@ export class Hud {
       }
       const width = Math.max(...lines.map((l) => c.measureText(l).width)) + 22;
       const height = lines.length * 14 + 4;
+      m.waits = m !== said[0] && y - 9 + height > this.h * 0.43;
+      if (m.waits) break;
       c.fillStyle = 'rgba(2,14,9,.6)';
       c.fillRect(w / 2 - width / 2, y - 9, width, height);
       c.fillStyle = AMBER;

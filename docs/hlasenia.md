@@ -1,10 +1,10 @@
 # Hlásenia z hrania
 
-Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn.
+Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn. Pokyn na hlásenia 1 až 16 prišiel 24. 12. 2026. Text pod stavom je pôvodný rozbor pred opravou.
 
 ## 1. Dust Line: tím je na palube, ale postavičky stoja na mape
 
-Stav: čaká na pokyn. Hlásené 23. 12. 2026.
+Stav: hotové 24. 12. 2026 podľa návrhu. Hlásené 23. 12. 2026.
 
 Príčina: `Troops.update` (`src/gfx/Troops.ts`) kreslí všetky čaty a nepozerá na `squad.aboard`. V simulácii tím na palube je, jeho postavičky ostanú nakreslené tam, kde nastúpil; v Dust Line na štarte, lebo tam začína na palube. Platí pre každú misiu s tímom.
 
@@ -16,7 +16,7 @@ Návrh:
 
 ## 2. Lano: zásah do steny útesu vytiahne mecha až na vrchol
 
-Stav: čaká na pokyn a na odpoveď, či stačí tento návrh. Hlásené 23. 12. 2026. Používateľovi sa lano zatiaľ nepáči ako celok a správa sa inak, než čakal.
+Stav: hotové 24. 12. 2026, čaká na skúšku na iPhone; lano je jediné, čo chce používateľ skúšať sám. Oproti návrhu rozhoduje hmotnosť: Colossus sa nevytiahne vôbec, zato bloky ťahá najrýchlejšie. Používateľ lano skoro nepoužíva a vežu ním nestrhol ani raz, lebo bojové veže treba zničiť hneď; či má v hre ostať, je otvorené. Hlásené 23. 12. 2026. Používateľovi sa lano zatiaľ nepáči ako celok a správa sa inak, než čakal.
 
 Príčina: zámer v kóde, nie chyba. `Hook.landing` (`src/sim/hook.ts`) hľadá od zásahu do 27 m dopredu prvé rovné miesto a mecha vytiahne tam, najviac o 97 m vyššie. Výška zásahu takmer nerozhoduje. Displej pritom ukáže iba `CLIMB`.
 
@@ -32,7 +32,7 @@ Návrh:
 
 ## 3. Dust Line: hráč nevie, načo má tím
 
-Stav: čaká na pokyn. Hlásené 23. 12. 2026 otázkou „Načo mi tu ten team vôbec je?“
+Stav: hotové 24. 12. 2026 podľa návrhu. Používateľovi pripadá tím aj čaty zbytočné: časom im treba vymyslieť ďalšie schopnosti, alebo ich vyhodiť. Zatiaľ ostávajú. Hlásené 23. 12. 2026 otázkou „Načo mi tu ten team vôbec je?“
 
 Príčina: ani zadanie misie, ani rádio v Dust Line tím nespomenú (v High Water áno). Úloha znie `Copy the gate codes`, ale kým tím žije, kódy aj plány skopíruje iba on; hráč to môže urobiť sám až po jeho smrti (`labour` v `src/sim/stages.ts`). Kým tím žije, D-pad ← patrí jemu, takže tankom a vrtuľníkom zo základní sa nedá velieť zhora (`src/main.ts`).
 
@@ -44,7 +44,7 @@ Návrh:
 
 ## 4. Lezenie po stenách: žiadna animácia, všetky mechy lezú rovnako
 
-Stav: čaká na pokyn. Hlásené 23. 12. 2026. Želanie používateľa: ľahké mechy lezú aj do strán, stredné len hore a dole, aj to ťažko, ťažké vôbec. Mechaniku treba lepšie premyslieť.
+Stav: hotové 24. 12. 2026 podľa návrhu, s pózami aj pre šikmé steny. Prepínač plíženia ostáva na skrčenie za kryt; tichý je každý pomalý krok (hlásenie 6). Hlásené 23. 12. 2026. Želanie používateľa: ľahké mechy lezú aj do strán, stredné len hore a dole, aj to ťažko, ťažké vôbec. Mechaniku treba lepšie premyslieť.
 
 Príčina:
 - `UnitModel` stav lezenia (`mech.cling`) vôbec nečíta, takže mech na stene len stojí v bežnej póze a posúva sa hore.
@@ -69,7 +69,7 @@ Dôsledok: v Dust Line rádio radí liezť každému. Text treba prispôsobiť m
 
 ## 5. Nápad: skok najľahších mechov
 
-Stav: čaká na pokyn. Navrhnuté používateľom 23. 12. 2026: stlačenie A je skok, podržanie trysky, ak sú nainštalované. Výšku má navrhnúť agent.
+Stav: hotové 24. 12. 2026. Rozhodnutie používateľa: dopad na nepriateľa zraňuje podľa výšky pádu, rovnako po skoku aj po lete. Navrhnuté používateľom 23. 12. 2026: stlačenie A je skok, podržanie trysky, ak sú nainštalované. Výšku má navrhnúť agent.
 
 Dnes: A iba zapína trysky. Základný Nightjar žiadne nemá, takže A mu nerobí nič.
 
@@ -88,7 +88,7 @@ Návrh:
 
 ## 6. Plíženie: nepriateľ nereaguje na výbuch priamo pred sebou
 
-Stav: čaká na pokyn. Hlásené 23. 12. 2026: zničený Troop carrier priamo pred nepriateľským mechom, mech nič.
+Stav: hotové 24. 12. 2026. Rádiom sa stráže ozvú až po 13 s, nie po 4 s z návrhu, aby odstreľovač stihol nabiť. Číselné hodnoty sú v `ALERT` v `src/sim/alert.ts`. Hlásené 23. 12. 2026: zničený Troop carrier priamo pred nepriateľským mechom, mech nič.
 
 Overené simuláciou v Dust Line (Lynx v základni Motor pool, Condor stojí mimo jeho dohľadu, vozidlo zničené pred Lynxom, sledované 40 s):
 
@@ -119,7 +119,7 @@ Patrí do oblasti agenta pre inteligenciu jednotiek (`ai.ts`, `tactics.ts`, `ste
 
 ## 7. Nepriateľská pechota je bezvýznamná
 
-Stav: čaká na pokyn. Hlásené 23. 12. 2026, všeobecne pre všetky misie: chvíľu utekajú, občas vystrelia raketu so zanedbateľnou škodou, sú len na zbieranie.
+Stav: hotové 24. 12. 2026. Rozhodnutie používateľa: pechota vidí podľa tých istých pravidiel ako stroje (krytie, maskovanie, hluk), nie na pevnú vzdialenosť. Mieri po jednej čate naraz a do ľahkých mechov trafí slabšie. Plameňomet páli celý kužeľ. Hlásené 23. 12. 2026, všeobecne pre všetky misie: chvíľu utekajú, občas vystrelia raketu so zanedbateľnou škodou, sú len na zbieranie.
 
 Zmerané na Normal: Condor stojí 60 s a nebráni sa, v okolí je len pechota (priemer 3 behov).
 
@@ -146,7 +146,7 @@ Pechota ostane krehká: výbušné zbrane, plameň a prejdenie ju zabijú ako dn
 
 ## 8. Maskovanie nepriateľa: je dosť vidieť a zameranie na ňom ostane
 
-Stav: čaká na pokyn. Hlásené 23. 12. 2026.
+Stav: hotové 24. 12. 2026 podľa návrhu. Hlásené 23. 12. 2026.
 
 Príčina, zistená čítaním kódu:
 - Zameranie je chyba, maskovanie nepriateľa je dorobené len napoly. `Contacts.notice` (`src/sim/contacts.ts`) naň vôbec nepozerá: hráč zamaskovaný stroj „vidí“ do 750 m ako každý iný. Preto ostane cieľom, na mape aj označený, mieridlo sa k nemu priťahuje (`aimPlayer`) a samo ho vyberie. Zruší sa iba zameranie riadených striel (`updateLock`). Naopak nepriatelia maskovaného hráča strácajú: vidia ho až od 14 do 45 m (`cloakReach`).
@@ -164,7 +164,7 @@ Riziko: lámanie obrazu môže na iPhone stáť výkon. Náhradou je oveľa slab
 
 ## 9. Hráč sa stráca v tom, čo má robiť: denník misie pri mape
 
-Stav: čaká na pokyn. Hlásené 23. 12. 2026. Želanie používateľa: menu spolu s mapou, v ňom ciele a prejdené body s poznámkami, ku ktorým sa dá vrátiť.
+Stav: hotové 24. 12. 2026 podľa návrhu (`src/sim/journal.ts`, `src/ui/MissionLog.ts`). Hlásené 23. 12. 2026. Želanie používateľa: menu spolu s mapou, v ňom ciele a prejdené body s poznámkami, ku ktorým sa dá vrátiť.
 
 Príčina (`src/ui/Hud.ts`): správa z rádia zmizne po 6,5 s bez ohľadu na dĺžku a zobrazujú sa najviac dve naraz. V Dust Line má najdlhšia 41 slov a kým sa celá vypíše, časť času je preč. Nikde sa neukladá. Mapa (podržať View) hru zastaví a ukáže ciele, ale len ich krátke názvy.
 
@@ -179,7 +179,7 @@ Návrh:
 
 ## 10. Mierenie: viac zručnosti, menej automatiky, rušenie zamerania
 
-Stav: čaká na pokyn, na širšiu úvahu. Podnet používateľa z 23. 12. 2026, nadväzuje na hlásenie 8. Zásahy častí tela a zásah do hlavy ako takmer isté vyradenie musia ostať.
+Stav: zatiaľ sa nerobí. Používateľ 24. 12. 2026 ani jedno riešenie neprijal (predstihový terč by mierenie zjednodušil priveľa, kruh rozptylu by pri toľkých zbraniach prekážal) a prikláňa sa k tomu nechať ho tak; istý si nie je. Podnet používateľa z 23. 12. 2026, nadväzuje na hlásenie 8. Zásahy častí tela a zásah do hlavy ako takmer isté vyradenie musia ostať.
 
 Dnes (`aimPlayer`, `hitSection`, `fire` v `src/sim`):
 - S pomocou pri mierení (predvolená je `Gentle`) strela nejde tam, kam ukazuje mieridlo. Stačí byť blízko stroja a hra namieri do stredu jeho trupu aj s presným predstihom na pohyb. Časť tela si tak hráč mimo režimu odstreľovača nevyberie.
@@ -202,7 +202,7 @@ Riziko: na ovládači bez pomoci môže byť pohyblivý nepriateľ príliš ťa�
 
 ## 11. Zasiahnuté veže a stroje hráča nezačnú vidieť
 
-Stav: čaká na pokyn. Hlásené 23. 12. 2026: ani opakované zásahy medzi oči z relatívne malej vzdialenosti, hoci sa stroj pozerá priamo na hráča. Rieši sa spolu s hlásením 6.
+Stav: hotové 24. 12. 2026 spolu s hlásením 6. Búrka a hlboká voda skryjú stroje aj pred mieridlom hráča. Hlásené 23. 12. 2026: ani opakované zásahy medzi oči z relatívne malej vzdialenosti, hoci sa stroj pozerá priamo na hráča. Rieši sa spolu s hlásením 6.
 
 Overené simuláciou v Dust Line bez búrky: Condor stojí s výhľadom na cieľ, ktorý je otočený k nemu, a každé 4 s ho zasiahne veľkým laserom, spolu 30 s.
 
@@ -230,7 +230,7 @@ Návrh:
 
 ## 12. Režim odstreľovača: sledovanie sa po vypnutí a zapnutí nechytí
 
-Stav: čaká na pokyn. Hlásené 23. 12. 2026.
+Stav: hotové 24. 12. 2026. Hlásené 23. 12. 2026.
 
 Overené simuláciou na cieľ vo vzdialenosti 300 m: po opätovnom zapnutí (R3) sa sledovanie chytí, len keď mieridlo leží priamo na tele stroja, teda s odchýlkou asi do 0,5°. Pri 1° a viac sa nechytí ani po 2 s, hoci je stroj zameraný ako cieľ. Displej pritom ukazuje `AUTO FOLLOW`.
 
@@ -244,7 +244,7 @@ Návrh:
 
 ## 13. Dopady laserov a projektilov sú slabé na pohľad
 
-Stav: čaká na pokyn. Otázka používateľa z 23. 12. 2026: či by lasery nemali mať pri dopade aspoň malú explóziu a či ju má niečo okrem rakiet.
+Stav: hotové 24. 12. 2026 na pohľad (`src/gfx/Marks.ts`, `ricochet` a `spray` v `Effects.ts`). Zvuky dopadu dostali malé doplnky (syčanie po laseri, tlmený dopad guliek na zem). Otázka používateľa z 23. 12. 2026: či by lasery nemali mať pri dopade aspoň malú explóziu a či ju má niečo okrem rakiet.
 
 Dnes (`hit` v `src/gfx/Effects.ts`):
 - Výbuch pri dopade majú rakety, kanóny, gaussove a odstreľovacie zbrane, mínomet, Bunker buster, torpédo, kladivo a Rail lance.
@@ -262,7 +262,7 @@ Návrh, iba vzhľad a zvuk, bez zmeny poškodenia:
 
 ## 14. Letecký útok na budovy, míny na streche
 
-Stav: čaká na pokyn. Hlásené 23. 12. 2026.
+Stav: hotové 24. 12. 2026. Rozhodnutie používateľa: míny na strechách ostávajú, išlo o to, že sa v ponuke plietli s náletom; teraz má každá podpora svoj piktogram. Hlásené 23. 12. 2026.
 
 Overené simuláciou, celý útok (8 bômb) priamo cez budovu:
 
@@ -289,7 +289,7 @@ Návrh:
 
 ## 15. Míny: odpálenie strelou, hluk pre plíženie, mínové polia nepriateľa
 
-Stav: čaká na pokyn. Želanie používateľa z 23. 12. 2026: odpáliť míny laserom, na vyčistenie cesty aj ako zdroj hluku, a míny aj pre nepriateľov.
+Stav: hotové 24. 12. 2026. Rozhodnutie používateľa: nepriateľské míny sa na mapu nezapisujú, ani po skene; vidno ich len očami zblízka alebo cez zameriavač. Polia sú v Dust Line, Silent Valley a na strelnici. Želanie používateľa z 23. 12. 2026: odpáliť míny laserom, na vyčistenie cesty aj ako zdroj hluku, a míny aj pre nepriateľov.
 
 Dnes (`stepSupport`, `impact`, `blast`, `provoke` v `src/sim/battle.ts`):
 - Mínu odpáli len nepriateľ, ktorý na ňu stúpi. Priamy zásah laserom ani mínometom ju nechá ležať (overené simuláciou).
@@ -313,7 +313,7 @@ Súvislosti: míny na streche (hlásenie 14) opraviť zároveň. Body 4 a 6 maj�
 
 ## 16. Zostrelené drony sa točia na zemi
 
-Stav: čaká na pokyn. Hlásené 23. 12. 2026 po dohratí misie.
+Stav: hotové 24. 12. 2026. Hlásené 23. 12. 2026 po dohratí misie.
 
 Príčina (`updateVehicle` v `src/gfx/UnitModel.ts`): vrak lietadla sa otáča podľa času od zničenia a nič ho nezastaví pri dopade. Točí sa až do zmiznutia po 45 s a s ním aj rotor. Rovnako vrtuľníky.
 
