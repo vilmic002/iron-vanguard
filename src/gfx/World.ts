@@ -33,7 +33,7 @@ import { Sky } from './Sky';
 import { armorSurface, cloudTexture, groundSurfaces, spriteTexture } from './textures';
 import { WATER } from '../sim/streets';
 import { Troops } from './Troops';
-import { Spring, UnitModel, dip, glowWarm } from './UnitModel';
+import { Spring, UnitModel, dip, glowWarm, setAir } from './UnitModel';
 
 /** What the pilot's place shows besides the world. */
 export interface CockpitState {
@@ -499,6 +499,7 @@ export class World {
     this.troops.warm([0, blend(0.3, 0.2, 0.06, 0.15), blend(3.4, 1.4, 3.4)][this.vision]!);
     const fog = this.scene.fog as Fog;
     const air = { near: fog.near, far: fog.far, color: fog.color.clone() };
+    setAir(air.color, performance.now() / 1000 % 1000, this.vision === 2 ? 1 : 0);
     if (this.vision) {
       fog.near *= VISION_RANGE;
       fog.far *= VISION_RANGE;

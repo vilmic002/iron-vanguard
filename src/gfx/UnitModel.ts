@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, Color, DoubleSide, Euler, IcosahedronGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Vector3, type BufferGeometry, type Object3D,
+  AdditiveBlending, Color, DoubleSide, Euler, IcosahedronGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, ShaderMaterial, Vector3, type BufferGeometry, type Object3D,
 } from 'three';
 import type { Chassis } from '../sim/chassis';
 import { isDevice, type Loadout } from '../sim/loadout';
@@ -14,6 +14,30 @@ import { armorSurface } from './textures';
 /** In the thermal view all running machines shine. */
 export function glowWarm(power: number): void {
   materials?.armor.emissive.setScalar(power);
+}
+
+/** What a cloaked enemy looks like: only its edges bend the light a little, in the colour of the air around it. */
+const veils = { air: { value: new Color(0.6, 0.62, 0.62) }, time: { value: 0 }, warm: { value: 0 } };
+export function setAir(air: Color, time: number, warm: number): void {
+  veils.air.value.copy(air);
+  veils.time.value = time;
+  veils.warm.value = warm;
+}
+function veil(): ShaderMaterial {
+  return new ShaderMaterial({
+    transparent: true, depthWrite: false, uniforms: { ...veils, strength: { value: 0.1 } },
+    vertexShader: `varying vec3 n; varying vec3 v; varying vec3 at;
+      void main() { vec4 p = modelViewMatrix * vec4(position, 1.0); n = normalMatrix * normal; v = -p.xyz; at = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * p; }`,
+    fragmentShader: `uniform vec3 air; uniform float time, warm, strength; varying vec3 n; varying vec3 v; varying vec3 at;
+      void main() {
+        float rim = pow(1.0 - abs(dot(normalize(n), normalize(v))), 2.2);
+        float wave = sin(at.y * 2.6 + time * 9.0) * sin(at.x * 1.9 + at.z * 2.3 - time * 7.0);
+        float a = strength * (0.12 + rim) * (1.0 + 0.6 * wave);
+        gl_FragColor = vec4(mix(air * (0.9 + 0.5 * wave * strength), vec3(1.0), warm * 0.7), clamp(a + warm * 0.12, 0.0, 1.0));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
 }
 
 let materials: { armor: MeshStandardMaterial; burnt: MeshStandardMaterial; glow: MeshBasicMaterial; ghost: MeshBasicMaterial; field: MeshBasicMaterial; light: MeshBasicMaterial } | null = null;
@@ -107,6 +131,7 @@ export class UnitModel {
   private burnt = false;
   private legless = false;
   private hidden = false;
+  private veil: ShaderMaterial | null = null;
   private bubble: Mesh | null = null;
   private last: { speed: number; heading: number; airborne: boolean; vy: number } | null = null;
   private turning = 0;
@@ -530,10 +555,12 @@ export class UnitModel {
       this.hidden = hide;
       this.root.traverse((o) => {
         if (!(o instanceof Mesh) || o === this.bubble || this.burnt) return;
-        o.material = picture ? light : hide ? ghost : o === this.glow ? glow : armor;
+        o.material = picture ? light : hide ? (unit.team === 0 ? ghost : (this.veil ??= veil())) : o === this.glow ? glow : armor;
         o.castShadow = !hide && o !== this.glow;
       });
     }
+    // Whoever stands still can hardly be seen; running and the pulse of a scan show more.
+    if (this.veil) this.veil.uniforms.strength!.value = 0.07 + 0.33 * Math.min(1, Math.abs(unit.mech.speed) / 20);
     const shielded = working(unit, 'shield');
     if (shielded && !this.bubble) {
       this.bubble = new Mesh(new IcosahedronGeometry(this.chassis.height * 0.68, 3), field);

@@ -23,6 +23,7 @@ import { standing } from '../sim/infantry';
 import { LABOUR } from '../sim/stages';
 import { SECTION_NAMES, type ChassisId, type SectionId } from '../sim/chassis';
 import { awake } from '../sim/sparring';
+import { ALERT } from '../sim/alert';
 import { CURIOUS, HUNTER, signature } from '../sim/stealth';
 import type { MissionDef } from '../sim/missions';
 import { cloakReach, cloaked, alive, centre, condition, mountAlive, working, type Mount, type Unit } from '../sim/unit';
@@ -218,6 +219,7 @@ export class Hud {
       else if (e.type === 'fallen' && e.wiped && e.by.player) this.say('SQUAD WIPED OUT', '#fff');
       else if (e.type === 'spotted') this.say('SPOTTED', RED);
       else if (e.type === 'alarm') this.say('ALARM', RED);
+      else if (e.type === 'warned') this.say('GUARDS WARNED BY RADIO', AMBER);
       else if (e.type === 'order') this.ordered = 0;
       else if (e.type === 'denied') this.say(e.text, AMBER);
       else if (e.type === 'notice') this.say(e.text, '#fff');
@@ -1544,6 +1546,17 @@ export class Hud {
         c.clip();
         this.poly(tone, x, top - 7, x + 5, top, x, top + 7, x - 5, top);
         c.restore();
+        // What it is doing about it: it sees somebody, or it is looking
+        const ai = u.ai!;
+        if (u.target || ai.search > 0) this.text(u.target ? '!' : '?', x + 12, top + 4, 11, tone, 'center', true);
+        // About to warn the others by radio
+        if (!u.target && ai.word > 0) {
+          c.strokeStyle = AMBER;
+          c.lineWidth = 2;
+          c.beginPath();
+          c.arc(x, top, 11, -Math.PI / 2, -Math.PI / 2 + 6.283 * (1 - ai.word / ALERT.word));
+          c.stroke();
+        }
       }
       if (target) {
         const [a, d] = [size * 0.52, size * 0.56];

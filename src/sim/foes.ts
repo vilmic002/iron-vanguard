@@ -35,9 +35,14 @@ export function stepFoes(b: Battle, dt: number): void {
       const d = distance2d(u.mech, u.target.mech);
       const on = u.devices.cloak.active > 0;
       if (on ? d < 75 : d > 130 && u.devices.cloak.charge > 0.6) b.activate('cloak', u);
+      // Out of the cloak first, and only then the shot
+      if (on && d < 75 && u.ai) u.ai.hold = Math.max(u.ai.hold, UNVEIL);
     }
   }
 }
+
+/** Seconds between the end of a cloak and the first shot */
+export const UNVEIL = 1.2;
 
 /** Drones fly straight at their target and blow up there. Returns false while they only look for one. */
 export function dive(b: Battle, u: Unit, dt: number): boolean {

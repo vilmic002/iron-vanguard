@@ -1,4 +1,5 @@
 import type { Building } from './arena';
+import { ALERT, findWreck, reached, stepAlert, type Sting } from './alert';
 import type { Battle } from './battle';
 import { NO_CONTROLS, type MechControls } from './mech';
 import { cloakReach, alive, centre, cloaked, condition, lowered, mountAlive, type Mount, type Order, type Unit } from './unit';
@@ -36,6 +37,20 @@ export interface AiState {
   /** Where it suspects somebody, and seconds left of looking around there. */
   seen: Vec2 | null;
   search: number;
+  /** Seconds left of being on its guard after a shock, and of looking at what caused it */
+  shock: number;
+  gaze: number;
+  /** Where it believes the shot came from */
+  from: Vec2 | null;
+  /** Seconds until it has warned the others by radio, 0 when it is not about to, and whether they know already */
+  word: number;
+  told: boolean;
+  /** Seconds at a suspicious place without finding anybody */
+  linger: number;
+  /** The last hits it took, seconds left of firing at where they came from, and whether that is too far for its weapons */
+  sting: Sting | null;
+  blind: number;
+  outranged: boolean;
   /** Seconds since it last saw its target, and seconds it has been fighting. */
   lost: number;
   contact: number;
@@ -69,7 +84,7 @@ export function createAi(random: Random, skill = 0.5, sight = 420): AiState {
     side: random() < 0.5 ? -1 : 1, sideTimer: 4 + random() * 6, stuck: 0, reverse: 0, spot: { x: 0, z: 0 }, trying: 0,
     hold: 0.8 + random() * 1.5, think: random() * 0.3, canSee: false, jump: 4 + random() * 10,
     error: { x: 0, y: 0, z: 0 }, retreat: 0, skill,
-    notice: 0, seen: null, search: 0, lost: 0, contact: 0, patrol: null, leg: 0, pace: 0.35,
+    notice: 0, seen: null, search: 0, shock: 0, gaze: 0, from: null, word: 0, told: false, linger: 0, sting: null, blind: 0, outranged: false, lost: 0, contact: 0, patrol: null, leg: 0, pace: 0.35,
     tactics: null, plan: null, decide: random() * 2, rests: {}, pins: false,
   };
 }
@@ -133,7 +148,8 @@ function chooseTarget(u: Unit, ai: AiState, battle: Battle): Unit | null {
 
 /** What a guard makes of what it sees. It has to be sure before it attacks, and remembers where it last saw somebody. */
 function watch(u: Unit, ai: AiState, battle: Battle, dt: number): Unit | null {
-  const sight = ai.alerted ? ai.sight * 1.8 : ai.sight;
+  findWreck(battle, u);
+  const sight = ai.sight * (ai.alerted ? 1.8 : ai.shock > 0 ? ALERT.sharp : 1);
   let best: Unit | null = null;
   let score = 0;
   for (const other of battle.units) {
@@ -187,6 +203,7 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
   ai.jump -= dt;
   if (u.target) ai.contact += dt;
   else if (battle.guarded) {
+    if (!u.player) stepAlert(battle, u, dt);
     ai.contact = 0;
     ai.search = Math.max(0, ai.search - dt);
     if (ai.search === 0) {
@@ -207,10 +224,11 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
     if (u.target && !before) call(u, battle);
     ai.pins = !u.player && !ai.plan && pinning(u, battle);
     if (ai.siege?.dead) ai.siege = null;
-    const goal = u.target ? centre(u.target) : ai.siege ? { x: ai.siege.x, y: ai.siege.y + ai.siege.h * 0.6, z: ai.siege.z } : null;
+    const guess = !u.target && !ai.siege && ai.blind > 0 && ai.from ? { x: ai.from.x, y: arena.footing(ai.from.x, ai.from.z) + 6, z: ai.from.z } : null;
+    const goal = guess ?? (u.target ? centre(u.target) : ai.siege ? { x: ai.siege.x, y: ai.siege.y + ai.siege.h * 0.6, z: ai.siege.z } : null);
     const eye = { x: m.x, y: m.y + u.chassis.height * 0.75 - lowered(u), z: m.z };
     ai.canSee = false;
-    if (goal && u.target) ai.canSee = arena.clear(eye, goal);
+    if (goal && (u.target || guess)) ai.canSee = arena.clear(eye, goal);
     else if (goal && ai.siege) {
       const l = Math.hypot(goal.x - eye.x, goal.y - eye.y, goal.z - eye.z);
       const hit = arena.ray(eye, { x: (goal.x - eye.x) / l, y: (goal.y - eye.y) / l, z: (goal.z - eye.z) / l }, l);
@@ -222,11 +240,16 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
       const size = (0.5 + d * 0.013 + Math.abs(u.target.mech.speed) * 0.07 + (u.target.mech.airborne && u.chassis.id !== 'flak' ? 2 : 0)) * (1.7 - ai.skill) * jammed;
       const drift = (v: number) => v * 0.6 + (random() * 2 - 1) * size;
       ai.error = { x: drift(ai.error.x), y: drift(ai.error.y) * 0.8, z: drift(ai.error.z) };
+    } else if (guess) {
+      const size = distance2d(m, guess) * ALERT.miss;
+      ai.error = { x: (random() * 2 - 1) * size, y: (random() * 2 - 1) * size * 0.4, z: (random() * 2 - 1) * size };
     } else ai.error = { x: 0, y: 0, z: 0 };
   }
 
   const target = u.target && alive(u.target) ? u.target : null;
-  const goalPoint: Vec3 | null = target ? centre(target) : ai.siege ? { x: ai.siege.x, y: ai.siege.y + ai.siege.h * 0.5, z: ai.siege.z } : null;
+  // Fire at a place where somebody must be, though nobody can be seen there
+  const guess = !target && !ai.siege && ai.blind > 0 && ai.from ? { x: ai.from.x, y: arena.footing(ai.from.x, ai.from.z) + 6, z: ai.from.z } : null;
+  const goalPoint: Vec3 | null = guess ?? (target ? centre(target) : ai.siege ? { x: ai.siege.x, y: ai.siege.y + ai.siege.h * 0.5, z: ai.siege.z } : null);
   const distance = goalPoint ? distance2d(m, goalPoint) : Infinity;
   const guns = u.mounts.filter((w) => mountAlive(u, w));
   // Range at which most of the damage can be dealt
@@ -267,7 +290,7 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
       if (current.there > 0) throttle = 0;
       else course = flies || (rest < 30 && arena.walkable(m, straight, rest, u.chassis.radius)) ? straight : path(`m${u.id}`, current.to) ?? straight;
       if (current.maneuver.wait > 0 && rest < 30) throttle *= Math.max(0.3, rest / 30);
-    } else if (goalPoint) {
+    } else if (goalPoint && !guess) {
       const direct = bearing(m, goalPoint);
       if (ai.canSee && distance < preferred * 1.5) {
         // Circle; close in or back off to stay at the preferred distance.
@@ -279,16 +302,17 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
         course = path(target ? `u${target.id}` : `b${ai.siege!.id}`, goalPoint) ?? direct;
       }
     } else if (ai.seen) {
-      if (distance2d(m, ai.seen) > 22) {
+      if (!reached(battle, u, `s${u.id}`, ai.seen, 22)) {
         course = path(`s${u.id}`, ai.seen);
         throttle = 0.55;
       } else throttle = 0;
     } else if (ai.patrol) {
       const next = ai.patrol[ai.leg % ai.patrol.length]!;
-      if (distance2d(m, next) < 24) ai.leg++;
-      course = path(`p${Math.round(next.x)},${Math.round(next.z)}`, next);
+      const key = `p${Math.round(next.x)},${Math.round(next.z)}`;
+      if (reached(battle, u, key, next, 24)) ai.leg++;
+      course = path(key, next);
       throttle = ai.pace;
-    } else if (ai.post && distance2d(m, ai.post) > 25) {
+    } else if (ai.post && !reached(battle, u, `p${Math.round(ai.post.x)},${Math.round(ai.post.z)}`, ai.post, 25)) {
       course = path(`p${Math.round(ai.post.x)},${Math.round(ai.post.z)}`, ai.post);
       throttle = 0.6;
     } else throttle = 0;
@@ -380,7 +404,7 @@ export function think(u: Unit, battle: Battle, dt: number): AiOrders {
     let heat = u.heat;
     for (const w of guns) {
       if (w.cooldown > 0 || distance > (w.spec.melee ? w.spec.range + 1.5 : w.spec.range * 0.92) || heat + w.spec.heat > u.heatCap * 0.85) continue;
-      if (w.spec.shot === 'guided' && (target ? u.lock < 1 : false)) continue;
+      if (w.spec.shot === 'guided' && (target ? u.lock < 1 : guess !== null)) continue;
       fire.push(w);
       heat += w.spec.heat;
       if (fire.length >= style.volley && w.spec.shot !== 'bullet') break;

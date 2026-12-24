@@ -18,6 +18,7 @@ import {
   type Mount, type Team, type Unit,
 } from './unit';
 import { LEVELS, levelFor, type Tactics } from './tactics';
+import { startle, sting, witness } from './alert';
 import { footfall, loudness, radarContact, signature, stateOf, suspect, type Radar, type WatchState } from './stealth';
 import { along, bearing, clamp, createRandom, direction, distance2d, towards, type Random, type Vec2, type Vec3, wrapAngle } from './vec';
 import { AMMO, AMMO_IDS, loaded, type AmmoId } from './ammo';
@@ -25,7 +26,7 @@ import type { Beast } from './beast';
 import { CLIMB, climb, gripOf } from './climb';
 import { Crew, type Site } from './crew';
 import { Fauna, type AnimalKind } from './fauna';
-import { dive, shelter, stepFoes } from './foes';
+import { UNVEIL, dive, shelter, stepFoes } from './foes';
 import {
   EMBER, VORTEX, charge, freeze, sendPlatform, stepEmbers, stepFloes, stepPlates, stepPlatforms, stepPools, stepRelays, stepVortices, stepWeather, wading,
   type Ember, type Plate, type Platform, type Relay, type Vortex, type Weather,
@@ -79,6 +80,7 @@ export type BattleEvent =
   | { type: 'fallen'; at: Vec3; count: number; squad: Squad; wiped: boolean; by: Unit }
   | { type: 'silent' | 'lamp'; on: boolean }
   | { type: 'spotted' | 'alarm' }
+  | { type: 'warned'; unit: Unit }
   | { type: 'hook'; at: Vec3; what: 'fire' | 'hit' | 'back' | 'ice' | 'drag' }
   | { type: 'claw'; unit: Unit; last: boolean }
   | { type: 'moved'; building: Building }
@@ -478,7 +480,7 @@ export class Battle {
     const { player } = this;
     if (!this.ready() || on === player.lamp) return;
     player.lamp = on;
-    if (on && cloaked(player)) this.stopDevice(player, 'cloak');
+    if (on && working(player, 'cloak')) this.stopDevice(player, 'cloak');
     this.events.push({ type: 'lamp', on });
   }
 
@@ -1023,6 +1025,14 @@ export class Battle {
     this.events.push({ type: 'deviceOver', unit: u, device: id });
   }
 
+  /** Water, smoke and flames show where somebody cloaked stands. */
+  private soak(u: Unit, dt: number): void {
+    u.flicker = Math.max(0, u.flicker - dt);
+    if (!working(u, 'cloak')) return;
+    const { x, z } = u.mech;
+    if (wading(this, u) || this.arena.woods?.flames(x, z) || this.arena.clouds.some((c) => distance2d(c, u.mech) < c.radius)) u.flicker = Math.max(u.flicker, 0.3);
+  }
+
   private stepDevices(u: Unit, dt: number): void {
     for (const id of Object.keys(u.devices) as DeviceId[]) {
       const d = u.devices[id]!;
@@ -1091,6 +1101,7 @@ export class Battle {
       }
       this.cool(u, dt);
       u.stagger = Math.max(0, u.stagger - dt);
+      this.soak(u, dt);
       u.lunge = Math.max(0, u.lunge - dt);
       u.mech.crouch = clamp(u.mech.crouch + (u.silent && !u.mech.airborne ? dt : -dt) * 2.5, 0, 1);
       // An order to attack ends with the target.
@@ -1183,7 +1194,7 @@ export class Battle {
     if (this.held && this.held.hidden === 0 && active) this.keepAim(u, controls, dt);
     else this.move(u, controls, dt);
     // Whoever has not been noticed for a while cannot stay selected.
-    if (u.target && (!alive(u.target) || (!u.ai && !this.contacts.get(u.target)))) this.setTarget(null);
+    if (u.target && (!alive(u.target) || this.unseen(u.target) || (!u.ai && !this.contacts.get(u.target)))) this.setTarget(null);
     if (this.structure && !standsThere(this.structure)) [this.structure, this.pointed] = [null, false];
     this.aimPlayer(dt);
     this.spot(dt);
@@ -1299,7 +1310,8 @@ export class Battle {
 
   /** Whether a cloak hides an enemy from the player. */
   unseen(u: Unit): boolean {
-    return cloaked(u) && distance2d(u.mech, this.player.mech) > cloakReach(u);
+    const d = distance2d(u.mech, this.player.mech);
+    return cloaked(u) && d > cloakReach(u) && !(this.contacts.scanning > 0 && d < SCAN.range);
   }
 
   /** Unit that the sniper mode is following. */
@@ -1341,6 +1353,12 @@ export class Battle {
     const orders = this.lance.think(u, this, dt);
     if (orders.aim) u.aim = orders.aim;
     this.move(u, orders.controls, dt);
+    if (orders.fire.length && u.team === 1 && working(u, 'cloak')) {
+      // It shows itself before it shoots.
+      this.stopDevice(u, 'cloak');
+      u.ai!.hold = Math.max(u.ai!.hold, UNVEIL);
+      return;
+    }
     for (const m of orders.fire) this.trigger(u, m);
   }
 
@@ -1425,7 +1443,7 @@ export class Battle {
     this.aimed = null;
     this.aimedBuilding = hit?.building ?? null;
     for (const u of this.units) {
-      if (u.team === 0 || !solid(u)) continue;
+      if (u.team === 0 || !solid(u) || this.unseen(u)) continue;
       const t = rayUnit(origin, dir, distance, u, AIM_PAD);
       if (t !== null) {
         distance = t;
@@ -1457,7 +1475,7 @@ export class Battle {
     if (cone === 0) return;
     let best = Infinity;
     for (const u of this.units) {
-      if (u.team === 0 || !alive(u)) continue;
+      if (u.team === 0 || !alive(u) || this.unseen(u)) continue;
       const to = towards(origin, centre(u));
       if (to.distance > 750) continue;
       const angle = Math.acos(clamp(to.dir.x * dir.x + to.dir.y * dir.y + to.dir.z * dir.z, -1, 1));
@@ -1497,7 +1515,7 @@ export class Battle {
     m.pending = spec.salvo;
     m.warm = Math.min(1, m.warm + 0.045);
     // Firing gives a cloaked mech away.
-    if (cloaked(u)) this.stopDevice(u, 'cloak');
+    if (working(u, 'cloak')) this.stopDevice(u, 'cloak');
     if (u.team === 0) {
       u.flare = Math.min(1, u.flare + (m.spec.quiet ? 0.25 : 0.7));
       this.disturb(u.mech, loudness(m.spec), 0.5);
@@ -1843,13 +1861,16 @@ export class Battle {
     this.damageUnit(target, section!, damage * shelter(this, target, owner, spec), owner, weapon, spec.keen);
   }
 
-  /** Whoever is hit looks for the one who fired; a silenced shot only tells the direction. */
+  /** Whoever is hit looks for the one who fired, as far as it can tell. A hit also shows through a cloak for a moment. */
   private provoke(u: Unit, owner: Unit, spec: WeaponSpec): void {
-    if (!u.ai || owner.team === u.team) return;
+    if (owner.team === u.team) return;
+    if (working(u, 'cloak')) u.flicker = Math.max(u.flicker, 2);
+    if (!u.ai) return;
     u.ai.alerted = true;
+    // A mine or a bomb does not tell who sent it.
     if (!this.guarded) return;
-    const blur = spec.quiet ? distance2d(u.mech, owner.mech) * 0.3 : 0;
-    suspect(u.ai, { x: owner.mech.x + (this.random() * 2 - 1) * blur, z: owner.mech.z + (this.random() * 2 - 1) * blur }, 0.7, 0.9);
+    if (spec.source) startle(u, u.mech, null);
+    else sting(this, u, owner, spec);
   }
 
   /** Damage to enemies near an explosion, less with distance. */
@@ -1866,7 +1887,7 @@ export class Battle {
         counted = true;
       }
       if (u.player) this.record.damageTaken += share;
-      this.provoke(u, owner, WEAPONS[weapon]);
+      this.provoke(u, owner, spec.source ? spec : WEAPONS[weapon]);
       this.damageUnit(u, hitSection(u, at, this.random), share * shelter(this, u, owner, null), owner, weapon);
     }
   }
@@ -1963,7 +1984,10 @@ export class Battle {
     this.events.push({ type: 'destroyed', unit: u });
     this.arena.woods?.blast(centre(u), 11, 12, by);
     this.arena.woods?.heat(u.mech.x, u.mech.z, u.chassis.kind === 'mech' ? 1.4 : 0.8, by);
-    if (u.team === 1) this.disturb(u.mech, 170, 0.5);
+    if (u.team === 1) {
+      this.disturb(u.mech, 170, 0.5);
+      witness(this, u.mech, by === u ? null : by, u);
+    }
     if (!u.disabled) return this.lose(u, by);
     // An abandoned machine has been counted already.
     u.disabled = false;

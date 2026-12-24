@@ -573,7 +573,12 @@ export class Sound {
           break;
         }
         case 'deviceOver':
-          if (!e.unit.player) break;
+          if (!e.unit.player) {
+            // Somebody shows itself nearby.
+            const p = this.place(e.unit.mech, listener);
+            if (e.device === 'cloak' && p.gain > 0.05) this.hiss(3200, 0.7, 0.5 * p.gain, p, 'bandpass');
+            break;
+          }
           if (e.device === 'cloak') this.shimmer(false);
           else if (e.device === 'shield') this.tone('sine', 420, 80, 0.5, 0.14);
           break;
@@ -588,6 +593,9 @@ export class Sound {
           break;
         case 'silent':
           this.tone('sine', e.on ? 380 : 90, e.on ? 90 : 380, 0.6, 0.14);
+          break;
+        case 'warned':
+          this.tones([700, 700, 700], 'square', 0.025, 0.07);
           break;
         case 'spotted':
           this.tones([1500, 1500, 1950], 'square', 0.04, 0.07);
