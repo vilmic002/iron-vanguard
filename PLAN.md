@@ -26,6 +26,7 @@
 - Velenie čate: rozkazy a ich vykonávanie `LANCE` v `src/sim/lance.ts` (do hlavy stroja vkladajú plán, `ai.ts` a `tactics.ts` o nich nevedia); ovládanie pohľadu a spomalenie času `src/ui/command.ts`, kresba `src/ui/CommandView.ts`, spoločná s podporou zhora `src/ui/Drone.ts`. Kameru oboch pohľadov vedie `glide` v `command.ts`: ľavá páčka posúva, pravá otáča alebo približuje. Misia, ktorá ho potrebuje: `src/sim/divided.ts`; vlastnú čatu má misia v poli `lance`
 - Squad: piloti, ich výbava, miesta pri štarte a používanie zariadení `src/sim/squad.ts`. Každých 50 t navyše oproti tomu, s čím bola misia vyvážená, pridá nepriateľom 15 % poškodenia (`PRESSURE`). Koľko pilotov misia dovolí, určuje pole `squad` v `MissionDef`; bez neho traja tam, kde bol wingman, inak nikto
 - Menu: stránky `src/ui/Menus.ts`, vzhľad `style.css`, poznámky a ikony výzbroje `arsenal.ts`. Všetko sa rozkladá na plochu 750 × 371 bodov a zväčšuje ako celok, nič sa neroluje. Mechy za menu `src/gfx/Hangar.ts` (čo ukazujú, hovorí `view` v `Menus.ts`), bloky slotov a piktogramy zbraní `src/ui/pictograms.ts`, uložené výbavy (presety) `src/sim/presets.ts`, obrázky mechov z modelov v hre `src/gfx/Gallery.ts`, obrázky misií `scripts/pictures.cjs`. Či sa všetko zmestí a či sa D-pad všade dostane, overí `scripts/layout.cjs`
+- Kabíny: tvar okna, stien, palubovky a trupu `src/gfx/cabins.ts`; miesta obrazoviek, farby a štýl HUD (`trim`) `CABINS` v `src/gfx/layouts.ts`; kresba podľa štýlu `panel`, `compass` a `sight` v `src/ui/Hud.ts`. Čo je v pohľade ďalej než 0,92 od stredu, na iPhone nevidno
 - Farby a svetlo prostredí: `src/gfx/biomes.ts`; zvuk zbraní: `src/audio/Sound.ts` (`shot`)
 
 ## Vetvy
@@ -60,6 +61,7 @@ Hotové, na iPhone ešte neskúšané:
   - voda a láva, ktoré stúpajú a klesajú, ľadové kryhy, búrky, pohyb pod vodou, relé, nášľapné dosky a panely
 - velenie čate zhora (D-pad ←): presun, tlak, útok, smer alebo strana útoku ťahaním, poradie rozkazov, zákaz streľby; misia Divided Front. Automatický pilot na Normal s jednoduchým plánom rozkazov vyhral 6 z 12 behov (2 nestihol do 15 minút) a pozície udržal vo všetkých; keď ho čata iba nasledovala, prehral všetkých 6; keď robila, čo chcela, vyhral 3 zo 6 a vždy stratil aspoň jednu pozíciu
 - označenie budovy podržaním X (`src/sim/landmark.ts`): pohľad velenia sa potom otvorí nad ňou a jeden rozkaz na ňu pošle čatu; modrý kríž v mieridle na vlastných (`crossed` v `src/ui/Hud.ts`)
+- kabíny podľa tvaru mechov: okno, steny a palubovka každého stroja, vlastný trup pred sklom vo farbe náteru, tri kontrolky (teplo, prerazený pancier, rakety), rámy obrazoviek, kompas podľa kabíny; mieridlo je v základe všade rovnaké, podľa mechu sa zapína v nastaveniach (`Reticle`)
 - živý les a skúšobná misia Wildfire (kópia Timberline, tá ostáva nezmenená); zmerať treba hlavne dym a oheň
 
 ## Čo hra ešte nemá

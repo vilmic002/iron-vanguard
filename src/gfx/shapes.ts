@@ -157,6 +157,16 @@ export class ShapeBuilder {
     return this.cylinder(radius, width, at, { ...o, rot: [0, 0, Math.PI / 2] });
   }
 
+  /** A flat piece with any outline and no thickness, which shows its face to `eye`. */
+  sheet(outline: readonly V3[], color: number, eye: V3 = [0, 0, 0]): this {
+    const p = outline.map((v) => new Vector3(...v));
+    const normal = new Vector3().subVectors(p[1]!, p[0]!).cross(new Vector3().subVectors(p[2]!, p[0]!));
+    if (normal.dot(new Vector3(...eye).sub(p[0]!)) < 0) p.reverse();
+    const triangles: Vector3[] = [];
+    for (let i = 1; i < p.length - 1; i++) triangles.push(p[0]!, p[i]!, p[i + 1]!);
+    return this.push(triangles, [0, 0, 0], { color });
+  }
+
   private push(points: Vector3[], at: V3, o: ShapeOptions): this {
     const [rx, ry, rz] = o.rot ?? [0, 0, 0];
     this.m.makeRotationFromEuler(new Euler(rx, ry, rz)).setPosition(...at);

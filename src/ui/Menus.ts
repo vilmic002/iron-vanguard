@@ -1014,6 +1014,7 @@ export class Menus {
     const flag = (key: 'vibration' | 'invert' | 'music' | 'voice' | 'crt' | 'fps' | 'hints' | 'intro', label: string, about: string) => set(label, s[key] ? 'On' : 'Off', () => (s[key] = !s[key]), about);
     const inside = this.parent.settings === 'pause';
     const picture = set('Resolution', QUALITIES[s.quality]!, (by) => (s.quality = cycle(s.quality, by, QUALITIES.length)), t('Automatic lowers it when the battle would stutter. Now {0}', this.host.resolution()))
+      + set('Reticle', s.ownReticle ? 'Individual' : 'Default', () => (s.ownReticle = !s.ownReticle), s.ownReticle ? 'Shape and colour by mech' : 'The same in every mech')
       + flag('fps', 'Show fps', 'Frames per second in the corner of the display') + flag('hints', 'D-pad help', 'What the D-pad does, on the display in battle')
       + flag('intro', 'Opening scenes', 'Flight over the battlefield and the landing before a mission') + flag('crt', 'Old monitor', 'Scanlines and rounded glass');
     const control = set('Aim speed', `${s.sensitivity + 1} / ${SENSITIVITIES.length}`, (by) => (s.sensitivity = Math.max(0, Math.min(SENSITIVITIES.length - 1, s.sensitivity + by))), 'How fast the right stick turns the torso')

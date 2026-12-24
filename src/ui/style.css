@@ -164,7 +164,7 @@ q { quotes: none; font-style: normal; } q.energy { color: var(--energy); } q.bal
 
 /* Settings and the rest */
 .columns { position: absolute; inset: 40px 0 76px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; } .columns .sheet { gap: 0; padding: 12px 8px; } .columns h4 { padding: 0 6px 6px !important; }
-.columns .row { min-height: 40px; font-size: 16px; } .columns .row .v { width: 66px; } .columns .row .n { display: none; } .columns .row i[data-part] { width: 20px; line-height: 39px; }
+.columns .row { min-height: 36px; font-size: 16px; } .columns .row .v { width: 66px; } .columns .row .n { display: none; } .columns .row i[data-part] { width: 20px; line-height: 35px; }
 .foot { position: absolute; inset: auto 0 38px; height: 30px; display: flex; align-items: center; padding: 0 8px; color: var(--dim); }
 .result .sheet, .test .sheet { position: absolute; inset: 40px 0 84px; justify-content: space-between; } .test .sheet { bottom: 36px; } .two { display: flex; gap: 40px; align-items: flex-start; }
 table { border-spacing: 0; } th { text-align: left; font-weight: 500; color: var(--dim); padding: 1px 16px 1px 0; white-space: nowrap; } td { padding: 1px 0; } .pay { font-size: 17px; } .pay td { text-align: right; color: #fff; font-weight: 600; } .pay tr:last-child * { color: var(--amber); border-top: 1px solid var(--line); }
