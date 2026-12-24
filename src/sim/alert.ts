@@ -91,6 +91,20 @@ export function sting(b: Battle, u: Unit, owner: Unit, spec: WeaponSpec): void {
   u.target = owner;
 }
 
+/** Whoever is near enough hears by radio of a suspicious place. It is not the alarm: they only go and look. */
+export function radio(b: Battle, from: Vec2, place: Vec2, by: Unit): void {
+  let heard = 0;
+  for (const o of b.units) {
+    if (o === by || !watches(o) || o.target || distance2d(o.mech, from) > ALERT.reach) continue;
+    heard++;
+    const guess = blurred(b, place, 18);
+    if (o.ai.shock > 0) continue;
+    suspect(o.ai, guess, 0.6, 0.7);
+    Object.assign(o.ai, { shock: ALERT.warned, search: Math.max(o.ai.search, ALERT.warned), from: guess, seen: guess, told: true, word: 0 });
+  }
+  if (heard) b.report({ type: 'warned', unit: by });
+}
+
 /** Whether a machine is as near to a place as it can get. Some places are on a slope or a roof, where the way ends below them. */
 export function reached(b: Battle, u: Unit, key: string, to: Vec2, near: number): boolean {
   const d = distance2d(u.mech, to);
@@ -109,16 +123,7 @@ export function stepAlert(b: Battle, u: Unit, dt: number): void {
     ai.word = 0;
     ai.told = true;
     const place = ai.from ?? ai.seen ?? u.mech;
-    let heard = 0;
-    for (const o of b.units) {
-      if (o === u || !watches(o) || o.target || distance2d(o.mech, u.mech) > ALERT.reach) continue;
-      heard++;
-      const guess = blurred(b, place, 18);
-      if (o.ai.shock > 0) continue;
-      suspect(o.ai, guess, 0.6, 0.7);
-      Object.assign(o.ai, { shock: ALERT.warned, search: Math.max(o.ai.search, ALERT.warned), from: guess, seen: guess, told: true, word: 0 });
-    }
-    if (heard) b.report({ type: 'warned', unit: u });
+    radio(b, u.mech, place, u);
   }
   if (u.target) return;
   if (ai.gaze > 0) {

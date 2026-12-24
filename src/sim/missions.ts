@@ -903,7 +903,7 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   },
   timber: FOREST_ROAD,
   // The same map again, for a lance that has to be in several places at once
-  divided: divided(FOREST_ROAD, { village: VILLAGE, fork: FORK, west: GUNS_WEST, east: GUNS_EAST, hq: HQ }),
+  divided: { ...divided(FOREST_ROAD, { village: VILLAGE, fork: FORK, west: GUNS_WEST, east: GUNS_EAST, hq: HQ }), ease: 0.88 },
   // The same map and the same goals, but the wood is alive. Timberline itself stays as it was.
   wildfire: {
     ...FOREST_ROAD, id: 'wildfire', name: 'Wildfire', place: 'Forest highlands, dry summer', type: 'Trial',

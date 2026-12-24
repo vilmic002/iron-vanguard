@@ -278,6 +278,10 @@ export class Effects {
           // Splinters
           if (e.tree && Math.random() < e.spec.damage / 6) this.scatter(e.at, 2, 0.2, 6);
           break;
+        case 'aiming':
+          // A thin red line, so that there is time to step aside or to shoot first
+          this.beam(e.from, e.to, 0xff2a18, 0.05, 0.14);
+          break;
         case 'rifle':
           this.emit(this.fire, e.from, 1, { color: 0xffd070, power: 1.6, size: 0.7, speed: 0, life: 0.06, scatter: 0 });
           {

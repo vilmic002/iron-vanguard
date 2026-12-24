@@ -144,6 +144,8 @@ export class Hud {
   inset = { left: 0, right: 0, top: 0, bottom: 0 };
   private messages: { text: string; age: number }[] = [];
   private hits: { angle: number; age: number }[] = [];
+  /** Where somebody takes aim with a rocket launcher */
+  private aims: { angle: number; age: number }[] = [];
   private hitMark = 9;
   private killMark = 9;
   /** How the last enemy was beaten */
@@ -204,6 +206,7 @@ export class Hud {
   reset(): void {
     this.messages = [];
     this.hits = [];
+    this.aims = [];
     this.flash = 0;
     this.hitMark = this.killMark = this.news = this.ordered = this.notice.age = 9;
     this.struck.clear();
@@ -219,6 +222,7 @@ export class Hud {
       else if (e.type === 'fallen' && e.wiped && e.by.player) this.say('SQUAD WIPED OUT', '#fff');
       else if (e.type === 'spotted') this.say('SPOTTED', RED);
       else if (e.type === 'alarm') this.say('ALARM', RED);
+      else if (e.type === 'aiming' && e.first && e.at === player) this.aims.push({ angle: bearing(player.mech, e.from) - player.mech.heading - player.mech.torsoYaw, age: 0 });
       else if (e.type === 'warned') this.say('GUARDS WARNED BY RADIO', AMBER);
       else if (e.type === 'order') this.ordered = 0;
       else if (e.type === 'denied') this.say(e.text, AMBER);
@@ -270,6 +274,8 @@ export class Hud {
     this.messages = this.messages.filter((m) => m.age < 6.5);
     for (const m of this.hits) m.age += dt;
     this.hits = this.hits.filter((m) => m.age < 1.2);
+    for (const m of this.aims) m.age += dt;
+    this.aims = this.aims.filter((m) => m.age < 1.1);
     this.hitMark += dt;
     this.killMark += dt;
     this.news += dt;
@@ -1427,6 +1433,16 @@ export class Hud {
       c.arc(x, y, 86, a - 0.25, a + 0.25);
       c.stroke();
     }
+    for (const e of this.aims) {
+      // Closes while they take aim
+      const a = -Math.PI / 2 - e.angle;
+      const half = 0.1 + 0.3 * (1 - e.age / 1.1);
+      c.strokeStyle = AMBER;
+      c.lineWidth = 2;
+      c.beginPath();
+      c.arc(x, y, 95, a - half, a + half);
+      c.stroke();
+    }
   }
 
   private markers({ battle: b, project, zoom }: HudState): void {
@@ -1482,6 +1498,7 @@ export class Hud {
       c.globalAlpha = s.team === 0 ? 0.6 : 0.9;
       for (let i = 0; i < n; i++) this.line(color, 1.2, p.x * w + (i - (n - 1) / 2) * 2.6, p.y * h - 4, p.x * w + (i - (n - 1) / 2) * 2.6, p.y * h);
       c.globalAlpha = 1;
+      if (s.team === 1 && b.guarded && s.notice >= CURIOUS) this.text(s.target ? '!' : '?', p.x * w, p.y * h - 8, 10, s.target ? RED : AMBER, 'center', true);
     }
     for (const u of b.units) {
       if (u.player || !alive(u) || (u.team === 0 && distance2d(u.mech, player.mech) > b.radarRange)) continue;

@@ -10,7 +10,7 @@ import { SECTION_NAMES, VEHICLES, type ChassisId, type SectionId, type VehicleId
 import { BARRAGE, BOMBS, BULWARK, DECOY, EMP_RANGE, FLARES, MINES, REPAIR, SMOKE, SPECIALS, SPRINT, SUPPORT, SUPPORT_CHARGES, type SupportId } from './abilities';
 import type { ToolId } from './tools';
 import { Contacts, SCAN } from './contacts';
-import { Infantry, type Squad } from './infantry';
+import { Infantry, standing, type Squad } from './infantry';
 import { CLOAK_START, DEVICES, SHIELD, type DeviceId, type Loadout } from './loadout';
 import { NO_CONTROLS, jumpOf, stepAircraft, stepMech, turnTorso, type MechControls } from './mech';
 import {
@@ -81,6 +81,8 @@ export type BattleEvent =
   | { type: 'silent' | 'lamp'; on: boolean }
   | { type: 'spotted' | 'alarm' }
   | { type: 'warned'; unit: Unit }
+  /** Somebody on foot takes aim with a rocket launcher. */
+  | { type: 'aiming'; from: Vec3; to: Vec3; at: Unit; first: boolean }
   | { type: 'hook'; at: Vec3; what: 'fire' | 'hit' | 'back' | 'ice' | 'drag' }
   | { type: 'claw'; unit: Unit; last: boolean }
   | { type: 'moved'; building: Building }
@@ -501,12 +503,18 @@ export class Battle {
       search = Math.max(search, u.ai.search);
     }
     for (const r of this.radars) if (!r.building.dead) notice = Math.max(notice, r.notice);
+    for (const s of this.infantry.squads) {
+      if (s.team !== 1 || !standing(s)) continue;
+      notice = Math.max(notice, s.notice);
+      if (s.target?.player) spotted = true;
+    }
     return { state: this.alarm > 0 ? 'alarm' : stateOf(notice, spotted, search), notice: spotted ? 1 : notice, signature: signature(this.player) };
   }
 
   /** A noise or an explosion that guards nearby want to look at. */
   disturb(at: Vec2, radius: number, amount: number): void {
     if (!this.guarded) return;
+    this.infantry.hear(at, radius, amount);
     for (const u of this.units) {
       if (u.team !== 1 || !alive(u) || !u.ai || u.target || distance2d(u.mech, at) > radius) continue;
       // The place is only roughly known from far away.
@@ -1703,7 +1711,10 @@ export class Battle {
     const hit = this.trace(from, dir, spec.range, u);
     const to = along(from, dir, hit?.distance ?? spec.range);
     this.events.push({ type: 'fire', weapon: m.id, spec, unit: u, from, to });
-    if (spec.shot === 'flame') this.arena.woods?.lick(from, to, KINDLING.flame! * m.level, u);
+    if (spec.shot === 'flame') {
+      this.arena.woods?.lick(from, to, KINDLING.flame! * m.level, u);
+      if (this.infantry.scorch(this, from, dir, hit?.distance ?? spec.range, u) && u.player && !hit?.unit) this.record.hits[m.id] = (this.record.hits[m.id] ?? 0) + 1;
+    }
     if (hit) this.impact(m.id, spec, to, u, hit.unit, hit.building, hit.tree);
   }
 

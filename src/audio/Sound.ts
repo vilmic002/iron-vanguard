@@ -417,6 +417,9 @@ export class Sound {
           else if (e.target) this.effect('hitMetal', 0.35 * p.gain, p);
           break;
         }
+        case 'aiming':
+          if (e.first && e.at.player) this.tones([1180, 1180], 'square', 0.03, 0.06);
+          break;
         case 'rifle': {
           const p = this.place(e.from, listener);
           if (this.timers.rifle > 0 || p.gain < 0.08) break;
