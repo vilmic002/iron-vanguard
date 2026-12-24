@@ -20,7 +20,6 @@ function surface(height: (u: number, v: number) => number, blots: (u: number, v:
   t.minFilter = LinearMipmapLinearFilter;
   t.magFilter = LinearFilter;
   t.generateMipmaps = true;
-  t.anisotropy = 4;
   t.needsUpdate = true;
   return t;
 }
@@ -43,12 +42,19 @@ export function regolith(): MeshStandardMaterial {
     const { soil, rock } = surfaces();
     Object.assign(shader.uniforms, { soilMap: { value: soil }, rockMap: { value: rock } });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWorld;\nvarying vec3 vUp;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorld = position;\nvUp = normal;');
+      .replace('#include <common>', /* glsl */ `#include <common>
+        varying vec3 vWorld, vUp, vSlow;
+        uniform sampler2D soilMap, rockMap;`)
+      .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+        vWorld = position;
+        vUp = normal;
+        // Slow noise from the same pictures, laid out over hundreds of metres in directions that never meet again. It is so soft that each corner of the land is enough.
+        vec2 q1 = vec2(position.x * 0.80 - position.z * 0.60, position.x * 0.60 + position.z * 0.80);
+        vec2 q2 = vec2(position.x * 0.28 + position.z * 0.96, position.z * 0.28 - position.x * 0.96);
+        vSlow = vec3(textureLod(soilMap, q1 / 1130.0 + 0.13, 0.0).a, textureLod(rockMap, q2 / 470.0, 0.0).a, textureLod(soilMap, q1 / 173.0 + 0.41, 1.0).a);`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', /* glsl */ `#include <common>
-        varying vec3 vWorld;
-        varying vec3 vUp;
+        varying vec3 vWorld, vUp, vSlow;
         uniform sampler2D soilMap, rockMap;
         vec3 gBent;
         // Slow noise picks one of eight places in the picture and fades to the next, so no two tiles of the grid look alike.
@@ -62,20 +68,18 @@ export function regolith(): MeshStandardMaterial {
       .replace('#include <map_fragment>', /* glsl */ `
         vec3 gN = normalize(vUp);
         vec2 p = vWorld.xz;
-        // Slow noise from the same pictures, laid out over hundreds of metres in directions that never meet again
         vec2 q1 = vec2(p.x * 0.80 - p.y * 0.60, p.x * 0.60 + p.y * 0.80);
         vec2 q2 = vec2(p.x * 0.28 + p.y * 0.96, p.y * 0.28 - p.x * 0.96);
-        float n1 = texture2D(soilMap, q1 / 1130.0 + 0.13).a;
-        float n2 = texture2D(rockMap, q2 / 470.0).a;
-        float n3 = texture2D(soilMap, q1 / 173.0 + 0.41).a;
+        float n1 = vSlow.x, n2 = vSlow.y, n3 = vSlow.z;
         // Vertex colours say where the hollows with salt are (red), and where sulphur has come out (green).
         float steep = smoothstep(0.93, 0.76, gN.y + (n3 - 0.5) * 0.06);
         float salt = smoothstep(0.25, 0.95, vColor.r + (n3 - 0.5) * 0.7) * (1.0 - steep);
         float sulphur = smoothstep(0.2, 0.9, vColor.g + (n3 - 0.5) * 0.5);
 
-        vec4 near = strewn(soilMap, q1 / 21.0, fract(n1 * 0.6 + n3 * 0.4));
-        // The same again five times larger: it takes over where the fine one melts into one grey.
+        // The same picture again five times larger takes over where the fine one melts into one grey.
         vec4 far = strewn(soilMap, q2 / 109.0, n2);
+        float away = smoothstep(380.0, 700.0, distance(vWorld, cameraPosition));
+        vec4 near = away < 1.0 ? mix(strewn(soilMap, q1 / 21.0, n1 * 0.6 + n3 * 0.4), vec4(0.5), away) : vec4(0.5);
         float grain = near.z * 0.6 + far.z * 0.4;
         vec2 slope = near.xy - 0.5;
         vec3 c = mix(vec3(0.050, 0.056, 0.070), vec3(0.165, 0.172, 0.190), grain);
