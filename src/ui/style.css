@@ -68,6 +68,8 @@ kbd.kA { background: #8ad36a; } kbd.kB { background: #ec7a62; } kbd.kX { backgro
 .row { display: flex; align-items: center; min-height: 28px; padding: 0 6px; border: 1px solid transparent; border-bottom-color: rgba(44,69,56,.8); font-size: 15px; }
 .row .l { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; } .row .v { width: 104px; text-align: center; color: #fff; font-weight: 600; white-space: nowrap; } .row .n { width: 72px; text-align: right; color: var(--dim); font-size: 13px; white-space: nowrap; }
 .row i[data-part] { font-style: normal; width: 24px; line-height: 27px; text-align: center; color: #5f7a6a; font-size: 12px; }
+/* Drawn, because phones turn the arrow characters into emoji. */
+.row i[data-part]::before { content: ""; display: inline-block; width: 8px; height: 11px; background: currentColor; clip-path: polygon(0 50%, 100% 0, 100% 100%); } .row i[data-part=more]::before { transform: scaleX(-1); }
 .row.on { background: rgba(255,192,74,.17); border-color: var(--amber); } .row.on i[data-part] { color: var(--amber); }
 .row.still .v { width: auto; } .threat { color: #ff7a5c; letter-spacing: 1px; }
 .pic { display: block; width: 100%; aspect-ratio: 224 / 104; }

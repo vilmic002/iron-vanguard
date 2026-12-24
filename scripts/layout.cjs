@@ -26,6 +26,8 @@ const [w = 874, h = 402, side = 62, bottom = 21] = process.argv.slice(2).map(Num
       pages++;
       const say = (text) => problems.push(`${name}: ${text}`);
       const all = root.getBoundingClientRect();
+      const emoji = root.textContent.match(/(?![0-9#*©®])\p{Emoji}/u);
+      if (emoji) say(`a phone draws ${emoji[0]} as an emoji`);
       // The list has to belong to the highlighted slot, and to say what is in it.
       if (menus.page === 'arms') {
         const slot = menus.controls[menus.focus]?.slot;

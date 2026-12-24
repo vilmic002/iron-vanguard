@@ -48,7 +48,7 @@ export interface MenuHost {
 
 /**
  * The same buttons do the same thing on every page:
- * the D-pad moves the highlight and changes the value between ◀ and ▶, A confirms, B goes one step back,
+ * the D-pad moves the highlight and changes the value between the two arrows, A confirms, B goes one step back,
  * the shoulder buttons switch between the menus at the top, X and Y do what the bottom line says.
  * Every page fits on the screen as a whole; nothing scrolls.
  */
@@ -373,7 +373,7 @@ export class Menus {
 
   /** Row whose value changes with left and right. */
   private row(label: string, value: string, change: (by: number) => void, note = '', more: Partial<Control> = {}): string {
-    return `<div class="row" data-c="${this.add({ change, does: 'Change', ...more })}"><span class="l">${label}</span><i data-part="less">◀</i><span class="v">${value}</span><i data-part="more">▶</i><span class="n">${note}</span></div>`;
+    return `<div class="row" data-c="${this.add({ change, does: 'Change', ...more })}"><span class="l">${label}</span><i data-part="less"></i><span class="v">${value}</span><i data-part="more"></i><span class="n">${note}</span></div>`;
   }
 
   private picture(of: () => HTMLCanvasElement | null): string {
@@ -675,7 +675,7 @@ export class Menus {
     const about = (h: Hardpoint): string => {
       const id = l.weapons[h.id] ?? null;
       const line = practice?.who === this.who && practice.chassis === l.chassis ? practice.lines.find((x) => x.id === id && x.shots > 0) : undefined;
-      const text = this.mapping ? `<strong>${t('Press RT, LT, LB or B for {0}', t(WEAPONS[l.weapons[this.mapping.slot]!].name))}</strong> · ${t(SET_NAMES[this.side]!)}, ${t('◀ ▶ other set')}`
+      const text = this.mapping ? `<strong>${t('Press RT, LT, LB or B for {0}', t(WEAPONS[l.weapons[this.mapping.slot]!].name))}</strong> · ${t(SET_NAMES[this.side]!)}, ${t('← → other set')}`
         : !id ? t('Room for a {0} {1} weapon', t(SIZE[h.size]!), t(TYPE[h.type])) : mine && missing.includes(h.id) ? `<strong>${t('No button fires it.')}</strong> ${t('X puts it on a button')}`
           : line ? t('On the test range: {0} % hits, {1} damage', Math.round((line.hits / line.shots) * 100), Math.round(line.damage)) : t(NOTES[id]);
       return `<p>${text}</p>${figures(id, id)}`;
