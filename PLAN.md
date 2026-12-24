@@ -67,6 +67,7 @@ Hotové, na iPhone ešte neskúšané:
 ## Čo hra ešte nemá
 
 - [ ] Cold Vault: podzemie prestavať na tesnejšie, členité priestory s okruhmi, bez dlhých rovných chodieb
+- [ ] rádio a dialógy (hlásenia pilotov a nepriateľov, brífingy, príbeh): návrh a poradie prác v `docs/komunikacia.md`
 - [ ] nahrať hlasy: hlášky v `tests/unrecorded.json` (dve z výcviku a všetky z nových misií) sa zatiaľ iba zobrazujú; stačí spustiť `scripts/voice.py`
 - [ ] neskôr: riadená strela, korisť z vyradených mechov, pasívny štít, pilot mimo stroja
 - [ ] ďalší smer nie je uzavretý: skôr menšie priestory; predtým sa zvažovali väčšie bitky proti ľuďom, frakcie, misie v tyle a obsadzovanie základní
