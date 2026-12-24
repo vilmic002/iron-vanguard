@@ -92,7 +92,9 @@ export class Crew {
   /** Walk to a place around cliffs and houses. */
   private walk(b: Battle, to: Vec2): void {
     const { squad } = this;
-    const heading = distance2d(squad, to) < 20 ? null : b.arena.pathHeading('crew', squad, to, b.time);
+    const far = distance2d(squad, to);
+    const straight = Math.atan2(squad.x - to.x, squad.z - to.z);
+    const heading = far < 20 && (far < 9 || b.arena.walkable(squad, straight, far - 4, 1.5)) ? null : b.arena.pathHeading('crew', squad, to, b.time);
     squad.route = [heading === null ? { x: to.x, z: to.z } : { x: squad.x - Math.sin(heading) * 13, z: squad.z - Math.cos(heading) * 13 }];
   }
 

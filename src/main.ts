@@ -597,7 +597,9 @@ function direct(s: Session, dt: number): Shot | null {
     mech.airborne = !scene.mech || scene.mech.y > 0.05;
     mech.vy = mech.airborne ? -9 : 0;
     mech.thrusting = scene.burn;
-    world.setDropship(scene.ship, dt);
+    if (scene.held) mech.heading = scene.ship!.yaw;
+    else if (scene.mech) mech.heading = mission.heading;
+    world.setDropship(scene.ship, dt, scene.held);
     if (!landed && time - FLYOVER > TOUCHDOWN) {
       landed = true;
       world.touchdown({ x: mission.start.x, y: ground + 0.5, z: mission.start.z });
@@ -606,7 +608,7 @@ function direct(s: Session, dt: number): Shot | null {
     return scene;
   }
   world.setDropship(null);
-  Object.assign(mech, { x: mission.start.x, y: ground, z: mission.start.z });
+  Object.assign(mech, { x: mission.start.x, y: ground, z: mission.start.z, heading: mission.heading });
   mech.airborne = mech.thrusting = false;
   return null;
 }

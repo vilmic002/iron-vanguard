@@ -45,6 +45,8 @@ export interface Squad extends Vec2 {
   pace?: number;
   /** Chance that somebody who would fall stays on his feet, 0..1 */
   grit?: number;
+  /** On which side it last went around something; it stays on it, or it would turn to and fro at a corner. */
+  side: 1 | -1;
 }
 
 /** Radius around a hit in which people fall. */
@@ -76,7 +78,7 @@ export class Infantry {
       return { x: at.x + dx, y: b.arena.terrain.height(at.x + dx, at.z + dz), z: at.z + dz, dx, dz, heading: b.random() * 6.28, walked: b.random(), moving: false, down: null, vx: 0, vy: 0, vz: 0 };
     });
     const squad: Squad = {
-      id, team, x: at.x, z: at.z, soldiers, route: o.route ?? [], tag: o.tag ?? '', target: null, panic: 0, away: 0,
+      id, team, x: at.x, z: at.z, soldiers, route: o.route ?? [], tag: o.tag ?? '', target: null, panic: 0, away: 0, side: 1,
       look: b.random(), burst: b.random(), rocket: 4 + b.random() * 7, seen: 99, gunner,
     };
     this.squads.push(squad);
@@ -197,12 +199,14 @@ export class Infantry {
     }
     const pace = s.pace ?? (s.panic > 0 ? RUN : WALK);
     if (course !== null) {
-      // Around houses: try more and more to the side
-      for (const turn of [0, 0.6, -0.6, 1.3, -1.3]) {
+      // Around houses: try more and more to the side. Close to a wall they squeeze along it; and the middle of a squad can lie in a house around which its people stand.
+      const room = [2, 0.4].find((r) => !arena.obstacle(s.x, s.z, arena.footing(s.x, s.z), r)) ?? null;
+      for (const turn of [0, s.side * 0.6, s.side * 1.3, s.side * 1.7, s.side * -0.6, s.side * -1.3]) {
         const [x, z] = [s.x + Math.sin(course + turn) * pace * dt, s.z + Math.cos(course + turn) * pace * dt];
-        if (!arena.inside(x, z) || arena.obstacle(x, z, arena.footing(x, z), 2) || (arena.woods?.flames(x, z) && !arena.woods.flames(s.x, s.z))) continue;
+        if (!arena.inside(x, z) || (room !== null && arena.obstacle(x, z, arena.footing(x, z), room)) || (arena.woods?.flames(x, z) && !arena.woods.flames(s.x, s.z))) continue;
         s.x = x;
         s.z = z;
+        if (turn) s.side = turn > 0 ? 1 : -1;
         break;
       }
     }
@@ -216,7 +220,7 @@ export class Infantry {
       }
       const go = Math.min(d, pace * 1.12 * dt);
       const to = Math.atan2(tx, tz);
-      for (const turn of [0, 0.9, -0.9]) {
+      for (const turn of [0, s.side * 0.9, s.side * 1.5, s.side * -0.9, s.side * -1.5]) {
         const [x, z] = [p.x + Math.sin(to + turn) * go, p.z + Math.cos(to + turn) * go];
         const y = arena.footing(x, z);
         if (arena.obstacle(x, z, y, 0.4)) continue;

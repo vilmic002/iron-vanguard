@@ -148,6 +148,8 @@ export class World {
   private readonly tilt = new Spring(40, 10);
   private viewed: { yaw: number; pitch: number; speed: number; heading: number } | null = null;
   private dropship: Dropship | null = null;
+  /** The ship from which the player's mech hangs */
+  private lean: Craft | null = null;
   private readonly point = new Vector3();
   private readonly tone = new Color();
   private shake = 0;
@@ -347,6 +349,7 @@ export class World {
       const onTerrain = Math.abs(ground(mech.x, mech.z) - mech.y) < 1.5;
       if (unit.player) model.limp = state.waking === null ? 0 : limp(state.waking);
       model.update(mech, unit, onTerrain ? ground : null, dt);
+      if (unit.player && this.lean) model.root.rotation.set(this.lean.tilt, this.lean.yaw, this.lean.roll, 'YXZ');
       model.shade(distance2d(mech, this.camera.position) < 55);
       model.root.visible = !(unit.player && mode === 'cockpit' && !shot);
     }
@@ -658,7 +661,8 @@ export class World {
   }
 
   /** Show the dropship at a place, or remove it. */
-  setDropship(at: Craft | null, dt = 0): void {
+  setDropship(at: Craft | null, dt = 0, held = false): void {
+    this.lean = at && held ? at : null;
     if (!at) {
       if (this.dropship) this.scene.remove(this.dropship.root);
       return;

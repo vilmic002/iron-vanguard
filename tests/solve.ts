@@ -23,9 +23,12 @@ export const dustline: Solve = {
   'the keep': unlock('keep'),
 };
 
-/** The pilot cuts the lines and copies the codes by itself; the rest of the way it only has to walk. */
+/** Somebody who sneaks has the engineers switch off two of the relays before anybody hears a shot. The pilot cannot sneak, so it takes the third by force, and all five stations too. */
 export const deadair: Solve = {
-  'control tower': () => undefined,
+  'three relays': (b) => ['town', 'crest'].forEach((id) => {
+    const s = b.site(id);
+    Object.assign(s, { worked: s.time, done: true });
+  }),
 };
 
 export const highwater: Solve = {

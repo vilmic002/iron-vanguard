@@ -27,7 +27,9 @@ export const REPORTS = [0.4, 0.85, 1.3, 1.75, 2.2] as const;
 export const LOCKED = 2.75;
 /** How far the head of a mech without power hangs, in radians. */
 const BOW = (10 * Math.PI) / 180;
-const HANG = 5;
+/** From the middle of the ship down to the frame that holds the mech; antennas and missile racks stick out `RACK` above the mech's nominal height. */
+export const HANG = 9.5;
+export const RACK = 1.5;
 
 function above(arena: Arena, x: number, z: number, h: number): Vec3 {
   let y = arena.terrain.height(x, z) + h;
@@ -69,17 +71,18 @@ export interface Craft extends Vec3 {
   open: number;
   cruise: number;
 }
-export type Scene = Shot & { mech: Vec3 | null; ship: Craft | null; /** The jets of the mech brake its fall. */ burn: boolean };
+export type Scene = Shot & { mech: Vec3 | null; ship: Craft | null; /** While it hangs on the ship, the mech leans the way the ship does. */ held: boolean; /** The jets of the mech brake its fall. */ burn: boolean };
 
 /** Where the ship is, `t` seconds from the start of the drop (negative on the way there), and how high the mech is above the landing place. */
-function craft(arena: Arena, m: MissionDef, way: Arrival, height: number, t: number): { ship: Craft; mech: Vec3 } {
+function craft(arena: Arena, m: MissionDef, way: Arrival, height: number, t: number): { ship: Craft; mech: Vec3; held: boolean } {
   const { x, z } = m.start;
   const ground = arena.terrain.height(x, z);
   const [s, c] = [Math.sin(m.heading), Math.cos(m.heading)];
   const release = LETS_GO[way];
   const before = Math.max(0, release - t);
   const after = Math.max(0, t - release);
-  const hover = height + 11;
+  const length = HANG + RACK + height;
+  const hover = length + 6;
   // Metres ahead of the landing place, to its right, and above it
   let [ahead, aside, high] = [0, 0, hover];
   let [tilt, roll, yaw, cruise] = [0, 0, 0, 0];
@@ -109,7 +112,7 @@ function craft(arena: Arena, m: MissionDef, way: Arrival, height: number, t: num
     cruise = clamp((before - 3) / 3, 0, 1) + clamp(after / 3, 0, 1);
   } else {
     [ahead, high] = [(t - release) * 20 - 4, 205 - 2.5 * after + 1.2 * after * after];
-    roll = 0.05 * Math.sin(t * 1.3);
+    roll = 0.05 * Math.sin(t * 1.3) * clamp(before, 0, 1);
     cruise = 0.75;
   }
   const at = { x: x - s * ahead + c * aside, z: z - c * ahead - s * aside };
@@ -117,13 +120,18 @@ function craft(arena: Arena, m: MissionDef, way: Arrival, height: number, t: num
   const clear = before > 1 ? above(arena, at.x, at.z, 26).y : -Infinity;
   const y = Math.max(ground + high, clear);
   const ship = { ...at, y, tilt, roll, yaw: m.heading + yaw, open: clamp(after / 0.25, 0, 1), cruise: clamp(cruise, 0, 1) };
-  // The clamps hold it 5 m below the middle of the ship.
-  if (before > 0) return { ship, mech: { x: at.x, z: at.z, y: Math.max(way === 'hover' ? 0 : -999, y - ground - height - HANG) } };
+  // The frame below the belly holds it, so it turns and leans with the ship as if both were one piece.
+  if (before > 0) {
+    const [side, down] = [Math.sin(roll) * length, Math.cos(roll) * length];
+    const back = -down * Math.sin(tilt);
+    const [sy, cy] = [Math.sin(ship.yaw), Math.cos(ship.yaw)];
+    return { ship, held: true, mech: { x: at.x + side * cy + back * sy, y: y - ground - down * Math.cos(tilt), z: at.z - side * sy + back * cy } };
+  }
   const k = clamp(after / (TOUCHDOWN - release), 0, 1);
-  const from = way === 'high' ? 205 - height - HANG : hover - height - HANG;
+  const from = (way === 'high' ? 205 : hover) - length;
   const drift = (way === 'pass' ? -12 : way === 'high' ? -4 : 0) * (1 - k);
   // Falling free it lands with all its weight; from high above the jets catch it.
-  return { ship, mech: { x: x - s * drift, z: z - c * drift, y: from * (way === 'high' ? 1 - (1.6 * k - 0.6 * k ** 3) : 1 - k * k) } };
+  return { ship, held: false, mech: { x: x - s * drift, z: z - c * drift, y: from * (way === 'high' ? 1 - (1.6 * k - 0.6 * k ** 3) : 1 - k * k) } };
 }
 
 /** The camera on the ground in front of the landing place, which slowly moves aside */
@@ -140,12 +148,12 @@ function landing(arena: Arena, m: MissionDef, height: number, t: number, mech: n
 export function arrival(arena: Arena, m: MissionDef, height: number, goal: Vec2 | null, t: number): Scene {
   const way = ARRIVALS[m.id] ?? 'hover';
   const time = t - FLYOVER;
-  if (time < 0 && !RIDES[way]) return { ...flyover(arena, m, goal, t), mech: null, ship: null, burn: false };
-  const { ship, mech } = craft(arena, m, way, height, time);
+  if (time < 0 && !RIDES[way]) return { ...flyover(arena, m, goal, t), mech: null, ship: null, held: false, burn: false };
+  const { ship, mech, held } = craft(arena, m, way, height, time);
   const ground = arena.terrain.height(m.start.x, m.start.z);
   const scene = (shot: Shot): Scene => {
     const { eye } = shot;
-    return { ...shot, eye: { ...eye, y: Math.max(eye.y, arena.terrain.height(eye.x, eye.z) + 1.8) }, mech, ship, burn: way === 'high' && time > 1.5 && time < TOUCHDOWN };
+    return { ...shot, eye: { ...eye, y: Math.max(eye.y, arena.terrain.height(eye.x, eye.z) + 1.8) }, mech, ship, held, burn: way === 'high' && time > 1.5 && time < TOUCHDOWN };
   };
   /** A place beside the ship: to its right, above it and ahead of it */
   const beside = (right: number, up: number, ahead: number): Vec3 => {
@@ -163,7 +171,7 @@ export function arrival(arena: Arena, m: MissionDef, height: number, goal: Vec2 
       const eye = { x: m.start.x - Math.sin(m.heading + 0.42) * 40, z: m.start.z - Math.cos(m.heading + 0.42) * 40 };
       return scene({ eye: { ...eye, y: arena.terrain.height(eye.x, eye.z) + 2.6 }, look: { x: ship.x, y: ship.y - 5, z: ship.z }, fov: 44 });
     }
-    if (time < 2.72) return scene({ eye: beside(-15, -10.5, 15), look: { x: mech.x, y: ground + mech.y + height * 0.72, z: mech.z }, fov: 56 });
+    if (time < 2.72) return scene({ eye: beside(-17, -14, 17), look: { x: mech.x, y: ground + mech.y + height * 0.72, z: mech.z }, fov: 56 });
     return scene(landing(arena, m, height, time, mech.y, -0.95, -0.3, height * 2.3));
   }
   if (way === 'spiral' && time < 2.25) {
@@ -172,7 +180,7 @@ export function arrival(arena: Arena, m: MissionDef, height: number, goal: Vec2 
   }
   if (way === 'spiral') return scene(landing(arena, m, height, time, mech.y, 1.25, 0.2, height * 2.7));
   if (way === 'high') {
-    if (time < 1.9) return scene({ eye: beside(5, -2, -13), look: { x: mech.x, y: ground + mech.y + height * 0.4, z: mech.z }, fov: 62 });
+    if (time < 1.9) return scene({ eye: beside(13, -9, -12), look: { x: mech.x, y: ground + mech.y + height * 0.4, z: mech.z }, fov: 62 });
     const shot = landing(arena, m, height, time, mech.y, -0.5, 0.35, height * 2.2);
     return scene({ ...shot, look: { ...shot.look, y: ground + height * 0.62 + mech.y } });
   }

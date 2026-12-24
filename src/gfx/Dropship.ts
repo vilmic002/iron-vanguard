@@ -1,6 +1,6 @@
 import { Color, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Vector3 } from 'three';
 import type { Vec3 } from '../sim/vec';
-import type { Craft } from './cinema';
+import { HANG, type Craft } from './cinema';
 import { ShapeBuilder } from './shapes';
 import { armorSurface } from './textures';
 
@@ -8,7 +8,7 @@ import { armorSurface } from './textures';
 const PODS = [[-13.4, 1.2, -7.5, 0.86], [13.4, 1.2, -7.5, 0.86], [-15.6, 2.6, 9.5, 1.12], [15.6, 2.6, 9.5, 1.12]] as const;
 const [HULL, SECOND, DARK, METAL, STRIPE] = [0x7c8288, 0x4a5058, 0x26292c, 0x646a6e, 0xb8742c];
 
-/** Transport that brings the mech to the battlefield; about 44 m long, nose to -Z. Its engine pods turn from lift to flight, and two arms hold the load. */
+/** Transport that brings the mech to the battlefield; about 44 m long, nose to -Z. Its engine pods turn from lift to flight, and a frame below the belly holds the load. */
 export class Dropship {
   readonly root = new Group();
   private readonly pods: Group[] = [];
@@ -56,10 +56,15 @@ export class Dropship {
     g.box(0.4, 0.3, 0.4, [0, -4, -6], { color: 0xff3018 });
     add(this.root, b, g);
 
+    // The frame that holds the load by its back. Nothing of it reaches lower than HANG, so the mech can drop straight out of it.
+    const frame = new ShapeBuilder(5).box(5.2, 0.7, 4.4, [0, -HANG + 0.45, 0], { color: SECOND, bevel: 0.15 }).box(6.4, 0.45, 1, [0, -HANG + 0.95, 0], { color: STRIPE, bevel: 0.1 });
+    for (const x of [-1, 1]) for (const z of [-1, 1]) frame.box(0.42, HANG - 4.6, 0.42, [x * 2.35, -(HANG + 4) / 2 + 0.6, z * 2.6], { color: METAL, rot: [z * -0.14, 0, x * 0.05] });
+    add(this.root, frame, new ShapeBuilder().box(0.5, 0.3, 0.5, [-3, -HANG + 1.3, 0], { color: 0xffb040 }).box(0.5, 0.3, 0.5, [3, -HANG + 1.3, 0], { color: 0xffb040 }));
+    // Two clamps that swing up when they let go
     for (const s of [-1, 1]) {
       const arm = new Group();
-      arm.position.set(s * 3, -3.6, 0);
-      add(arm, new ShapeBuilder(5).box(0.9, 3.4, 1.8, [s * 0.5, -1.5, 0], { color: METAL, rot: [0, 0, s * 0.3], bevel: 0.15 }).box(0.8, 3, 1.5, [s * 0.6, -4, 0], { color: SECOND, rot: [0, 0, s * -0.22], bevel: 0.15 }).box(2, 0.8, 2.6, [s * -0.2, -5.4, 0], { color: STRIPE, bevel: 0.2 }).cylinder(0.25, 3.2, [s * 1.1, -2.2, 0.9], { color: 0xb8c0c4, sides: 8 }));
+      arm.position.set(s * 2.9, -HANG + 0.7, 0);
+      add(arm, new ShapeBuilder(5).box(1.5, 0.5, 2.4, [s * 0.75, 0, 0], { color: METAL, bevel: 0.12 }).box(0.45, 0.8, 2.4, [s * 1.4, -0.2, 0], { color: STRIPE, bevel: 0.12 }));
       this.arms.push(arm);
       this.root.add(arm);
     }
@@ -80,7 +85,7 @@ export class Dropship {
     this.root.position.set(at.x, at.y, at.z);
     this.root.rotation.set(at.tilt, at.yaw, at.roll, 'YXZ');
     for (const [i, pod] of this.pods.entries()) pod.rotation.x = -at.cruise * 1.25 - at.tilt * 0.5 + (i % 2 ? 1 : -1) * at.roll * 0.3;
-    for (const [i, arm] of this.arms.entries()) arm.rotation.z = (i ? 1 : -1) * at.open * 0.75;
+    for (const [i, arm] of this.arms.entries()) arm.rotation.z = (i ? 1 : -1) * at.open * 1.25;
     this.root.updateMatrixWorld(true);
   }
 
