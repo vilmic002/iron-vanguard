@@ -1,6 +1,6 @@
 # Hlásenia z hrania
 
-Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn. Pokyn na hlásenia 1 až 16 prišiel 24. 12. 2026. Text pod stavom je pôvodný rozbor pred opravou. Hlásenia 17 až 24 na pokyn čakajú.
+Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn. Pokyn na hlásenia 1 až 16 prišiel 24. 12. 2026. Text pod stavom je pôvodný rozbor pred opravou. Hlásenia 17 až 25 na pokyn čakajú.
 
 ## 1. Dust Line: tím je na palube, ale postavičky stoja na mape
 
@@ -526,6 +526,19 @@ Návrh:
 Riziko: slabšie opravy samy urobia misiu dlhšou a opatrnejšou, nie napínavejšou, ak nepriatelia ďalej ubližujú na 20 %. Preto spolu s hlásením 21 a až potom merať, či sa misia dá dohrať. Automatický pilot v testoch státie s tímom využíva (`tests/helpers.ts`).
 
 Patrí do oblasti mechaník (`crew.ts`) a kampane (`mend`).
+
+## 25. Opravárenský panel sa nedá nájsť
+
+Stav: zapísané, čaká na pokyn. Hlásené 25. 12. 2026 v kráteri v Dead Air, počas útokov.
+
+Príčina: panel je pult vysoký 4,4 m, 58 m západne od riadiacej veže. Rádio o ňom povie raz, ale displej, mapa ani zoznam úloh ho neukazujú (`panels` v `src/sim/battle.ts` sa v `src/ui` nikde nepoužíva). Druhý taký je v parnej elektrárni. Pult má len 60 bodov výdrže, takže v boji môže padnúť a hra to nepovie.
+
+Návrh:
+- Kým panel funguje, zelená značka `REPAIR BAY 58 m` na displeji aj na mape. Po použití alebo zničení zmizne.
+- Pri paneli text, že sa mech opravuje, a po zničení `REPAIR BAY LOST`.
+- Väčšia a svietiaca stavba, do ktorej sa mech postaví, namiesto malého pultu. Tým by názov zodpovedal tomu, čo hráč hľadá.
+
+Pri znižovaní opráv podľa hlásenia 24 sú viditeľné panely podmienkou.
 
 ## Zhodnotenie misie, 23. 12. 2026
 
