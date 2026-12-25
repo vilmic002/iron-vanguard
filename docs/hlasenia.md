@@ -1,6 +1,6 @@
 # Hlásenia z hrania
 
-Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn. Pokyn na hlásenia 1 až 16 prišiel 24. 12. 2026. Text pod stavom je pôvodný rozbor pred opravou. Hlásenia 17 a 18 na pokyn čakajú.
+Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn. Pokyn na hlásenia 1 až 16 prišiel 24. 12. 2026. Text pod stavom je pôvodný rozbor pred opravou. Hlásenia 17 až 19 na pokyn čakajú.
 
 ## 1. Dust Line: tím je na palube, ale postavičky stoja na mape
 
@@ -379,6 +379,35 @@ Pôvodný návrh agenta, používateľ dal prednosť priraďovaniu: jedna vec na
 Cena: štít či opravy už nebudú na jedno tlačidlo, kým je vybrané niečo iné. Čas pri otvorenom kruhu beží na pätinu, takže strata je malá.
 
 Druhá možnosť: Y podržať bude vždy zariadenie z prvého miesta v dielni, natrvalo a s nápisom `Y` pri tom mieste, a v kruhu nebude. Zachová rýchly štít, ale treba si pamätať dve miesta.
+
+## 19. Shock pulse akoby nič nerobil
+
+Stav: zapísané, čaká na pokyn. Hlásené 25. 12. 2026: po použití sa na autách okolo hráča nič nestalo.
+
+Overené simuláciou (nepriateľ 60 m od Condora): pulz zasiahne všetky typy a vypne ich, ale nakrátko a skoro neviditeľne.
+
+| | Vypnuté | Zastaví |
+| --- | --- | --- |
+| vozidlá, vrtuľník, veže | 3,7 s | po 0,6 až 1,5 s |
+| mechy | 4,1 až 4,8 s | do 0,8 s |
+
+Dve Scout car, tank a Missile carrier ubrali hráčovi za 8 s 26 % stavu bez pulzu a 18 % s pulzom.
+
+Príčina:
+- Vypnutie je naplnené teplo (`shock` a `cool` v `src/sim/battle.ts`), trvá teda, kým stroj vychladne. Dĺžku pre pulz nikto neurčil.
+- Vozidlo to na sebe neukáže: skrčenie vypnutého stroja (`slump`) má v `src/gfx/UnitModel.ts` len mech. Pri vozidle vyletí jeden obláčik dymu.
+- `SHUT DOWN` je len na obrazovke vybraného cieľa.
+- Pulz označí za ostražitých aj stroje, ktoré o hráčovi nevedeli.
+- Dosah je 95 m a nikde sa neukazuje. Pechotu nezasiahne.
+
+Neoverené: či sa v tej chvíli pulz naozaj spustil. Podržané Y mohlo podľa hlásenia 18 použiť iné zariadenie, alebo boli autá ďalej než 95 m.
+
+Návrh:
+- Vozidlá, vrtuľníky a veže vypne na 8 s, mechy na 5 s. Overiť, či to neoslabí ťažké misie, pulz majú aj piloti v čate.
+- Po celý čas na vypnutom stroji iskry a výboje, zhasnuté svetlá, sklonená hlaveň.
+- Značka `SHUT DOWN` nad každým zasiahnutým strojom, nielen nad vybraným.
+- Po použití správa, koľko strojov vypol, alebo že v dosahu nikto nebol.
+- Vlna sa rozbehne presne po skutočný dosah.
 
 ## Zhodnotenie misie, 23. 12. 2026
 
