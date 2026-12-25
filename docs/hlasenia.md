@@ -1,6 +1,6 @@
 # Hlásenia z hrania
 
-Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn. Pokyn na hlásenia 1 až 16 prišiel 24. 12. 2026. Text pod stavom je pôvodný rozbor pred opravou. Hlásenia 17 až 19 na pokyn čakajú.
+Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn. Pokyn na hlásenia 1 až 16 prišiel 24. 12. 2026. Text pod stavom je pôvodný rozbor pred opravou. Hlásenia 17 až 20 na pokyn čakajú.
 
 ## 1. Dust Line: tím je na palube, ale postavičky stoja na mape
 
@@ -408,6 +408,19 @@ Návrh:
 - Značka `SHUT DOWN` nad každým zasiahnutým strojom, nielen nad vybraným.
 - Po použití správa, koľko strojov vypol, alebo že v dosahu nikto nebol.
 - Vlna sa rozbehne presne po skutočný dosah.
+
+## 20. Hra nevysvetlí, čo robí Searchlight tower
+
+Stav: zapísané, čaká na pokyn. Hlásené 25. 12. 2026 otázkou, či veža vôbec niečo robí a či súvisí s viditeľnosťou.
+
+Ako to funguje (`src/sim/sweep.ts`, overené simuláciou): kto je vo svetle pol sekundy, uvidí `IN THE LIGHT` a stráže do 210 m idú hľadať na to miesto; strážca vo vzdialenosti 180 m začal po 0,8 s. Bojovať začnú, až keď hráča sami uvidia. Maskovanie pred svetlom chráni, plíženie nie. Pomôže aj prekážka medzi lampou a mechom, zničenie veže (60 bodov) a v Dead Air odpojenie vedenia k jej vysielaču.
+
+Príčina: jediné, čo hráč dostane, je nápis `IN THE LIGHT`. Čo z neho vyplýva a ako sa brániť, nepovie zadanie, rádio ani denník misie.
+
+Návrh:
+- Nápis zmeniť na `IN THE LIGHT: GUARDS ARE COMING`.
+- Pri prvej veži jedna veta v rádiu: svetlo privolá stráže, veža sa dá zostreliť alebo pripraviť o prúd. Nová hláška patrí do `tests/unrecorded.json`, kým sa nenahrá.
+- Platí pre Dead Air aj Three Candles.
 
 ## Zhodnotenie misie, 23. 12. 2026
 
