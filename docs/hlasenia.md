@@ -334,7 +334,7 @@ Návrh:
 
 ## 18. Zariadenia sú raz na Y, raz na D-pade, raz na oboch
 
-Stav: zapísané, čaká na rozhodnutie. Hlásené 25. 12. 2026: to, čo sa vyberie cez RB, sa niekedy objaví na podržanom Y aj na D-pade, inokedy len na jednom z nich, a hráč nevie prečo.
+Stav: rieši sa návrh, do kódu zatiaľ nič (používateľ to chce premyslieť neskôr). Hlásené 25. 12. 2026: to, čo sa vyberie cez RB, sa niekedy objaví na podržanom Y aj na D-pade, inokedy len na jednom z nich, a hráč nevie prečo.
 
 Príčina: nie je to náhodné, ale platia naraz štyri pravidlá a hra ich nikde nevysvetlí.
 
@@ -351,7 +351,26 @@ Príčina: nie je to náhodné, ale platia naraz štyri pravidlá a hra ich nikd
 - Kruh ukazuje iba `USE IT WITH D-PAD ↓`, o Y nehovorí. Y je na obrazovke zbraní, D-pad na inej.
 - Na D-pade ↑ (označenie, scan) sa zo zariadení neobjaví nič.
 
-Návrh: jedna vec na jednom mieste.
+Želanie používateľa z 25. 12. 2026: tlačidlá si priradí sám. Kým drží otvorený kruh, ukáže na vec a stlačí tlačidlo, na ktorom ju chce mať (D-pad alebo Y). Niektoré veci ostanú pevné, ako príklad uviedol scan a lano. O ostatných ešte rozhodnuté nie je.
+
+Podklad na to rozhodnutie, návrh agenta:
+
+| Miesto | Čo tam je | Pevné? |
+| --- | --- | --- |
+| D-pad ↑ | označenie, podržať scan | áno |
+| D-pad → | svetlice, podržať špeciálna funkcia mecha | áno |
+| D-pad ← | velenie alebo tím, podržať chladenie | áno |
+| D-pad ↓ podržať | lano | áno |
+| D-pad ↓ krátko | čo si hráč priradí, na začiatku plíženie | nie |
+| Y podržať | čo si hráč priradí, na začiatku prvé zariadenie | nie |
+
+- Priradiť sa dá plíženie, svetlomet, strelivo, podpora a zariadenia. Keďže každé voľné tlačidlo má len jedno voľné miesto, v kruhu stačí stlačiť ↓ alebo Y a netreba rozlišovať krátke a dlhé stlačenie.
+- Čo priradené nie je, použije sa rovno z kruhu: ukázať a stlačiť A. Pustenie RB bez stlačenia nezmení nič.
+- Tá istá vec nemôže byť na oboch miestach; priradenie na druhé ju z prvého presunie.
+- Priradenie si hra pamätá pre každý mech a kruh pri veci ukáže, na ktorom tlačidle je.
+- Otvorené: keď sady zbraní prepína Y, je na podržanom Y samotný kruh a ostane len jedno voľné miesto.
+
+Pôvodný návrh agenta, používateľ dal prednosť priraďovaniu: jedna vec na jednom mieste.
 - V kruhu sa vyberá a D-pad ↓ vybrané použije. Nič iné výber nemení.
 - Podržané Y a podržaný D-pad ↓ prestanú zariadenia a podporu spúšťať a ostanú voľné.
 - `BARRAGE` ostane len na D-pade →, kde má špeciálnu funkciu každý mech.
