@@ -422,6 +422,15 @@ Návrh:
 - Pri prvej veži jedna veta v rádiu: svetlo privolá stráže, veža sa dá zostreliť alebo pripraviť o prúd. Nová hláška patrí do `tests/unrecorded.json`, kým sa nenahrá.
 - Platí pre Dead Air aj Three Candles.
 
+Doplnené v ten istý deň: vežu nemožno strhnúť lanom, hoci to hráč čaká.
+
+Príčina: zhodiť sa dajú len budovy zo zoznamu `LOOSE` v `src/sim/hook.ts` (komín, žeriavy, vysielacia a vrtná veža). Stavby z Verdigrisu doň nikto nepridal, svetlomet je pre lano obyčajná stena. Má pritom 46 m na výšku pri šírke 7 m.
+
+Návrh:
+- Pridať `sweeper` do `LOOSE`, displej potom ukáže `PULL DOWN`. Hlava so svetlom sa kreslí osobitne (`Machines.ts`), musí padať s vežou a svetlo zhasnúť.
+- Rovnako zvážiť stožiar vedenia (`pylon`, 42 × 6 m) a strážnu vežu (`watch`, 19 × 9 m), aby pravidlo platilo pre všetko vysoké a úzke. Pri stožiari najprv overiť, čo jeho pád urobí s úlohou odpojiť vedenia.
+- Pád je hlučný a privolá stráže. Dať to na výber ako rýchle, nie tiché riešenie.
+
 ## Zhodnotenie misie, 23. 12. 2026
 
 Verzia 4.0, iPhone, Normal. Dust Line s Nightjarom: výhra za 37:00, 44 strojov, 65 vojakov, stav mecha 85 %. Crucible s Condorom: výhra za 10:21, 23 strojov, 47 vojakov, stav 99 % (medzi etapami sa pancier opravuje).
