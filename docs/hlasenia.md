@@ -1,6 +1,6 @@
 # Hlásenia z hrania
 
-Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn. Pokyn na hlásenia 1 až 16 prišiel 24. 12. 2026. Text pod stavom je pôvodný rozbor pred opravou. Hlásenia 17 až 20 na pokyn čakajú.
+Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn. Pokyn na hlásenia 1 až 16 prišiel 24. 12. 2026. Text pod stavom je pôvodný rozbor pred opravou. Hlásenia 17 až 21 na pokyn čakajú.
 
 ## 1. Dust Line: tím je na palube, ale postavičky stoja na mape
 
@@ -430,6 +430,37 @@ Návrh:
 - Pridať `sweeper` do `LOOSE`, displej potom ukáže `PULL DOWN`. Hlava so svetlom sa kreslí osobitne (`Machines.ts`), musí padať s vežou a svetlo zhasnúť.
 - Rovnako zvážiť stožiar vedenia (`pylon`, 42 × 6 m) a strážnu vežu (`watch`, 19 × 9 m), aby pravidlo platilo pre všetko vysoké a úzke. Pri stožiari najprv overiť, čo jeho pád urobí s úlohou odpojiť vedenia.
 - Pád je hlučný a privolá stráže. Dať to na výber ako rýchle, nie tiché riešenie.
+
+## 21. Dead Air: nie je jasné, či ísť ticho alebo nahlas, a na výbere nezáleží
+
+Stav: zapísané, čaká na rozhodnutie. Hlásené 25. 12. 2026. Používateľ chodí od stanovišťa k stanovišťu, všetkých zničí, všetko stíchne a ide ďalej. Posily neprichádzajú, žiadnu sankciu necíti a nepriatelia sa dajú zabiť tak ľahko, že mu nerobia problém. Heslo z úvodnej obrazovky sa v misii neprejaví.
+
+Overené simuláciou (Colossus pri stanovišti, všetci do 330 m zničení po danom čase od prvého zbadania):
+
+| | Poplach | Posily |
+| --- | --- | --- |
+| zničení do 3 s | nie | žiadne |
+| zničení po 5 s a neskôr | áno | prvý raz Gunship a Scout car, najviac tri skupiny za misiu |
+| relé umlčané, boj 10 aj 25 s | áno | žiadne |
+
+Príčina:
+- Poplach vznikne, až keď niekto hráča vidí vyše 5 s (`stepStealth` v `src/sim/battle.ts`). Kto stanovište zničí rýchlejšie, ostane pre hru neviditeľný.
+- Zničené stanovište nikomu nechýba. Pozrieť sa idú len po páde stožiara relé, najviac dvaja (`listen` v `src/sim/deadair.ts`).
+- Po umlčaní troch relé už posily neprídu vôbec (`hunt` platí len pri `mute.size < 3`), teda pri všetkých piatich napájacích staniciach. Je to zamýšľaná odmena za relé, ale oznámi ju jedna veta v rádiu. Hráč ju nemá s čím porovnať.
+- Ticho sa oplatí len pre bonus v prvej etape. Na posledný boj o kráter nemá predošlý postup žiadny vplyv.
+- Zadanie misie hlučnú cestu nespomenie a tichú len pri ženistoch.
+- Nepriatelia majú na Normal silu 0,4 a misia ju ešte násobí polovicou (`ease: 0.5`), ubližujú teda na 20 %. Nastavené to bolo podľa automatického pilota, človek hrá lepšie. Na akej obtiažnosti používateľ hral, nie je známe.
+
+Odporúčanie: nechať obe cesty, ale každej dať viditeľný následok.
+- **Kráter vie o hráčovi.** Každý poplach zvýši pripravenosť krátera o stupeň (0 až 3), aj po umlčaní relé, ak sa odtiaľ niekto stihne ozvať. Vyšší stupeň znamená viac strojov v posledných troch útokoch a kratší čas medzi nimi. Stupeň vidno pri úlohách.
+- **Stanovište, ktoré sa neozve, chýba.** Kým funguje relé, stanovištia sa pravidelne hlásia. Po zničení celého stanovišťa príde asi po 90 s hliadka. Umlčané relé tomu zabránia, takže majú citeľný zmysel.
+- **Hra povie, ako to dopadlo.** Po vyčistení miesta `NOBODY HEARD` alebo `ALARM: CRATER 1/3` a krátka veta v rádiu.
+- **Zadanie pomenuje obe cesty.** Napríklad: ticho trvá dlhšie a kráter bude spať, nahlas je to rýchle, ale budú pripravení.
+- **Sila a odolnosť sú dve veci.** `ease` mení len poškodenie, ktoré nepriatelia robia: zvýšiť na asi 0,8. Výdrž je pevná pre všetky misie: Scout car má spolu 8 bodov, tank 23, veľký laser dá jedným zásahom 14. Preto stanovištiam pridať pancier alebo Shield carrier, skôr než počet strojov. Vzorom je Timberline na Hard.
+
+Poradie: najprv následky a hlásenia, až potom sila. Pri slabých nepriateľoch však sankcia nebude citeľná, preto oboje patrí do jednej skúšobnej verzie.
+
+Patrí do oblasti kampane (`deadair.ts`). To isté treba preveriť v ďalších troch misiách na Verdigrise; Three Candles už následok má, poplach tam zrýchľuje hodiny.
 
 ## Zhodnotenie misie, 23. 12. 2026
 
