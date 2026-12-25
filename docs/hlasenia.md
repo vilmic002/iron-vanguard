@@ -1,6 +1,6 @@
 # Hlásenia z hrania
 
-Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn. Pokyn na hlásenia 1 až 16 prišiel 24. 12. 2026. Text pod stavom je pôvodný rozbor pred opravou. Hlásenia 17 až 21 na pokyn čakajú.
+Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn. Pokyn na hlásenia 1 až 16 prišiel 24. 12. 2026. Text pod stavom je pôvodný rozbor pred opravou. Hlásenia 17 až 22 na pokyn čakajú.
 
 ## 1. Dust Line: tím je na palube, ale postavičky stoja na mape
 
@@ -461,6 +461,27 @@ Odporúčanie: nechať obe cesty, ale každej dať viditeľný následok.
 Poradie: najprv následky a hlásenia, až potom sila. Pri slabých nepriateľoch však sankcia nebude citeľná, preto oboje patrí do jednej skúšobnej verzie.
 
 Patrí do oblasti kampane (`deadair.ts`). To isté treba preveriť v ďalších troch misiách na Verdigrise; Three Candles už následok má, poplach tam zrýchľuje hodiny.
+
+## 22. Condor pri stene: raz píše CLIMB, raz nie, a nešplhá
+
+Stav: zapísané, čaká na pokyn. Hlásené 25. 12. 2026 pri stene Bastionu.
+
+Ako to je: `CLIMB` neznamená šplhanie rukami, je to ponuka lana (`offer` v `src/sim/hook.ts`). Rukami lezú len mechy do 50 t (`gripOf` v `src/sim/climb.ts`), Condor má 70 t. Tlačenie do steny mu nerobí nič a hra mu to nepovie.
+
+Ponuka sa ukáže, len keď je v kruhu vybraté lano, je nabité (3,5 s) a stena je do 130 m. Čo sa ukáže, závisí od výšky, na ktorú sa mieri. Overené simuláciou, Condor a Bastion vysoký 27 m:
+
+| Mieri na výšku | Zo 40 m | Z 12 m | Zo 4 m |
+| --- | --- | --- | --- |
+| do 9 m | nič | nič | nič |
+| 11 až 20 m | `HANG` | `HANG` do 14 m, vyššie nedomieri | nedomieri |
+| od 21 m | `CLIMB`, hore za 6 s | nedomieri | nedomieri |
+
+Príčina: Condor zdvihne hlavne najviac o 30°, takže zblízka na hornú hranu nedomieri. Čím je bližšie k stene, tým skôr nápis zmizne, hoci hráč čaká opak. Na Bastion treba odstúpiť asi na 25 m.
+
+Návrh:
+- Ponuky lana odlíšiť od šplhania: `CABLE ↓: PULL UP` namiesto `CLIMB` a `CABLE ↓: HANG` namiesto `HANG`.
+- Keď ťažký mech tlačí do steny: `TOO HEAVY TO CLIMB: USE THE CABLE`.
+- Keď je vybraté lano a mech stojí pri stene, na ktorej hranu nedomieri: `STEP BACK FOR THE CABLE`.
 
 ## Zhodnotenie misie, 23. 12. 2026
 
