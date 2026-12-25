@@ -529,7 +529,7 @@ Patrí do oblasti mechaník (`crew.ts`) a kampane (`mend`).
 
 ## 25. Opravárenský panel sa nedá nájsť
 
-Stav: zapísané, čaká na pokyn. Hlásené 25. 12. 2026 v kráteri v Dead Air, počas útokov.
+Stav: zapísané, čaká na pokyn. Hlásené 25. 12. 2026 v kráteri v Dead Air, počas útokov. Používateľ v tomto boji prehral a nenájdený panel označil za prvý problém.
 
 Príčina: panel je pult vysoký 4,4 m, 58 m západne od riadiacej veže. Rádio o ňom povie raz, ale displej, mapa ani zoznam úloh ho neukazujú (`panels` v `src/sim/battle.ts` sa v `src/ui` nikde nepoužíva). Druhý taký je v parnej elektrárni. Pult má len 60 bodov výdrže, takže v boji môže padnúť a hra to nepovie.
 
