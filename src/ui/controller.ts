@@ -8,10 +8,10 @@ type Label = readonly [y: number, key: string, tap: string, hold: string, wireX:
 const LEFT: Label[] = [
   [16, 'LT', 'no weapon', '', 306, 42], [44, 'LB', 'no weapon', '', 306, 66], [76, 'Left stick', 'walk and turn the legs', '', 312, 118],
   [106, 'L3', 'sniper mode 4× / 8×', 'hold: cruise control', 312, 128], [134, 'D-pad ↑', 'mark a target', 'hold: scan', 354, 150], [156, 'D-pad ←', 'command your units', 'hold: coolant', 338, 167],
-  [178, 'D-pad ↓', 'use the chosen tool', 'hold: support', 354, 184], [200, 'D-pad →', 'flares', 'hold: special', 374, 171], [222, 'View', 'night vision / thermal', 'hold: map', 368, 104],
+  [178, 'D-pad ↓', 'the tool you put there', 'hold: cable', 354, 184], [200, 'D-pad →', 'flares', 'hold: special', 374, 171], [222, 'View', 'night vision / thermal', 'hold: map', 368, 104],
 ];
 const RIGHT: Label[] = [
-  [16, 'RT', 'no weapon', '', 494, 42], [44, 'RB', 'other weapon set', 'hold: tool wheel', 494, 66], [72, 'Y', 'cockpit / outside view', 'hold: equipment', 488, 96],
+  [16, 'RT', 'no weapon', '', 494, 42], [44, 'RB', 'other weapon set', 'hold: tool wheel', 494, 66], [72, 'Y', 'cockpit / outside view', 'hold: the tool you put there', 488, 96],
   [96, 'B', 'no weapon', '', 510, 117], [120, 'X', 'select target', 'hold: enemy, building', 466, 118], [152, 'A', 'light mechs: jump', 'hold: jump jets', 488, 140],
   [178, 'Right stick', 'aim the torso', 'R3: centre / follow', 448, 172], [210, 'Menu', 'pause', '', 432, 104],
 ];

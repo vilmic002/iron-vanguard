@@ -12,7 +12,7 @@ const KEY_BUTTONS: Record<string, number> = {
   KeyN: Btn.View, Digit1: Btn.Up, Digit2: Btn.Down, Digit3: Btn.Left, Digit4: Btn.Right, KeyQ: Btn.LB, KeyE: Btn.RB,
 };
 /** Keys that act as a long press. */
-const KEY_HOLDS: Record<string, number> = { KeyG: Btn.X, KeyV: Btn.L3, KeyP: Btn.View, KeyB: Btn.Y, KeyR: Btn.Up, KeyH: Btn.Right, KeyY: Btn.R3 };
+const KEY_HOLDS: Record<string, number> = { KeyG: Btn.X, KeyV: Btn.L3, KeyP: Btn.View, KeyB: Btn.Y, KeyR: Btn.Up, KeyO: Btn.Down, KeyH: Btn.Right, KeyY: Btn.R3 };
 const HOLD = 420;
 /** X is held to catch a moving target and the tool wheel is needed in a hurry, so they take less. */
 const holdTime = (button: number) => (button === Btn.X ? 230 : button === setButton() ? 260 : HOLD);

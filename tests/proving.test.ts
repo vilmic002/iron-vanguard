@@ -87,9 +87,10 @@ describe('proving ground', () => {
 
   it('the rock: the Colossus learns that it is too heavy', () => {
     const b = visit('kolos');
-    b.tool = 'hook';
     put(b, { x: 0, z: 0 });
     b.player.mech.torsoPitch = 0.1;
+    run(b, NO_INPUT, 0.2);
+    b.hook.use(b);
     run(b, NO_INPUT, 0.2);
     expect(at(b, 'Cable: the rock').state).toBe('done');
   });

@@ -5,6 +5,7 @@ import { defaultLoadout, modernize, playerLoadout, problems, sameKit, type Loado
 import { defaultSets, tidy } from './sets';
 import { parsePresets, type Preset } from './presets';
 import { newSquad, parseSquad, type Member } from './squad';
+import type { Slots } from './tools';
 import { MISSIONS, type MissionDef, type MissionId } from './missions';
 
 export const DIFFICULTIES = [
@@ -29,6 +30,8 @@ export interface Save {
   /** What was decided in the campaign; the last victory in each mission counts */
   choices: Choices;
   difficulty: number;
+  /** Which tools the player has put on the buttons of each mech */
+  slots?: Partial<Record<ChassisId, Slots>>;
 }
 
 /** The first default sets of the Colossus had its cannon only at long range. */

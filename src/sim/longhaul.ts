@@ -85,7 +85,7 @@ const BUILDINGS: BuildingSpec[] = [
   at('watch', 226, -196, { team: 1 }), at('watch', 226, -44, { team: 1 }), at('barracks', 180, -20, { team: 1 }), at('crates', 206, -66), at('rampart', 160, 40, { wide: 0.7, tall: 0.45 }),
   // The old salt works, where nothing has been harvested for years
   at('shelter', WORKS.x, WORKS.z, { turned: true }), at('silo', WORKS.x + 48, WORKS.z - 20), at('silo', WORKS.x + 48, WORKS.z - 2, { tall: 0.9 }), at('silo', WORKS.x + 48, WORKS.z + 16, { tall: 1.1 }), at('works', WORKS.x - 56, WORKS.z + 24, { tall: 0.8 }), at('crane', WORKS.x + 10, WORKS.z - 58), at('ruin', WORKS.x - 40, WORKS.z - 50, { wide: 0.7, tall: 0.5 }),
-  at('wagon', WORKS.x + 80, WORKS.z + 60, { yaw: 0.6 }), at('wagon', WORKS.x + 97, WORKS.z + 36, { yaw: 0.64 }), at('wagon', WORKS.x + 118, WORKS.z + 14, { yaw: 1.1 }), at('console', WORKS.x + 26, WORKS.z + 34, { tag: 'bay:works' }),
+  at('wagon', WORKS.x + 80, WORKS.z + 60, { yaw: 0.6 }), at('wagon', WORKS.x + 97, WORKS.z + 36, { yaw: 0.64 }), at('wagon', WORKS.x + 118, WORKS.z + 14, { yaw: 1.1 }), at('bay', WORKS.x + 26, WORKS.z + 34, { tag: 'bay:works' }),
   // What stands on a plain where nobody lives: pylons without wires, wrecks, and a second harvester that never came home
   ...[0, 1, 2, 3, 4].map((i) => at('pylon', -900 + i * 210, 470 - i * 30, { yaw: 1.4 })),
   at('hull', -40, 640, { yaw: 0.9, wide: 0.7, tall: 0.8 }), at('works', -54, 630, { yaw: 0.9, wide: 0.7, tall: 0.55, top: 48 }),
@@ -330,7 +330,7 @@ function longHaul(): MissionScript {
       for (const [x, z] of [[1230, 470], [1262, 408]] as const) Object.assign(b.addVehicle(0, 'turret', { x, z }).mech, { x, z, y: b.arena.ground(x, z, 999) });
       b.addSquad(0, { x: 1220, z: 446 });
       const console = b.arena.buildings.find((x) => x.tag === 'bay:works')!;
-      b.panels.push({ console, door: 'service', held: 0 });
+      b.panels.push({ console, door: 'service', held: 0, known: true });
       if (b.past.masts === 'listening') for (const u of b.hostiles()) b.contacts.mark(u);
       air = b.past.masts === 'down' ? Infinity : 150;
       sirens = 0;

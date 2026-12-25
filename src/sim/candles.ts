@@ -97,7 +97,7 @@ const BUILDINGS: BuildingSpec[] = [
   ...around(TALLOW.pump, [['cooler', -34, 20, { team: 1 }], ['shed', 30, 26]]), ...around(WICK.pump, [['cooler', 38, -10, { team: 1 }], ['cooler', 44, 16, { team: 1, tall: 0.8 }]]), ...around(TAPER.pump, [['cooler', 34, 14, { team: 1 }], ['shed', -30, 22]]),
   // The rail yard: rows of cars, cranes, sheds
   ...[-110, -78, -46, 60, 92, 124].flatMap((x, i) => [0, 1, 2].filter((k) => (i * 3 + k * 5) % 7 !== 3).map((k) => at('wagon', x + YARD.x, YARD.z - 60 - k * 30, { team: 1, yaw: 0.02 * i, bridge: false }))),
-  at('crane', YARD.x - 20, YARD.z - 60, { yaw: 1.4 }), at('crane', YARD.x + 170, YARD.z - 96, { yaw: 3 }), at('factory', YARD.x + 20, YARD.z + 100, { team: 1 }), at('shelter', YARD.x - 90, YARD.z + 106, { team: 1 }), at('comms', YARD.x + 76, YARD.z + 92, { team: 1, tall: 0.7 }), at('crates', YARD.x + 130, YARD.z + 80), at('console', YARD.x + 20, YARD.z + 124, { tag: 'bay:yard' }),
+  at('crane', YARD.x - 20, YARD.z - 60, { yaw: 1.4 }), at('crane', YARD.x + 170, YARD.z - 96, { yaw: 3 }), at('factory', YARD.x + 20, YARD.z + 100, { team: 1 }), at('shelter', YARD.x - 90, YARD.z + 106, { team: 1 }), at('comms', YARD.x + 76, YARD.z + 92, { team: 1, tall: 0.7 }), at('crates', YARD.x + 130, YARD.z + 80), at('bay', YARD.x + 20, YARD.z + 124, { tag: 'bay:yard' }),
   // On the way there
   at('ruin', 160, 760, { wide: 0.6, tall: 0.4 }), at('ruin', -90, 820, { wide: 0.5, tall: 0.35, turned: true }), at('watch', 100, 556, { team: 1 }), at('barracks', -30, 540, { team: 1 }), at('dome', -420, 700, { wide: 0.5, tall: 0.5 }), at('ruin', 460, 480, { wide: 0.5, tall: 0.4 }), at('ruin', -760, -520, { wide: 0.6, tall: 0.5 }), at('dome', 420, -900, { wide: 0.7, tall: 0.7 }),
   at('rampart', -1092, 296, { wide: 0.7, tall: 0.9, yaw: 0.1 }), at('rampart', -1092, 364, { wide: 0.7, tall: 0.9, yaw: -0.1 }), at('shed', HOME.x + 30, HOME.z + 20),
@@ -407,7 +407,7 @@ function threeCandles(): MissionScript {
       patrol(b, 'heli', [{ x: 260, z: 200 }, { x: 480, z: -420 }, { x: -240, z: -420 }, { x: -330, z: 160 }], 0.3, 'air', 230);
       b.fields.lay(b, { x: -268, z: 182, yaw: 0.79, long: 40, wide: 50 });
       b.fields.lay(b, { x: 312, z: 240, yaw: -0.79, long: 40, wide: 50 });
-      b.panels.push({ console: b.arena.buildings.find((x) => x.tag === 'bay:yard')!, door: 'service', held: 0 });
+      b.panels.push({ console: b.arena.buildings.find((x) => x.tag === 'bay:yard')!, door: 'service', held: 0, known: true });
     },
     update(b, dt, stage) {
       labour(b, dt);

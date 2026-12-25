@@ -30,7 +30,7 @@ const quietly = (...ids: string[]) => (b: Battle) => ids.forEach((id) => {
 });
 export const deadair: Solve = {
   'three relays': quietly('town', 'crest'),
-  'power of the three': quietly('steam', 'fuel', 'yard', 'reactor'),
+  'power of all five': quietly('steam', 'fuel', 'yard', 'reactor'),
   // Holding the crater is tried in deadair.test.ts.
   'Hold the crater': (b) => b.arena.buildings.filter((x) => x.kind === 'transmitter').forEach((x) => b.damageBuilding(x, 1e5)),
 };

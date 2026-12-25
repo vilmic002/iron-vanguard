@@ -276,6 +276,8 @@ export class Machines {
     this.string();
   }
 
+  private readonly felled = new Set<number>();
+
   private part(parts: { metal?: BufferGeometry; glow?: BufferGeometry }, to: Object3D): void {
     if (parts.metal) {
       const mesh = new Mesh(parts.metal, this.metal);
@@ -493,13 +495,19 @@ export class Machines {
     head.visible = m.fall < land + 5;
   }
 
+  /** The cable pulls a tower down. */
+  fell(b: Building): void {
+    this.felled.add(b.id);
+  }
+
   private sweep(l: Beam, time: number, dt: number): void {
     const { b, head, cone, pool } = l;
     l.power = Math.max(0, Math.min(1, l.power + (b.dead || b.idle ? -dt : dt) * 2.5));
     const spot = litSpot(b, time);
     const { terrain } = this.arena;
     const y = terrain.height(spot.x, spot.z);
-    head.visible = !b.dead;
+    // The lamp breaks off when the cable pulls its tower down.
+    head.visible = !b.dead && !b.lying && !this.felled.has(b.id);
     head.rotation.set(-Math.atan2(head.position.y - y, Math.hypot(spot.x - b.x, spot.z - b.z)), Math.atan2(b.x - spot.x, b.z - spot.z), 0, 'YXZ');
     cone.visible = pool.visible = l.power > 0;
     cone.scale.set(1, Math.hypot(head.position.y - y, spot.x - b.x, spot.z - b.z), 1);

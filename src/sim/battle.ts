@@ -8,7 +8,7 @@ import { MAX_SLOPE, covers, type Arena, type Building } from './arena';
 import { CHASE, cameraPose, type CameraMode } from './camera';
 import { SECTION_NAMES, VEHICLES, type ChassisId, type SectionId, type VehicleId } from './chassis';
 import { BARRAGE, BOMBS, BULWARK, DECOY, EMP_RANGE, FLARES, MINES, REPAIR, SMOKE, SPECIALS, SPRINT, SUPPORT, SUPPORT_CHARGES, type SupportId } from './abilities';
-import type { ToolId } from './tools';
+import { usualSlots, type Slots } from './tools';
 import { Contacts, SCAN } from './contacts';
 import { Infantry, standing, type Squad } from './infantry';
 import { CLOAK_START, DEVICES, SHIELD, type DeviceId, type Loadout } from './loadout';
@@ -18,6 +18,7 @@ import {
   type Mount, type Team, type Unit,
 } from './unit';
 import { LEVELS, levelFor, type Tactics } from './tactics';
+import type { Checkpoint } from './checkpoint';
 import { ALERT, startle, sting, witness } from './alert';
 import { footfall, loudness, radarContact, signature, stateOf, suspect, type Radar, type WatchState } from './stealth';
 import { along, bearing, clamp, createRandom, direction, distance2d, towards, type Random, type Vec2, type Vec3, wrapAngle } from './vec';
@@ -134,6 +135,8 @@ export interface Objective {
 export interface MissionScript {
   start(battle: Battle): void;
   update(battle: Battle, dt: number): void;
+  /** Go on from a place that was reached in an earlier attempt */
+  resume?(battle: Battle, from: Checkpoint): void;
 }
 
 /** A control panel: it works while its console stands and the power is on. */
@@ -143,6 +146,8 @@ export interface Panel {
   door: string;
   /** Seconds the player has stood there; negative until he has gone away again */
   held: number;
+  /** The player has been told about it, so the display shows it from anywhere */
+  known?: boolean;
 }
 /** How near one has to stand, and for how long */
 export const PANEL = { reach: 13, time: 1.4, repair: 120 } as const;
@@ -152,6 +157,8 @@ export interface BattleOptions {
   loadout: Loadout;
   start: Vec2;
   heading: number;
+  /** Go on from there instead of the beginning */
+  from?: Checkpoint;
   script: MissionScript;
   /** Damage multiplier of enemy weapons. */
   enemyPower: number;
@@ -263,8 +270,8 @@ export class Battle {
   /** RB switches the sets; without it Y does, and the training teaches that. */
   bumper = true;
   assist: number;
-  /** What the player has chosen on the tool wheel */
-  tool: ToolId = 'sneak';
+  /** What the player has put on the two free buttons */
+  slots: Slots;
   /** Sniper mode: no aim assist, shots go exactly where the player points. */
   precise = false;
   /** Part of the mech under the reticle in sniper mode. */
@@ -293,6 +300,8 @@ export class Battle {
   private seek = 0;
   private following = false;
   private busyArms = 0;
+  /** Seconds that a mech which cannot climb has pushed against a wall; above 1 it has been told */
+  shoved = 0;
   /** Whether the player's mech takes hold of walls and steep slopes by itself; an automatic pilot would only lose its way up there. */
   climbing = true;
   /** Built-in abilities of the player: flares left, readiness 0..1 of scan and special, seconds the special still works. */
@@ -300,6 +309,8 @@ export class Battle {
   /** Mines on the ground; they wait until an enemy comes near. */
   mines: Mine[] = [];
   readonly fields = new Minefields();
+  /** Where the mission can go on after a defeat */
+  checkpoint: Checkpoint | null = null;
   /** What was decided earlier in the campaign, and what this mission adds to it */
   readonly past: Choices;
   readonly decided: Choices = {};
@@ -336,8 +347,11 @@ export class Battle {
     this.player.player = true;
     if (this.player.modules.includes('flares')) this.kit.flares = FLARES.pack;
     this.units.push(this.player);
+    this.slots = usualSlots(this.player);
     this.fauna = new Fauna(this);
     this.script.start(this);
+    if (o.from) this.script.resume?.(this, o.from);
+    this.checkpoint = o.from ?? null;
   }
 
   // ---- Used by missions -------------------------------------------------------------------
@@ -849,7 +863,7 @@ export class Battle {
     });
   }
 
-  private ready(): boolean {
+  ready(): boolean {
     return this.phase === 'fighting' && !this.player.shutdown && alive(this.player);
   }
 
@@ -875,7 +889,13 @@ export class Battle {
   private stepPanels(dt: number): void {
     const { mech } = this.player;
     for (const p of this.panels) {
+      if (p.door === 'service' && p.console.dead) {
+        this.panels = this.panels.filter((x) => x !== p);
+        this.events.push({ type: 'notice', text: 'REPAIR BAY LOST' });
+        continue;
+      }
       const near = !p.console.dead && !this.player.shutdown && Math.abs(mech.y - p.console.y) < 5 && distance2d(mech, p.console) < PANEL.reach;
+      if (near && p.held === 0 && p.door === 'service') this.events.push({ type: 'notice', text: 'REPAIRING' });
       if (!near) p.held = 0;
       else if (p.held >= 0 && (p.held += dt) >= PANEL.time) {
         p.held = -1;
@@ -1002,10 +1022,10 @@ export class Battle {
     this.events.push({ type: 'device', unit: u, device: id });
   }
 
-  /** What holding Y uses: the chosen tool, or else the first equipment on the wheel. */
+  /** The equipment on one of the two free buttons, or else the first one that is carried */
   get quick(): DeviceId | null {
     const list = Object.keys(this.player.devices) as DeviceId[];
-    return list.find((d) => d === this.tool) ?? list[0] ?? null;
+    return list.find((d) => d === this.slots.y) ?? list.find((d) => d === this.slots.down) ?? list[0] ?? null;
   }
 
   /** Throw a decoy to the place that is aimed at, or as far as it flies. */
@@ -1043,13 +1063,17 @@ export class Battle {
     const at = centre(u);
     this.events.push({ type: 'pulse', at, radius: EMP_RANGE });
     u.heat = Math.min(u.heatCap * 0.98, u.heat + 10);
+    let hit = 0;
     for (const other of this.units) {
       if (other.team === u.team || !alive(other) || distance2d(other.mech, u.mech) > EMP_RANGE) continue;
+      hit++;
+      other.shocked = true;
       if (other.ai) other.ai.alerted = true;
       other.heat = other.heatCap;
       this.overheat(other);
     }
     this.projectiles = this.projectiles.filter((p) => p.owner.team === u.team || p.spec.type !== 'missile' || towards(p, at).distance > EMP_RANGE);
+    if (u.player) this.events.push({ type: 'notice', text: hit ? t('SHOCK PULSE: {0} SHUT DOWN', hit) : t('SHOCK PULSE: NOBODY WITHIN {0} m', EMP_RANGE) });
   }
 
   /** Drones weld armor back on, always where it is thinnest. */
@@ -1474,6 +1498,7 @@ export class Battle {
     u.heat = Math.max(0, u.heat - u.cooling * (u.shutdown ? 1.5 : u.silent ? 0.5 : 1) * dt);
     if (u.shutdown && u.heat <= u.heatCap * RESTART) {
       u.shutdown = false;
+      u.shocked = false;
       this.events.push({ type: 'restart', unit: u });
     }
   }

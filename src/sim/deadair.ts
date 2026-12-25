@@ -154,14 +154,14 @@ const BUILDINGS: BuildingSpec[] = [
   at('shelter', -300, -560, { team: 1, turned: true }), at('shelter', 310, -520, { team: 1, turned: true }), at('shelter', -90, -930, { team: 1 }),
   ...([[-60, -300], [120, -290], [-330, -650], [352, -640], [110, -950], [-230, -880]] as const).map(([x, z]) => at('watch', x, z, { team: 1 })),
   at('sweeper', -110, -330, { team: 1, tag: 'light:west', yaw: Math.PI * 0.86 }), at('sweeper', 200, -350, { team: 1, tag: 'light:east', yaw: -Math.PI * 0.8 }), at('sweeper', 60, -900, { team: 1, tag: 'light:north', yaw: 0.2 }), at('sweeper', -330, -500, { team: 1, tag: 'light:west', yaw: Math.PI * 0.5 }), at('sweeper', 340, -700, { team: 1, tag: 'light:east', yaw: -Math.PI * 0.5 }),
-  at('fuel', 262, -610, { team: 1 }), at('fuel', 278, -622, { team: 1 }), at('barracks', 210, -400, { team: 1, turned: true }), at('barracks', -240, -400, { team: 1, turned: true }), at('comms', 190, -890, { team: 1, tall: 0.6 }), at('console', -58, -596, { tag: 'bay:tower' }),
+  at('fuel', 262, -610, { team: 1 }), at('fuel', 278, -622, { team: 1 }), at('barracks', 210, -400, { team: 1, turned: true }), at('barracks', -240, -400, { team: 1, turned: true }), at('comms', 190, -890, { team: 1, tall: 0.6 }), at('bay', -58, -596, { tag: 'bay:tower' }),
   // Low walls to fight from; a mech looks over them, a tank does not.
   wall(-30, -390), wall(70, -400), wall(-190, -500, true), wall(196, -560, true), wall(-180, -700, true), wall(170, -716, true), wall(-60, -812), wall(50, -820), wall(-250, -620, true), wall(262, -690, true),
   at('crates', -120, -430), at('crates', 128, -452, { turned: true }), at('crates', -210, -590), at('crates', 150, -800, { turned: true }), at('crates', -130, -780), at('crates', 220, -480),
   // Battery yard: racks in a hollow, a bunker on each side
   ...around(lineOf('battery').feeder, [['crates', -30, 8], ['crates', -30, 26, { turned: true }], ['crates', 30, 12, { turned: true }], ['shed', 34, -20], ['rampart', 0, -46, { wide: 1.1, tall: 0.5 }]]),
   // Steam works: pipes, towers that steam, and huts for the crew
-  ...around(lineOf('steam').feeder, [['cooler', 40, -14, { team: 1 }], ['cooler', 46, 22, { team: 1, tall: 0.8, wide: 0.8 }], ['cooler', -42, -26, { team: 1, tall: 1.15 }], ['barracks', -34, 40, { team: 1 }], ['watch', 18, 62, { team: 1 }], ['console', -34, 28, { tag: 'bay:steam' }]]),
+  ...around(lineOf('steam').feeder, [['cooler', 40, -14, { team: 1 }], ['cooler', 46, 22, { team: 1, tall: 0.8, wide: 0.8 }], ['cooler', -42, -26, { team: 1, tall: 1.15 }], ['barracks', -34, 40, { team: 1 }], ['watch', 18, 62, { team: 1 }], ['bay', -34, 28, { tag: 'bay:steam' }]]),
   // Fuel plant: six tanks around the generators
   ...around(lineOf('fuel').feeder, [['fuel', 25, 0, { team: 1 }], ['fuel', 25, 17, { team: 1 }], ['fuel', -25, -8, { team: 1 }], ['fuel', -25, 10, { team: 1 }], ['fuel', 6, -36, { team: 1 }], ['fuel', 42, -14, { team: 1 }], ['shelter', -58, -46, { team: 1 }], ['watch', 60, 44, { team: 1 }], ['crates', -46, 40]]),
   // Switchyard: walls with two gaps where gates once were
@@ -220,7 +220,7 @@ function deadAir(): MissionScript {
   const bay = (b: Battle, id: string, say: string) => {
     const console = b.arena.buildings.find((x) => x.tag === `bay:${id}` && !x.dead);
     if (!console) return;
-    b.panels.push({ console, door: 'service', held: 0 });
+    b.panels.push({ console, door: 'service', held: 0, known: true });
     b.radio(say);
   };
   /** The relays fall silent, one after the other. */
@@ -232,7 +232,7 @@ function deadAir(): MissionScript {
       mute.add(n.id);
       b.site(n.id).open = false;
       power(b.arena.buildings.filter((x) => x.tag === `net:${n.id}`), false);
-      b.report({ type: 'notice', text: `${n.name.toUpperCase()} SILENT` });
+      b.report({ type: 'notice', text: b.alarms ? `${n.name.toUpperCase()} SILENT` : `${n.name.toUpperCase()} SILENT: NOBODY HEARD` });
       b.alarmReach = HEARD[mute.size]!;
       b.wordReach = WORD[mute.size]!;
       if (mute.size === RELAYS.length || !mastDown) continue;
@@ -284,14 +284,16 @@ function deadAir(): MissionScript {
       : sent === 2 ? [mech(b, 'rys', from, { armor: 0.9, skill: 0.45, sight: 420, tag: 'hunt' }), b.addVehicle(1, 'scout', { x: 90, z: -60 }, { sight: 400 })]
         : [mech(b, 'sakal', from, { armor: 0.9, skill: 0.45, sight: 420, tag: 'hunt' }), b.addVehicle(1, 'heli', { x: 90, z: -60 }, { sight: 420 })];
     for (const u of list) send(u, b.player.mech, 120);
+    b.report({ type: 'notice', text: `ALARM: HUNTING PARTY ${sent}/3` });
     b.radio(sent === 1 ? 'Now every outpost knows about you. The relays carry each alarm to all of them, and a hunting party is on its way.' : 'Another alarm, and another hunting party. As long as a relay works, this will not stop.');
   };
 
   return staged([
     {
-      text: 'Silence the three relays between the outposts', how: 'Send the engineers (D-pad left) to the foot of a mast, or shoot it down. Shots bring guards.',
+      text: 'Silence the three relays between the outposts', how: 'Quiet: send the engineers (D-pad left) to the foot of a mast. Loud: shoot it down. Until all three are silent, an alarm brings a hunting party.',
       say: 'You are down, and nobody has noticed. Those lights in the north are the transmitters. Between them and you are outposts that talk to each other over three relays. While one relay works, an alarm anywhere is an alarm everywhere. Silence them first. The engineers do it quietly, a rocket does it quickly.',
       marker: (b) => closest(b, RELAYS.filter((n) => !mute.has(n.id)).map((n) => ({ x: n.x, z: n.z + 13 }))),
+      label: (b) => closest(b, RELAYS.filter((n) => !mute.has(n.id)))?.name ?? '',
       progress: () => `${mute.size}/${RELAYS.length}`,
       update(b) {
         const k = steps.findIndex((s) => near(b, s.at, s.r));
@@ -303,18 +305,19 @@ function deadAir(): MissionScript {
       },
     },
     {
-      text: 'Reach the ridge above the transmitters', how: 'Go to the mark. You can also start with a station right away.', say: 'The outposts are deaf. From now on each of them is alone, and what happens at one stays there. Go up to the ridge and have a look.', marker: RIDGE,
+      text: 'Reach the ridge above the transmitters', how: 'Go to the mark. You can also start with a station right away.', say: 'The outposts are deaf. From now on each of them is alone, and what happens at one stays there. Go up to the ridge and have a look.', marker: RIDGE, label: 'Ridge', checkpoint: true,
       done: (b) => near(b, RIDGE, 48) || cut.size > 0,
     },
     {
-      text: 'Cut the power of the three transmitters', delay: 1, how: 'Five stations: destroy the feeder or a pylon of its line, or let the engineers switch it off.',
+      text: 'Cut the power of all five stations', delay: 1, how: 'Destroy the feeder or a pylon of its line, or let the engineers switch it off. A transmitter falls silent when all its stations are cut.',
       say: 'There they are. Five stations feed them, and no two are alike. Batteries between bunkers in the south west. A steam works that looks almost empty, and I do not like that. A fuel plant that one shot sets on fire. A switchyard behind walls. And the reactor in the north, with something heavy in front of it. Where a line hangs on pylons, one pylon is enough.',
       marker: (b) => closest(b, LINES.filter((l) => !cut.has(l.id)).map((l) => l.feeder)),
+      label: (b) => closest(b, LINES.filter((l) => !cut.has(l.id)).map((l) => ({ ...l.feeder, name: l.name })))?.name ?? '',
       progress: () => `${cut.size}/${LINES.length}`,
       done: () => cut.size === LINES.length,
     },
     {
-      text: 'Copy the codes in the control tower', how: 'Stay at the CODES mark until the bar is full. The engineers are faster.', say: 'All quiet, all dark. The control tower stands between the masts. Bring the engineers to its foot, they need a moment with the codes.', marker: CODES, progress: worked('codes'), delay: 3,
+      text: 'Copy the codes in the control tower', how: 'Stay at the CODES mark until the bar is full. The engineers are faster.', say: 'All quiet, all dark. The control tower stands between the masts. Bring the engineers to its foot, they need a moment with the codes.', marker: CODES, label: 'Control tower', progress: worked('codes'), delay: 3,
       begin: (b) => void (b.site('codes').open = true),
       done: (b) => b.site('codes').done,
       missed: (b) => b.arena.buildings.some((x) => x.tag === 'tower' && x.dead),
@@ -329,7 +332,7 @@ function deadAir(): MissionScript {
       },
     },
     {
-      text: 'Hold the crater, or bring down all three transmitters', delay: 9, how: 'Three attacks. The turrets on the roofs fight for you.', marker: (b) => nearest('relief', TOWER)(b),
+      text: 'Hold the crater, or bring down all three transmitters', delay: 9, checkpoint: true, how: 'Three attacks. The turrets on the roofs fight for you.', marker: (b) => nearest('relief', TOWER)(b),
       say: 'A reactor under the tower has started by itself, and the masts are calling for help. Everybody who hears them is coming to you. Beat them off and we keep an ear in their network, or bring down all three masts and the calling stops.',
       progress: (b) => (felled(b) ? `${felled(b)}/3 down` : wave ? `attack ${wave}/${WAVES.length}, ${count('relief')(b)}` : ''),
       begin(b) {
@@ -351,7 +354,7 @@ function deadAir(): MissionScript {
         b.radio('That was everything they had. They are still talking, and from now on we are listening.');
       },
     },
-    { text: 'Get to the extraction point', marker: HOME, delay: 3, how: 'Leave through the western gap and go to the mark.', say: 'The dropship is waiting in the north west. Good work, now come home.', done: (b) => near(b, HOME, 45) },
+    { text: 'Get to the extraction point', marker: HOME, label: 'Extraction', delay: 3, how: 'Leave through the western gap and go to the mark.', say: 'The dropship is waiting in the north west. Good work, now come home.', done: (b) => near(b, HOME, 45) },
   ], {
     mend: 0.3,
     start(b) {
@@ -411,6 +414,15 @@ function deadAir(): MissionScript {
       for (const [m, p] of [['west', { x: -300, z: -560 }], ['east', { x: 310, z: -520 }], ['north', { x: -90, z: -930 }]] as const) asleep.push({ mast: m, unit: atop(b, 'turret', p, { tag: 'crater', sight: 280 }) });
       for (const [x, z] of [[-30, -400], [150, -640], [-60, -830]] as const) b.addSquad(1, { x, z }, { tag: 'crater' });
     },
+    resume(b, c) {
+      // What was done stays done; those who came after an alarm are gone, and nobody is on his way to look.
+      sent = c.alarms;
+      warned = true;
+      steps.length = 0;
+      listen(b);
+      watch(b);
+      for (const u of b.hostiles('picket')) if (u.ai) Object.assign(u.ai, { seen: null, search: 0 });
+    },
     update(b, dt) {
       labour(b, dt);
       lights.step(b, dt);
@@ -433,8 +445,8 @@ function deadAir(): MissionScript {
 
 export const DEADAIR: MissionDef = {
   id: 'deadair', name: 'Dead Air', place: 'Verdigris, transmitter field', type: 'Infiltration', biome: 'verdigris', threat: 4, pay: 4_200_000,
-  brief: 'Three transmitters in an old crater call every ship of the Directorate. Outposts guard the land around them, and relays carry each alarm from one to all. Silence the relays, cut the five power lines, copy the codes in the control tower. Six engineers ride on your mech and do all of that without a sound. Then hold the crater, or bring the transmitters down.',
-  goals: ['Silence the three relays', 'Reach the ridge above the transmitters', 'Cut the five power lines', 'Copy the codes in the control tower', 'Hold the crater, or bring down all three transmitters', 'Get to the extraction point', 'Bonus: silence the relays without an alarm', 'Bonus: leave the transmitters standing'],
+  brief: 'Three transmitters in an old crater call every ship of the Directorate. Outposts guard the land around them, and relays carry each alarm from one to all. Silence the relays, cut five power stations, copy the codes in the control tower. Six engineers ride on your mech and do all of that without a sound, which takes longer. Shooting is quicker, but until the relays are silent every alarm brings a hunting party. Then hold the crater, or bring the transmitters down.',
+  goals: ['Silence the three relays', 'Reach the ridge above the transmitters', 'Cut the power of all five stations', 'Copy the codes in the control tower', 'Hold the crater, or bring down all three transmitters', 'Get to the extraction point', 'Bonus: silence the relays without an alarm', 'Bonus: leave the transmitters standing'],
   start: START, heading: 0, wingman: null, seed: 21, size: 3456, ease: 0.5, route: [RELAYS[0]!, RIDGE, LINES[0]!.feeder, CODES, TOWER, HOME],
   flats: FLATS, roads: ROADS, works: LAND, buildings: BUILDINGS,
   script: deadAir,

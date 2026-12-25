@@ -3,6 +3,7 @@ import { PAINTS } from '../gfx/mechShapes';
 import { SPECIALS } from '../sim/abilities';
 import { SMOOTH, type Measured, type Verdict } from './Benchmark';
 import { DIFFICULTIES, buy, type Save, type Settlement } from '../sim/campaign';
+import type { Checkpoint } from '../sim/checkpoint';
 import { CHASSIS, CHASSIS_IDS, SECTION_NAMES, type ChassisId, type Hardpoint } from '../sim/chassis';
 import {
   BASE_SINKS, ENGINES, GEAR, GEAR_IDS, MAX_EXTRA_SINKS, MODULES, MODULE_IDS, freeTons, install, mechStats, playerLoadout, problems, roomAt, sameKit, usedTons, weaponsFor,
@@ -40,7 +41,7 @@ export interface MenuHost {
   /** Let the computer voice speak */
   sample(): void;
   store(): void;
-  launch(id: MissionId, loadout?: Loadout): void;
+  launch(id: MissionId, loadout?: Loadout, from?: Checkpoint): void;
   resume(): void;
   /** Read the goals and the radio messages beside the map. */
   log(): void;
@@ -148,7 +149,7 @@ export class Menus {
   mapping: { slot: string } | null = null;
   /** Weapon set that is being changed */
   private side = 0;
-  private outcome: { settlement: Settlement; stats: string; weapons: readonly WeaponLine[]; log: readonly Chapter[] } | null = null;
+  private outcome: { settlement: Settlement; stats: string; weapons: readonly WeaponLine[]; log: readonly Chapter[]; from: Checkpoint | null } | null = null;
   private copied = '';
   private scale = 1;
 
@@ -234,8 +235,8 @@ export class Menus {
     this.render();
   }
 
-  showResult(settlement: Settlement, stats: string, weapons: readonly WeaponLine[], log: readonly Chapter[]): void {
-    this.outcome = { settlement, stats, weapons, log };
+  showResult(settlement: Settlement, stats: string, weapons: readonly WeaponLine[], log: readonly Chapter[], from: Checkpoint | null): void {
+    this.outcome = { settlement, stats, weapons, log, from };
     this.open('result');
   }
 
@@ -986,7 +987,7 @@ export class Menus {
     const sockets = (label: string, n: number, list: readonly (ModuleId | GearId)[], from: Record<string, { name: string; tons: number; text: string }>, tool: boolean) =>
       `<div class="sockets"><h4>${t(label)}<small>${list.length} / ${n}</small></h4>${Array.from({ length: n }, (_, i) => {
         const id = list[i];
-        const control = this.add({ press: () => this.pick(i, tool), does: id ? 'Change' : 'Choose', info: () => (id ? `<b>${t(from[id]!.name)}</b> · ${t(from[id]!.text)}` : tool && mine ? t('In battle: hold {0} for the tool wheel, D-pad ↓ uses the tool', setLabel()) : t('Room for one more')) });
+        const control = this.add({ press: () => this.pick(i, tool), does: id ? 'Change' : 'Choose', info: () => (id ? `<b>${t(from[id]!.name)}</b> · ${t(from[id]!.text)}` : tool && mine ? t('In battle: hold {0} for the tool wheel. A uses a tool, D-pad ↓ or Y puts it on that button', setLabel()) : t('Room for one more')) });
         return `<div class="socket ${tool ? 'device' : 'module'} ${id ? '' : 'empty'}" data-c="${control}">${id ? icon(id) : ''}<b>${id ? t(from[id]!.name) : t('empty')}</b><small>${id ? `${from[id]!.tons} t` : ''}</small></div>`;
       }).join('')}</div>`;
     const bad = problems(l)[0];
@@ -1124,12 +1125,12 @@ export class Menus {
   }
 
   private result(): string {
-    const { settlement: s, stats, weapons } = this.outcome!;
+    const { settlement: s, stats, weapons, from } = this.outcome!;
     const list = weapons.length ? `<table class="guns"><tr><td></td><td>${t('hits')}</td><td>${t('damage')}</td></tr>${weapons.map((w) => `<tr><th>${t(sourceName(w.id))}</th><td>${w.shots ? Math.round((w.hits / w.shots) * 100) : 0} %</td><td>${Math.round(w.damage)}</td></tr>`).join('')}</table>` : '';
     return `<header><h2 class="${s.won ? 'won' : 'lost'}">${t(s.won ? 'Mission complete' : 'Mission failed')}</h2><span>${t(MISSIONS[this.mission].name)}</span></header><div class="sheet"><div class="two"><table class="pay">`
       + this.showLine('Pay', s.pay) + this.showLine('Bonus objectives', s.bonus) + this.showLine('Enemies destroyed', s.kills)
       + this.showLine('Repairs', -s.repair) + this.showLine('Total', s.total) + `</table>${list}</div><p class="small">${stats}</p></div>`
-      + `<div class="choices">${this.button('Continue', () => this.atlas(), 'main')}${this.outcome!.log.length ? this.button('Mission log', () => this.open('log', Math.max(0, this.outcome!.log.filter((c) => !c.bonus && c.state !== 'ahead').length - 1))) : ''}${this.button('Play again', () => this.host.launch(this.mission))}${this.button('Briefing', () => this.open('brief'))}${this.button(this.copied || 'Copy report', () => this.copy())}</div>`
+      + `<div class="choices">${from ? this.button('Go on from the last checkpoint', () => this.host.launch(this.mission, undefined, from), 'main') : ''}${this.button('Continue', () => this.atlas(), from ? '' : 'main')}${this.outcome!.log.length ? this.button('Mission log', () => this.open('log', Math.max(0, this.outcome!.log.filter((c) => !c.bonus && c.state !== 'ahead').length - 1))) : ''}${this.button(from ? 'Start again' : 'Play again', () => this.host.launch(this.mission))}${this.button('Briefing', () => this.open('brief'))}${this.button(this.copied || 'Copy report', () => this.copy())}</div>`
       + this.keys([[Btn.B, 'Missions', () => this.back()]]);
   }
 }

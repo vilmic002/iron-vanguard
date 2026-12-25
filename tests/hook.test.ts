@@ -262,3 +262,22 @@ it('a comms tower comes down on the cable', () => {
   run(b, NO_INPUT, 5);
   expect(tower.dead).toBe(true);
 });
+
+it('a searchlight comes down on the cable, and its light goes out at once', () => {
+  const b = field([{ kind: 'sweeper', x: 0, z: -50, team: 1 }], { loadout: defaultLoadout('kondor') });
+  const tower = b.arena.buildings.find((x) => x.kind === 'sweeper')!;
+  shoot(b, { x: 0, y: tower.y + 24, z: -50 });
+  let dark = false;
+  for (let i = 0; i < 300; i++) {
+    run(b, NO_INPUT, 1 / 60);
+    dark ||= !!tower.idle && !tower.dead;
+  }
+  expect(dark).toBe(true);
+  expect(tower.dead).toBe(true);
+});
+
+it('whoever is too heavy to climb is told so, but not all the time', () => {
+  const b = field([{ kind: 'bastion', x: 0, z: -40 }], { loadout: defaultLoadout('kondor') });
+  const said = texts(run(b, go(1), 12)).filter((s) => s.startsWith('TOO HEAVY TO CLIMB'));
+  expect(said).toEqual(['TOO HEAVY TO CLIMB: STEP BACK AND USE THE CABLE']);
+});

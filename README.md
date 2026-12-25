@@ -30,18 +30,21 @@ Zvuky, hlasy a hudba sú nahrávky v `src/audio`, vytvárajú ich `scripts/sound
 | Vycentrovať trup | R3 | X |
 | Zbrane (jedna na každom tlačidle) | RT LT LB B | J K L U |
 | Druhá sada zbraní / kruh nástrojov | RB / podržať RB | E / podržať I |
+| V kruhu (pravá páčka ukazuje): použiť hneď / dať na D-pad ↓ / dať na Y | A / D-pad ↓ / Y | Enter / 2 / C |
 | Skok (Nightjar, Lynx) / skokové motory | A / držať A | medzerník |
 | Vypustiť chladivo | D-pad ← (držať) | F |
 | Tím ženistov: vystúpiť, pracovať, nastúpiť | D-pad ← | 3 |
-| Lano, strelivo, plíženie, reflektor | kruh nástrojov, potom D-pad ↓ | 2 |
+| Lano | podržať D-pad ↓ | O |
 | Liezť po stene (mechy do 50 t) | ísť proti nej | |
 | Mapa a denník misie | podržať View | P |
 | Vybrať cieľ / cieľ, na ktorý mierim | X / podržať X | T / G |
 | Kokpit alebo pohľad zvonka | Y | C |
-| Použiť vybraný nástroj / podpora zhora | D-pad ↓ / podržať D-pad ↓ | 2 / – |
+| Nástroj, ktorý je na tlačidle (plíženie, strelivo, reflektor, výbava, podpora zhora) | D-pad ↓ / podržať Y | 2 / B |
 | Priblíženie / tempomat | L3 / podržať L3 | Z / V |
 | Nočné videnie, termovízia | View | N |
 | Wingman: útoč, za mnou, stoj, voľne | D-pad ↑ ↓ ← → | 1 2 3 4 |
 | Pauza | Menu | Esc |
 
-Ak pravé horné tlačidlo RB nefunguje, vypni ho (Settings → Right bumper). Sady a kruh potom ovláda Y; zariadenie a kamera sú v otvorenom kruhu na X a View.
+Na tlačidle je naraz len jeden nástroj, a keď ho dáš na druhé, vymenia sa. Hra si to pamätá pre každého mecha. Lano a delostrelectvo Condora (podržať D-pad →) majú svoje tlačidlo natrvalo.
+
+Ak pravé horné tlačidlo RB nefunguje, vypni ho (Settings → Right bumper). Sady a kruh potom ovláda Y, voľné je len D-pad ↓ a kamera je v otvorenom kruhu na View.

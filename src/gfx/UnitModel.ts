@@ -5,7 +5,7 @@ import type { Chassis } from '../sim/chassis';
 import { isDevice, type Loadout } from '../sim/loadout';
 import { slotOf } from '../sim/sets';
 import { DUCK, STILL, strideAt, type MechState } from '../sim/mech';
-import { cloaked, fall as fallOf, lowered, sectionAlive, working, type Unit } from '../sim/unit';
+import { alive, cloaked, fall as fallOf, lowered, sectionAlive, working, type Unit } from '../sim/unit';
 import { clamp, wrapAngle, type Vec3 } from '../sim/vec';
 import type { WeaponSpec } from '../sim/weapons';
 import { LEGS, mechParts, vehicleParts, type Paint } from './mechShapes';
@@ -349,6 +349,11 @@ export class UnitModel {
       );
       if (this.rotor) this.rotor.rotation.y += dt * (unit?.deadFor != null ? 9 * (1 - still) : 31);
     } else top.rotation.x += nod;
+    // Without power its lights are out and its guns sink.
+    const still = unit !== null && alive(unit) && unit.shutdown;
+    if (!this.burnt) this.glow.visible = !still;
+    this.slump += ((still ? 1 : 0) - this.slump) * Math.min(1, dt * 4);
+    if (chassis.kind !== 'air') top.rotation.x -= this.slump * 0.2;
     const dead = unit?.deadFor ?? null;
     if (dead === null) return;
     if (unit!.disabled) {

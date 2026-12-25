@@ -34,6 +34,8 @@ export class Crew {
   order: CrewOrder = 'come';
   site: Site | null = null;
   plates: number = CREW.plates;
+  /** Welding right now */
+  mending = false;
   readonly size: number;
   private clock = 0;
   private healing = 0;
@@ -182,9 +184,13 @@ export class Crew {
       this.healing = 0;
       Object.assign(hurt, { down: null, vx: 0, vy: 0, vz: 0 });
     }
+    this.mending = false;
     this.lull = Math.abs(b.player.mech.speed) < 1 && !b.player.mech.airborne ? this.lull + dt : 0;
     if (this.lull < 1.5 || this.plates <= 0) return;
     const amount = Math.min(this.plates, CREW.repair * dt);
-    if (b.repair(b.player, amount)) this.plates -= amount;
+    this.mending = b.repair(b.player, amount);
+    if (!this.mending) return;
+    this.plates -= amount;
+    if (this.plates <= 0) b.report({ type: 'notice', text: 'TEAM: NO ARMOR PLATES LEFT' });
   }
 }

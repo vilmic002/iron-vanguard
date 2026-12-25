@@ -92,7 +92,7 @@ const BUILDINGS: BuildingSpec[] = [
   // The mine: a head frame, halls, the gate from which everybody has come
   at('crane', -60, -160, { team: 0, yaw: 0.4 }), at('factory', -150, -66, { team: 0, turned: true }), at('shelter', 150, -70, { team: 0, turned: true }), at('gate', 0, -212, { team: 0 }), at('silo', -118, -120, { team: 0 }), at('silo', -102, -130, { team: 0, tall: 0.9 }),
   // The inner ring
-  at('rampart', -78, 128, { team: 0, wide: 0.8, tall: 0.4, yaw: 0.35 }), at('rampart', 82, 134, { team: 0, wide: 0.8, tall: 0.4, yaw: -0.35 }), at('crates', -40, 104), at('crates', 44, 100, { turned: true }), at('shed', -150, 70), at('console', 60, 92, { tag: 'bay:light' }),
+  at('rampart', -78, 128, { team: 0, wide: 0.8, tall: 0.4, yaw: 0.35 }), at('rampart', 82, 134, { team: 0, wide: 0.8, tall: 0.4, yaw: -0.35 }), at('crates', -40, 104), at('crates', 44, 100, { turned: true }), at('shed', -150, 70), at('bay', 60, 92, { tag: 'bay:light' }),
   // The outer posts
   ...POSTS.flatMap(({ site }) => [at('bunker', site.x, site.z - 24, { team: 0, wide: 0.6 }), at('watch', site.x + (site.x < 0 ? 26 : -26), site.z + 26, { team: 0 })]),
   at('rampart', -310, 96, { team: 0, turned: true, wide: 0.9, tall: 0.45 }), at('rampart', 322, 74, { team: 0, turned: true, wide: 0.9, tall: 0.45 }), at('rampart', 66, -384, { team: 0, wide: 0.8, tall: 0.45 }), at('rampart', -46, -384, { team: 0, wide: 0.8, tall: 0.45 }),
@@ -321,7 +321,7 @@ function lastLight(): MissionScript {
       mech(b, 'rys', { x: -70, z: 480 }, { armor: 0.9, skill: 0.4, sight: 280, tag: 'picket' });
       b.addSquad(1, { x: 40, z: 610 }, { tag: 'picket' });
       b.fields.lay(b, { x: 4, z: 335, yaw: 0, long: 40, wide: 50 });
-      b.panels.push({ console: b.arena.buildings.find((x) => x.tag === 'bay:light')!, door: 'service', held: 0 });
+      b.panels.push({ console: b.arena.buildings.find((x) => x.tag === 'bay:light')!, door: 'service', held: 0, known: true });
     },
     update(b, dt, stage) {
       labour(b, dt);

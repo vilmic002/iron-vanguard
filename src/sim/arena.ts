@@ -27,6 +27,7 @@ export const BUILDINGS = {
   door: { name: 'Bulkhead', w: 36, d: 4, h: 26, hp: 520 },
   crack: { name: 'Cracked wall', w: 36, d: 5, h: 26, hp: 110 },
   console: { name: 'Control panel', w: 4, d: 2.4, h: 4.4, hp: 60 },
+  bay: { name: 'Repair bay', w: 9, d: 5, h: 13, hp: 60 },
   pillar: { name: 'Pillar', w: 9, d: 9, h: 46, hp: 900 },
   vat: { name: 'Culture tank', w: 8, d: 8, h: 15, hp: 45 },
   deck: { name: 'Viaduct', w: 18, d: 30, h: 2.4, hp: 260 },

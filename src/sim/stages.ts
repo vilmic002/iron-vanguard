@@ -1,6 +1,7 @@
 import { t } from '../i18n';
 import type { BuildingKind, BuildingSpec } from './arena';
 import type { Battle, MissionScript } from './battle';
+import { applyCheckpoint, takeCheckpoint, type Checkpoint } from './checkpoint';
 import type { ChassisId, VehicleId } from './chassis';
 import { standing } from './infantry';
 import { defaultLoadout, type Loadout } from './loadout';
@@ -34,6 +35,10 @@ export interface Stage {
   /** What to do, in a few words: stands below the goal and in the mission log */
   how?: string | ((b: Battle) => string);
   marker?: Vec2 | ((b: Battle) => Vec2 | null);
+  /** Name of the place at the marker */
+  label?: string | ((b: Battle) => string);
+  /** After a defeat the mission can go on from the beginning of this stage. Needs `resume` of the script. */
+  checkpoint?: boolean;
   /** Seconds of rest before it begins */
   delay?: number;
   begin?(b: Battle): void;
@@ -53,7 +58,7 @@ function mend(b: Battle, share: number): void {
 }
 
 const said = (s: string | ((b: Battle) => string) | undefined, b: Battle): string | undefined => (typeof s === 'function' ? s(b) : s);
-export function staged(list: Stage[], also: { mend?: number; start?(b: Battle): void; update?(b: Battle, dt: number, stage: number): void } = {}): MissionScript {
+export function staged(list: Stage[], also: { mend?: number; start?(b: Battle): void; update?(b: Battle, dt: number, stage: number): void; resume?(b: Battle, c: Checkpoint): void } = {}): MissionScript {
   let index = 0;
   let open = false;
   let wait = 0;
@@ -61,8 +66,9 @@ export function staged(list: Stage[], also: { mend?: number; start?(b: Battle): 
   const begin = (b: Battle) => {
     const s = list[index]!;
     open = true;
+    if (s.checkpoint) b.checkpoint = takeCheckpoint(b, index);
     s.begin?.(b);
-    b.addObjective({ id: id(), text: said(s.text, b)!, marker: typeof s.marker === 'function' ? s.marker(b) : (s.marker ?? null), step: index + 1, steps: list.length, how: said(s.how, b) });
+    b.addObjective({ id: id(), text: said(s.text, b)!, marker: typeof s.marker === 'function' ? s.marker(b) : (s.marker ?? null), step: index + 1, steps: list.length, how: said(s.how, b), label: said(s.label, b) });
     const say = said(s.say, b);
     if (say) b.radio(say);
   };
@@ -71,6 +77,24 @@ export function staged(list: Stage[], also: { mend?: number; start?(b: Battle): 
       begin(b);
       also.start?.(b);
     },
+    ...(also.resume && {
+      // Everything before that stage counts as done, with what follows from it, but nobody talks about it again.
+      resume(b: Battle, c: Checkpoint) {
+        applyCheckpoint(b, c);
+        also.resume!(b, c);
+        for (index = 0; index < c.stage; index++) {
+          const s = list[index]!;
+          if (index) b.addObjective({ id: id(), text: said(s.text, b)!, step: index + 1, steps: list.length });
+          b.settle(id(), s.missed?.(b) && !s.done(b) ? 'failed' : 'done');
+          s.after?.(b);
+        }
+        b.panels = b.panels.filter((p) => p.door !== 'service' || c.bays.includes(p.console.id));
+        for (const o of b.objectives) if (o.bonus && c.bonus[o.id] && c.bonus[o.id] !== 'active') o.state = c.bonus[o.id]!;
+        b.takeEvents();
+        b.journal.length = 0;
+        if (c.stage) begin(b);
+      },
+    }),
     update(b, dt) {
       also.update?.(b, dt, index);
       if (b.phase !== 'fighting') return;
@@ -83,6 +107,7 @@ export function staged(list: Stage[], also: { mend?: number; start?(b: Battle): 
       s.update?.(b, dt);
       const o = b.objective(id());
       if (typeof s.marker === 'function') o.marker = s.marker(b);
+      if (typeof s.label === 'function') o.label = s.label(b);
       if (s.progress) o.progress = s.progress(b);
       const done = s.done(b);
       if (!done && !s.missed?.(b)) return;

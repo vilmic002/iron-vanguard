@@ -299,7 +299,10 @@ export class World {
       else if (e.type === 'destroyed') this.kick(e.unit === player ? 1 : 22 / (22 + distance2d(e.unit.mech, player.mech)));
       else if (e.type === 'door') this.buildings.slide(e.building);
       else if (e.type === 'moved') this.buildings.carry(e.building);
-      else if (e.type === 'topple') this.buildings.topple(e.building, e.yaw);
+      else if (e.type === 'topple') {
+        this.buildings.topple(e.building, e.yaw);
+        this.machines.fell(e.building);
+      }
       else if (e.type === 'thud') this.kick((e.weight * 26) / (26 + distance2d(e.at, player.mech)));
       else if (e.type === 'beast') this.kick((e.what === 'strike' ? 60 : 24) / (50 + distance2d(e.at, player.mech)));
       else if (e.type === 'collapse') {
@@ -308,6 +311,14 @@ export class World {
         this.rigs.collapse(e.building, this.effects);
         this.kick(40 / (40 + distance2d(e.building, player.mech)));
       }
+    }
+  }
+
+  /** What was destroyed before the battle went on from a checkpoint */
+  ruin(): void {
+    for (const b of this.arena.buildings) if (b.dead) {
+      this.buildings.collapse(b);
+      this.machines.collapse(b, this.effects);
     }
   }
 

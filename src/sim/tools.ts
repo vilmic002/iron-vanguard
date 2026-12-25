@@ -30,6 +30,37 @@ export const isSupport = (id: ToolId): id is SupportId => id in SUPPORT;
 export const toolsOf = ({ chassis, loadout, mounts }: Unit): ToolId[] => ['sneak', 'lamp', 'hook', ...(mounts.some((m) => loads(m.spec)) ? ['ammo' as const] : []), ...(loadout?.tools ?? []), ...(chassis.id === 'kondor' ? ['shells' as const] : [])];
 export const supportsOf = (u: Unit): SupportId[] => toolsOf(u).filter(isSupport);
 
+/** What has a button of its own for good; everything else goes where the player puts it. */
+export const FIXED: Partial<Record<ToolId, string>> = { hook: 'HOLD ↓', shells: 'HOLD →' };
+
+/** The two buttons that the player gives to tools: a tap on D-pad down, and Y while it is held */
+export interface Slots { down: ToolId; y: ToolId | null }
+export type Slot = keyof Slots;
+
+/** Sneaking below, and the first equipment on Y; without any the first support */
+export function usualSlots(u: Unit): Slots {
+  const free = toolsOf(u).filter((id) => !(id in FIXED));
+  return { down: 'sneak', y: free.find((id) => id in DEVICES) ?? free.find(isSupport) ?? free.find((id) => id !== 'sneak') ?? null };
+}
+
+/** Slots from a save, as far as the mech still carries those tools */
+export function slotsOf(u: Unit, saved?: Partial<Slots>): Slots {
+  const usual = usualSlots(u);
+  const has = (id: ToolId | null | undefined): id is ToolId => !!id && !(id in FIXED) && toolsOf(u).includes(id);
+  const down = has(saved?.down) ? saved.down : usual.down;
+  const y = has(saved?.y) ? saved.y : usual.y;
+  return { down, y: y !== down ? y : usual.y !== down ? usual.y : usual.down };
+}
+
+/** Put a tool on a button. What was there goes to the button that it leaves, so nothing is on both. Null when the tool has a button of its own. */
+export function assign(slots: Slots, id: ToolId, to: Slot): Slots | null {
+  if (id in FIXED) return null;
+  const other = to === 'down' ? 'y' : 'down';
+  const next = { ...slots, [to]: id };
+  if (slots[other] === id) Object.assign(next, { [other]: slots[to] ?? 'sneak' });
+  return next;
+}
+
 export interface ToolState {
   state: 'ready' | 'on' | 'waiting';
   /** How far it is charged, or how much of its working time is left, 0..1 */

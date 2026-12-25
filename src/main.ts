@@ -1,7 +1,7 @@
 import './ui/style.css';
 import { setButton, setRightBumper } from './input/layout';
 import { SET_NAMES } from './sim/sets';
-import { TOOLS, isSupport, supportsOf, toolsOf, type ToolId } from './sim/tools';
+import { assign, isSupport, slotsOf, supportsOf, toolsOf, type ToolId } from './sim/tools';
 import { pointed } from './ui/wheel';
 import { WebGLRenderer } from 'three';
 import { Sound } from './audio/Sound';
@@ -15,7 +15,8 @@ import { Btn } from './input/gamepad';
 import { InputManager, type InputFrame } from './input/InputManager';
 import { Battle, NO_INPUT, type BattleEvent, type PlayerInput, type Projectile } from './sim/battle';
 import { ALL_MECHS, DIFFICULTIES, ownAll, parseSave, settle } from './sim/campaign';
-import { CHASSIS } from './sim/chassis';
+import type { Checkpoint } from './sim/checkpoint';
+import { CHASSIS, type ChassisId } from './sim/chassis';
 import type { MechState } from './sim/mech';
 import { challenge } from './sim/sparring';
 import { defaultLoadout, type Loadout } from './sim/loadout';
@@ -117,10 +118,14 @@ interface Session {
   wheel: Wheel | null;
   /** The triggers count again once they have been let go. */
   hush: boolean;
+  /** Buttons that did something on the wheel; until they are let go they do nothing else. */
+  spent: Set<number>;
   /** Seconds in the current stage. */
   clock: number;
   /** The performance test instead of a mission */
   test: Benchmark | null;
+  /** Where it went on after a defeat */
+  from: Checkpoint | null;
   /** What the test has put into the battle */
   burden: Load | null;
   /** States at the previous simulation step, for smooth motion between steps. */
@@ -141,7 +146,7 @@ const menus = new Menus(ui, {
     write(SETTINGS_KEY, settings);
     applySettings();
   },
-  launch: (id, loadout) => void launch(id, loadout),
+  launch: (id, loadout, from) => void launch(id, loadout, null, from),
   resume,
   log() {
     if (!session) return;
@@ -182,7 +187,7 @@ let cruise: number | null = null;
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
 
 /** `trial` is a mech to try out instead of the chosen one; `test` measures the performance on the map of the mission. */
-async function launch(id: MissionId, trial?: Loadout, test: Benchmark | null = null): Promise<void> {
+async function launch(id: MissionId, trial?: Loadout, test: Benchmark | null = null, from?: Checkpoint): Promise<void> {
   if (stage === 'loading') return;
   session?.world.dispose();
   session = null;
@@ -202,14 +207,16 @@ async function launch(id: MissionId, trial?: Loadout, test: Benchmark | null = n
   // The training needs its own wingman for the last lesson.
   const squad = test ? [] : id === 'training' ? usual(mission) : companions(going(save.squad, mission));
   const battle = new Battle({
-    arena, loadout: structuredClone(loadout), start: place?.at ?? mission.start, heading: mission.heading, script: test ? { start() {}, update() {} } : mission.script(),
+    arena, loadout: structuredClone(loadout), start: place?.at ?? from ?? mission.start, heading: from?.heading ?? mission.heading, from, script: test ? { start() {}, update() {} } : mission.script(),
     enemyPower: DIFFICULTIES[save.difficulty]!.power * (mission.ease ?? 1) * pressure(mission, squad), tactics: levelFor(DIFFICULTIES[save.difficulty]!.power), seed: test ? 1 : Date.now() % 1e9, assist: settings.assist, past: { ...save.choices },
   });
   deploy(battle, mission, squad);
   battle.bumper = settings.rightBumper;
+  if (id !== 'training') battle.slots = slotsOf(battle.player, save.slots?.[loadout.chassis]);
   hud.equip(loadout.chassis);
   const world = new World(renderer, arena, mission, loadout, filter, hud.screens);
-  session = { battle, world, mission: id, stage: settings.intro && id !== 'range' && !(id === 'proving' && trial) && !test ? 'intro' : 'fight', paused: false, map: null, aim: null, command: null, wheel: null, hush: false, clock: 0, test, burden: null, before: new Map() };
+  session = { battle, world, mission: id, from: from ?? null, stage: settings.intro && !from && id !== 'range' && !(id === 'proving' && trial) && !test ? 'intro' : 'fight', paused: false, map: null, aim: null, command: null, wheel: null, hush: false, spent: new Set(), clock: 0, test, burden: null, before: new Map() };
+  if (from) world.ruin();
   world.resize(renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight));
   hud.reset();
   await world.prepare({ unit: battle.player, mech: battle.player.mech });
@@ -230,8 +237,8 @@ function begin(s: Session): void {
   s.stage = stage = 'fight';
   s.clock = 0;
   s.world.setDropship(null);
-  if (!s.test) Object.assign(s.battle.player.mech, MISSIONS[s.mission].start);
-  s.battle.player.mech.y = s.battle.arena.terrain.height(s.battle.player.mech.x, s.battle.player.mech.z);
+  if (!s.test && !s.from) Object.assign(s.battle.player.mech, MISSIONS[s.mission].start);
+  if (!s.from) s.battle.player.mech.y = s.battle.arena.terrain.height(s.battle.player.mech.x, s.battle.player.mech.z);
   s.battle.player.mech.airborne = false;
   s.battle.player.mech.torsoPitch = 0;
 }
@@ -284,7 +291,7 @@ function close(abandoned: boolean): void {
   hud.clear();
   sound.silence();
   sound.setMusic(settlement.won ? 'won' : 'lost');
-  menus.showResult(settlement, end ? `<strong>${end}</strong><br>${line}` : line, battle.weaponReport(), chapters(battle).map((c) => (c.state === 'active' ? { ...c, state: 'failed' } : c)));
+  menus.showResult(settlement, end ? `<strong>${end}</strong><br>${line}` : line, battle.weaponReport(), chapters(battle).map((c) => (c.state === 'active' ? { ...c, state: 'failed' } : c)), settlement.won ? null : battle.checkpoint);
 }
 
 let frameInfo = { fps: 0, low: 0, seconds: 0 };
@@ -385,8 +392,16 @@ function interpolate(a: MechState, b: MechState, t: number): MechState {
   return m;
 }
 
+/** Stands for the button of the wheel among the spent ones */
+const WHEEL = -1;
+
 function buttons({ pressed, tapped, held, wheel, move, player }: InputFrame): void {
   const s = session;
+  for (const b of s?.spent ?? []) {
+    tapped.delete(b);
+    held.delete(b);
+    if (b === WHEEL ? !wheel : !input.down.has(b)) s!.spent.delete(b);
+  }
   if (stage === 'loading') return;
   if ((!s || s.paused) && menus.page === 'controls') {
     // Every other button only lights up on the picture.
@@ -464,22 +479,33 @@ function buttons({ pressed, tapped, held, wheel, move, player }: InputFrame): vo
     return;
   }
   if (s.wheel) {
-    // Where Y opens the wheel, what Y does otherwise is found on it.
-    if (setButton() === Btn.Y && pressed.has(Btn.X)) battle.activate();
+    const { tool } = s.wheel;
+    for (const b of pressed) s.spent.add(b);
+    // Where Y opens the wheel, what Y does otherwise is found on it, and only one button is free.
     if (setButton() === Btn.Y && pressed.has(Btn.View)) switchView(battle);
-    if (!wheel) {
-      if (s.wheel.tool !== battle.tool) {
-        battle.tool = s.wheel.tool;
-        sound.click('ok');
-        hud.remark(TOOLS[battle.tool].name);
+    const to = pressed.has(Btn.Down) ? 'down' : setButton() !== Btn.Y && pressed.has(Btn.Y) ? 'y' : null;
+    if (to) {
+      const slots = assign(battle.slots, tool, to);
+      sound.click(slots ? 'ok' : 'no');
+      if (slots) {
+        battle.slots = slots;
+        if (s.mission !== 'training') {
+          (save.slots ??= {})[battle.player.chassis.id as ChassisId] = slots;
+          write(SAVE_KEY, save);
+        }
       }
+    }
+    const use = pressed.has(Btn.A);
+    if (use || !wheel) {
       s.wheel = null;
       s.hush = true;
+      if (wheel) s.spent.add(WHEEL);
     }
+    if (use) useTool(s, tool);
     return;
   }
-  if (held.has(setButton()) || (wheel && !input.pad)) {
-    s.wheel = { tool: battle.tool };
+  if (held.has(setButton()) || (wheel && !input.pad && !s.spent.has(WHEEL))) {
+    s.wheel = { tool: battle.slots.down };
     sound.click('ok');
     return;
   }
@@ -488,12 +514,6 @@ function buttons({ pressed, tapped, held, wheel, move, player }: InputFrame): vo
     sound.click('ok');
     hud.remark(SET_NAMES[battle.set]!);
   }
-  if (held.has(Btn.Down)) {
-    const kind = supportsOf(battle.player)[0];
-    if (kind) openSupport(s, kind);
-    else sound.click('no');
-    return;
-  }
   if (held.has(Btn.View)) {
     s.map = openLog();
     sound.click('ok');
@@ -501,7 +521,10 @@ function buttons({ pressed, tapped, held, wheel, move, player }: InputFrame): vo
   }
   if (setButton() !== Btn.Y) {
     if (tapped.has(Btn.Y)) switchView(battle);
-    if (held.has(Btn.Y)) battle.activate();
+    if (held.has(Btn.Y)) {
+      if (battle.slots.y) useTool(s, battle.slots.y);
+      else sound.click('no');
+    }
   }
   if (tapped.has(Btn.X)) battle.selectTarget();
   if (held.has(Btn.X)) battle.selectAimed();
@@ -524,7 +547,9 @@ function buttons({ pressed, tapped, held, wheel, move, player }: InputFrame): vo
   }
   if (tapped.has(Btn.Up)) battle.mark();
   if (held.has(Btn.Up)) battle.scan();
-  if (tapped.has(Btn.Down)) useTool(s);
+  // The cable always lies on a long press, and while it holds, a tap lets go.
+  if (held.has(Btn.Down) || (tapped.has(Btn.Down) && battle.hook.work)) battle.hook.use(battle);
+  else if (tapped.has(Btn.Down)) useTool(s, battle.slots.down);
   // A long press releases coolant.
   if (tapped.has(Btn.Left)) {
     if (!battle.sparring) {
@@ -547,7 +572,7 @@ const switchView = (battle: Battle) => {
   battle.cameraMode = battle.cameraMode === 'chase' ? 'cockpit' : 'chase';
 };
 
-/** Point at a tool with the right stick; letting go of the button chooses it. */
+/** Point at a tool with the right stick. */
 function turnWheel({ battle }: Session, wheel: Wheel, pad: PlayerInput, look: readonly [number, number]): void {
   const [x, y] = input.pad ? look : [pad.controls.torsoYaw, -pad.controls.torsoPitch];
   if (Math.hypot(x, y) <= 0.5) return;
@@ -558,10 +583,8 @@ function turnWheel({ battle }: Session, wheel: Wheel, pad: PlayerInput, look: re
   wheel.tool = tool;
 }
 
-/** Use the tool that was chosen on the wheel. */
-function useTool(s: Session): void {
+function useTool(s: Session, tool: ToolId): void {
   const { battle } = s;
-  const { tool } = battle;
   if (tool === 'sneak') battle.toggleSilent();
   else if (tool === 'lamp') battle.toggleLamp();
   else if (tool === 'hook') battle.hook.use(battle);
@@ -708,6 +731,7 @@ function play(s: Session, pad: PlayerInput, look: readonly [number, number], dt:
     if (battle.phase !== 'fighting' || !alive(battle.player)) s.wheel = null;
     control = { ...control, controls: { ...control.controls, torsoYaw: 0, torsoPitch: 0, centerTorso: false } };
   }
+  if (s.spent.has(Btn.A)) control = { ...control, controls: { ...control.controls, jets: false } };
   if (s.hush && !pad.fire.some(Number)) s.hush = false;
   if (s.hush || s.aim || s.command || s.wheel) control = { ...control, fire: NO_INPUT.fire };
   if (s.aim && running) {

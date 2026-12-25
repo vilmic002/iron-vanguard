@@ -1,6 +1,6 @@
 # Hlásenia z hrania
 
-Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn. Pokyn na hlásenia 1 až 16 prišiel 24. 12. 2026. Text pod stavom je pôvodný rozbor pred opravou. Hlásenia 17 až 26 na pokyn čakajú.
+Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn. Pokyn na hlásenia 1 až 16 prišiel 24. 12. 2026. Text pod stavom je pôvodný rozbor pred opravou. Pokyn na hlásenia 17 až 26 prišiel 25. 12. 2026 s podmienkou nemeniť náročnosť: sila a odolnosť nepriateľov, útoky, posily, množstvo opráv a trvanie Shock pulse ostali.
 
 ## 1. Dust Line: tím je na palube, ale postavičky stoja na mape
 
@@ -321,7 +321,7 @@ Návrh: otáčanie a rotor sa zastavia pri dopade, vrak ostane ležať naklonen�
 
 ## 17. V kabíne nevidno, čo je na D-pade
 
-Stav: zapísané, čaká na pokyn. Hlásené 25. 12. 2026, pri hraní prvej misie na Verdigrise. Nová kabína sa inak páči a používateľovi to podľa jeho slov až tak neprekáža.
+Stav: hotové 25. 12. 2026, čaká na skúšku na iPhone. Písmo do 11,5 bodu (koľko dovolí obrazovka), pred dlhým stlačením slovo `HOLD`, menšia postava mecha. Hlásené 25. 12. 2026, pri hraní prvej misie na Verdigrise. Nová kabína sa inak páči a používateľovi to podľa jeho slov až tak neprekáža.
 
 Zistené na snímkach Dead Air zo všetkých piatich kabín (874 × 402 bodov): zoznam sa na pravej obrazovke kreslí v každej. Písmo má však najviac 9 bodov (`directions` v `src/ui/Hud.ts`), obrazovka je dole pri okraji a otočená. Dlhé stlačenie označuje len krátka čiarka pred názvom, ktorú nič nevysvetľuje.
 
@@ -334,7 +334,7 @@ Návrh:
 
 ## 18. Zariadenia sú raz na Y, raz na D-pade, raz na oboch
 
-Stav: rieši sa návrh, do kódu zatiaľ nič (používateľ to chce premyslieť neskôr). Hlásené 25. 12. 2026: to, čo sa vyberie cez RB, sa niekedy objaví na podržanom Y aj na D-pade, inokedy len na jednom z nich, a hráč nevie prečo.
+Stav: hotové 25. 12. 2026, čaká na skúšku na iPhone. Priraďuje sa v otvorenom kruhu: D-pad ↓ alebo Y nástroj položí na to tlačidlo, A ho hneď použije. Lano je natrvalo na podržaní D-pad ↓, delostrelectvo Condora na podržaní D-pad →. Pustiť RB bez stlačenia nič nemení. Pravidlá sú v `src/sim/tools.ts` (`assign`, `slotsOf`), uložené v `Save.slots` pre každého mecha. Hlásené 25. 12. 2026: to, čo sa vyberie cez RB, sa niekedy objaví na podržanom Y aj na D-pade, inokedy len na jednom z nich, a hráč nevie prečo.
 
 Príčina: nie je to náhodné, ale platia naraz štyri pravidlá a hra ich nikde nevysvetlí.
 
@@ -382,7 +382,7 @@ Druhá možnosť: Y podržať bude vždy zariadenie z prvého miesta v dielni, n
 
 ## 19. Shock pulse akoby nič nerobil
 
-Stav: zapísané, čaká na pokyn. Hlásené 25. 12. 2026: po použití sa na autách okolo hráča nič nestalo.
+Stav: hotové 25. 12. 2026, čaká na skúšku na iPhone. Vlna siaha do skutočného dosahu, vypnuté stroje zhasnú, iskria a majú nad sebou `SHUT DOWN`, správa povie, koľko ich bolo, alebo že nikto nebol do 95 m. Trvanie sa nemenilo. Hlásené 25. 12. 2026: po použití sa na autách okolo hráča nič nestalo.
 
 Overené simuláciou (nepriateľ 60 m od Condora): pulz zasiahne všetky typy a vypne ich, ale nakrátko a skoro neviditeľne.
 
@@ -411,7 +411,7 @@ Návrh:
 
 ## 20. Hra nevysvetlí, čo robí Searchlight tower
 
-Stav: zapísané, čaká na pokyn. Hlásené 25. 12. 2026 otázkou, či veža vôbec niečo robí a či súvisí s viditeľnosťou.
+Stav: hotové 25. 12. 2026, čaká na skúšku na iPhone. Nápis, veta v rádiu pri prvej veži a strhnutie lanom; svetlo zhasne, len čo sa veža nakloní. Stožiar vedenia a strážna veža ostali bez lana, lebo by to zľahčilo odpájanie staníc. Hlásené 25. 12. 2026 otázkou, či veža vôbec niečo robí a či súvisí s viditeľnosťou.
 
 Ako to funguje (`src/sim/sweep.ts`, overené simuláciou): kto je vo svetle pol sekundy, uvidí `IN THE LIGHT` a stráže do 210 m idú hľadať na to miesto; strážca vo vzdialenosti 180 m začal po 0,8 s. Bojovať začnú, až keď hráča sami uvidia. Maskovanie pred svetlom chráni, plíženie nie. Pomôže aj prekážka medzi lampou a mechom, zničenie veže (60 bodov) a v Dead Air odpojenie vedenia k jej vysielaču.
 
@@ -433,7 +433,7 @@ Návrh:
 
 ## 21. Dead Air: nie je jasné, či ísť ticho alebo nahlas, a na výbere nezáleží
 
-Stav: zapísané, čaká na rozhodnutie. Hlásené 25. 12. 2026. Používateľ chodí od stanovišťa k stanovišťu, všetkých zničí, všetko stíchne a ide ďalej. Posily neprichádzajú, žiadnu sankciu necíti a nepriatelia sa dajú zabiť tak ľahko, že mu nerobia problém. Heslo z úvodnej obrazovky sa v misii neprejaví.
+Stav: hotové len čiastočne 25. 12. 2026: zadanie a nápoveda pomenujú obe cesty a čo stoja, po umlčaní relé bez poplachu sa ukáže `NOBODY HEARD`, pri posilách `ALARM: HUNTING PARTY 1/3`. Pripravenosť krátera, hliadky a silnejší nepriatelia by menili náročnosť, tie čakajú na rozhodnutie. Hlásené 25. 12. 2026. Používateľ chodí od stanovišťa k stanovišťu, všetkých zničí, všetko stíchne a ide ďalej. Posily neprichádzajú, žiadnu sankciu necíti a nepriatelia sa dajú zabiť tak ľahko, že mu nerobia problém. Heslo z úvodnej obrazovky sa v misii neprejaví.
 
 Overené simuláciou (Colossus pri stanovišti, všetci do 330 m zničení po danom čase od prvého zbadania):
 
@@ -464,7 +464,7 @@ Patrí do oblasti kampane (`deadair.ts`). To isté treba preveriť v ďalších 
 
 ## 22. Condor pri stene: raz píše CLIMB, raz nie, a nešplhá
 
-Stav: zapísané, čaká na pokyn. Hlásené 25. 12. 2026 pri stene Bastionu.
+Stav: hotové 25. 12. 2026, čaká na skúšku na iPhone. Ponuky lana znejú `CABLE (HOLD ↓): PULL UP` a podobne a ukážu sa vždy, keď je lano nabité a má čo robiť. Condor pri tlačení do steny dostane `TOO HEAVY TO CLIMB: STEP BACK AND USE THE CABLE`, pri stene, na ktorej hranu nedomieri, `STEP BACK TO USE THE CABLE`. Hlásené 25. 12. 2026 pri stene Bastionu.
 
 Ako to je: `CLIMB` neznamená šplhanie rukami, je to ponuka lana (`offer` v `src/sim/hook.ts`). Rukami lezú len mechy do 50 t (`gripOf` v `src/sim/climb.ts`), Condor má 70 t. Tlačenie do steny mu nerobí nič a hra mu to nepovie.
 
@@ -485,7 +485,7 @@ Návrh:
 
 ## 23. Dead Air: tri počty pri jednej úlohe, ktoré k sebe nesedia
 
-Stav: zapísané, čaká na pokyn. Hlásené 25. 12. 2026. Nad ďalšou napájacou stanicou svieti žlté `3/6`, vľavo hore je `Cut the power of the three transmitters 4/5`.
+Stav: hotové 25. 12. 2026, čaká na skúšku na iPhone. `3/6` nad značkou zmizlo vo všetkých misiách. V Dead Air je tam názov relé alebo stanice, úloha znie `Cut the power of all five stations`. Ostatné misie názvy nad značkou zatiaľ nemajú (`label` v `Stage`). Hlásené 25. 12. 2026. Nad ďalšou napájacou stanicou svieti žlté `3/6`, vľavo hore je `Cut the power of the three transmitters 4/5`.
 
 Čo čísla znamenajú:
 - `3/6` nad značkou: tretia úloha misie zo šiestich (`markers` v `src/ui/Hud.ts`, `step`/`steps`). So stanicami nesúvisí, ale stojí priamo nad jednou z nich, takže vyzerá ako jej poradie. Platí to vo všetkých misiách s etapami.
@@ -502,7 +502,7 @@ Zmena značky patrí do HUD, text úlohy do oblasti kampane.
 
 ## 24. Tím na palube stále opravuje, hra je potom príliš ľahká
 
-Stav: zapísané, čaká na pokyn. Hlásené 25. 12. 2026 v Dead Air. Podľa používateľa sú misie samy osebe dosť jednoduché a priebežné opravy im berú zvyšok náročnosti.
+Stav: hotové len čiastočne 25. 12. 2026: pri tíme vidno, že opravuje a koľko materiálu ostáva, a hra povie, keď dôjde. Množstvo opráv sa nemenilo, lebo je to náročnosť. Hlásené 25. 12. 2026 v Dead Air. Podľa používateľa sú misie samy osebe dosť jednoduché a priebežné opravy im berú zvyšok náročnosti.
 
 Čo v tejto misii vracia pancier, spolu ho má Condor so základnou výbavou 375 bodov:
 
@@ -529,7 +529,7 @@ Patrí do oblasti mechaník (`crew.ts`) a kampane (`mend`).
 
 ## 25. Opravárenský panel sa nedá nájsť
 
-Stav: zapísané, čaká na pokyn. Hlásené 25. 12. 2026 v kráteri v Dead Air, počas útokov. Používateľ v tomto boji prehral a nenájdený panel označil za prvý problém.
+Stav: hotové 25. 12. 2026, čaká na skúšku na iPhone. Nová budova `bay` so zeleným krížom vo všetkých štyroch misiách na Verdigrise, značka `REPAIR BAY` so vzdialenosťou na displeji a na mape, správy `REPAIRING` a `REPAIR BAY LOST`. Hlásené 25. 12. 2026 v kráteri v Dead Air, počas útokov. Používateľ v tomto boji prehral a nenájdený panel označil za prvý problém.
 
 Príčina: panel je pult vysoký 4,4 m, 58 m západne od riadiacej veže. Rádio o ňom povie raz, ale displej, mapa ani zoznam úloh ho neukazujú (`panels` v `src/sim/battle.ts` sa v `src/ui` nikde nepoužíva). Druhý taký je v parnej elektrárni. Pult má len 60 bodov výdrže, takže v boji môže padnúť a hra to nepovie.
 
@@ -542,7 +542,7 @@ Pri znižovaní opráv podľa hlásenia 24 sú viditeľné panely podmienkou.
 
 ## 26. Prehra v kráteri znamená celú misiu odznova
 
-Stav: návrh agenta, čaká na pokyn. Vyplynul z prehry v Dead Air 25. 12. 2026, používateľ sa naň nesťažoval. Či bol záverečný útok priťažký, po prvom pokuse posúdiť nevie.
+Stav: hotové 25. 12. 2026 pre Dead Air, čaká na skúšku na iPhone. Po prehre ponúkne `Go on from the last checkpoint`: od konca relé alebo od začiatku boja o kráter. Kto padol, ostane mŕtvy, pancier je aspoň na 60 %, bonusy ostávajú. Ďalšia misia ho dostane poľom `checkpoint` pri etape a funkciou `resume` (`src/sim/checkpoint.ts`). Na odmene ani na Hard sa nič nemenilo. Vyplynul z prehry v Dead Air 25. 12. 2026, používateľ sa naň nesťažoval. Či bol záverečný útok priťažký, po prvom pokuse posúdiť nevie.
 
 Príčina: uložená hra (`Save` v `src/sim/campaign.ts`) drží len dokončené misie, rozohraná sa neukladá. Po prehre pri piatej úlohe zo šiestich sa začína od pristátia.
 

@@ -7,7 +7,8 @@ import { distance2d } from '../src/sim/vec';
 import { newSave, parseSave } from '../src/sim/campaign';
 import { CHASSIS, CHASSIS_IDS } from '../src/sim/chassis';
 import { GEAR_IDS, defaultLoadout, freeTons, problems } from '../src/sim/loadout';
-import { supportsOf, toolState, toolsOf } from '../src/sim/tools';
+import { assign, slotsOf, supportsOf, toolState, toolsOf } from '../src/sim/tools';
+import { field, texts } from './field';
 import { missionBattle, run } from './helpers';
 
 const battle = (id: 'lelek' | 'sakal' | 'kondor') => missionBattle('range', defaultLoadout(id), 1);
@@ -16,7 +17,7 @@ it('the wheel holds what the mech carries, and sneaking is chosen at first', () 
   expect(toolsOf(battle('sakal').player)).toEqual(['sneak', 'lamp', 'hook', 'ammo', 'strike', 'mines']);
   expect(toolsOf(battle('kondor').player)).toEqual(['sneak', 'lamp', 'hook', 'ammo', 'strike', 'mines', 'shells']);
   expect(toolsOf(battle('lelek').player)).toEqual(['sneak', 'lamp', 'hook', 'strike', 'mines', 'cloak']);
-  expect(battle('lelek').tool).toBe('sneak');
+  expect(battle('lelek').slots).toEqual({ down: 'sneak', y: 'cloak' });
 });
 
 it('shows what is ready, working or recharging', () => {
@@ -127,4 +128,37 @@ it('a loadout with more tools than places loses only the last ones', () => {
   s.loadouts.kondor.paint = 3;
   const { kondor } = parseSave(JSON.stringify(s)).loadouts;
   expect([kondor.tools, kondor.paint]).toEqual([['strike', 'mines', 'emp'], 3]);
+});
+
+it('a tool lies on one button only, and the cable has its own', () => {
+  const b = battle('lelek');
+  expect(assign(b.slots, 'strike', 'down')).toEqual({ down: 'strike', y: 'cloak' });
+  // What was there changes places with it.
+  expect(assign(b.slots, 'cloak', 'down')).toEqual({ down: 'cloak', y: 'sneak' });
+  expect(assign(b.slots, 'sneak', 'y')).toEqual({ down: 'cloak', y: 'sneak' });
+  expect(assign(b.slots, 'hook', 'down')).toBeNull();
+  expect(assign(b.slots, 'shells', 'y')).toBeNull();
+});
+
+it('takes from a save only what the mech still carries', () => {
+  const { player } = battle('sakal');
+  expect(slotsOf(player, { down: 'mines', y: 'sneak' })).toEqual({ down: 'mines', y: 'sneak' });
+  expect(slotsOf(player, { down: 'cloak', y: 'hook' })).toEqual(slotsOf(player));
+  const same = slotsOf(player, { down: 'strike', y: 'strike' });
+  expect(same.y).not.toBe(same.down);
+});
+
+it('a shock pulse says whom it has reached, and marks them until they run again', () => {
+  const loadout = { ...defaultLoadout('lelek'), tools: ['emp' as const] };
+  const b = field([], { loadout });
+  const said = () => {
+    b.slots.y = 'emp';
+    b.activate('emp');
+    return texts(run(b, NO_INPUT, 0.1)).filter((s) => s.startsWith('SHOCK PULSE'));
+  };
+  const u = b.addVehicle(1, 'tank', { x: 0, z: -60 });
+  expect(said()).toEqual(['SHOCK PULSE: 1 SHUT DOWN']);
+  expect([u.shutdown, u.shocked]).toEqual([true, true]);
+  run(b, NO_INPUT, 30);
+  expect([u.shutdown, u.shocked]).toEqual([false, false]);
 });

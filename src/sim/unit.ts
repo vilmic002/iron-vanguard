@@ -48,6 +48,8 @@ export interface Unit {
   heatCap: number;
   cooling: number;
   shutdown: boolean;
+  /** Shut down by a shock pulse, until it runs again */
+  shocked: boolean;
   /** Coolant left, 0..1 (0..2 with the extra tank). */
   coolant: number;
   target: Unit | null;
@@ -111,7 +113,7 @@ const mount = (slot: Hardpoint, id: WeaponId, barrels: Vec3[] = [slot.at]): Moun
 
 function base(id: number, team: Team, chassis: Chassis, mech: MechState) {
   return {
-    id, team, player: false, chassis, mech, heat: 0, shutdown: false, target: null, lock: 0, power: 1, tag: '',
+    id, team, player: false, chassis, mech, heat: 0, shutdown: false, shocked: false, target: null, lock: 0, power: 1, tag: '',
     deadFor: null, crashed: null, noted: false, flicker: 0, vanished: null, disabled: false, fallen: null, idle: 0, felledBy: null, intercept: 0, devices: {}, shield: 0, silent: false, lamp: false, flare: 0, chill: 0, drowning: 0, ai: null, hologram: null, stagger: 0, lunge: 0, cargo: false, aim: { x: mech.x, y: mech.y + 6, z: mech.z - 100 },
   };
 }

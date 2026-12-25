@@ -34,6 +34,63 @@ const toTheCrater = () => {
 };
 
 describe('Dead Air', () => {
+  it('after a defeat in the crater it goes on from there', () => {
+    const b = toTheCrater();
+    const c = b.checkpoint!;
+    expect(c.stage).toBe(4);
+    b.player.sections.la!.core = 0;
+    const again = missionBattle('deadair', defaultLoadout('kondor'), 2, undefined, {}, JSON.parse(JSON.stringify(c)));
+    expect(stage(again).text).toContain('Hold the crater');
+    expect(again.player.mech.x).toBeCloseTo(c.x);
+    // Whoever was dead stays dead, and nothing that was cut has power until the reactor starts.
+    expect(again.hostiles().length).toBe(0);
+    expect(again.sites.every((s) => s.done)).toBe(true);
+    expect(again.objective('unheard').state).toBe(b.objective('unheard').state);
+    expect(again.player.sections.la!.core).toBeGreaterThan(0);
+    expect(again.checkpoint).toEqual(c);
+    // The attacks begin anew.
+    wait(again, 25);
+    expect(again.hostiles('relief').length).toBeGreaterThan(3);
+  });
+
+  it('the first checkpoint keeps what lives, what is broken and what the armor was', () => {
+    const b = start();
+    b.damageBuilding(b.arena.buildings.find((x) => x.tag === 'net:town')!, 1e5);
+    finish(b, 'crest', 'field');
+    remove(b, 'picket');
+    for (const s of Object.values(b.player.sections)) s.armor = 0;
+    wait(b, 3);
+    const c = b.checkpoint!;
+    expect(c.stage).toBe(1);
+    const again = missionBattle('deadair', defaultLoadout('kondor'), 1, undefined, {}, c);
+    expect(stage(again).text).toContain('ridge');
+    expect(again.hostiles('picket').length).toBe(0);
+    expect(again.hostiles('yard').length).toBe(b.hostiles('yard').length);
+    expect(again.arena.buildings.find((x) => x.tag === 'net:town')!.dead).toBe(true);
+    const { ct } = again.player.sections;
+    expect(ct!.armor / ct!.maxArmor).toBeCloseTo(0.6);
+    expect(again.alarmReach).toBe(b.alarmReach);
+    // No hunting party for an alarm that is long over
+    const before = again.hostiles().length;
+    wait(again, 2);
+    expect(again.hostiles().length).toBeLessThanOrEqual(before);
+  });
+
+  it('a defeat before the relays are silent starts again from the landing', () => expect(start().checkpoint).toBeNull());
+
+  it('names the relay or station above the marker', () => {
+    const b = start();
+    remove(b);
+    wait(b, 0.2);
+    expect(stage(b).label).toBeTruthy();
+    finish(b, 'town', 'crest', 'field');
+    wait(b, 3);
+    finish(b, 'battery', 'steam', 'fuel', 'yard');
+    wait(b, 4);
+    expect(stage(b)).toMatchObject({ text: 'Cut the power of all five stations', progress: '4/5' });
+    expect(stage(b).label!.toLowerCase()).toContain('reactor');
+  });
+
   it('every silent relay makes the outposts deafer', () => {
     const b = start();
     const reach = [[b.alarmReach, b.wordReach]];

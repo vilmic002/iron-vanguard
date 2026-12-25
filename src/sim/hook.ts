@@ -38,7 +38,7 @@ const STRAIN = (tons: number) => 1.6 - tons / 120;
 /** What needs a mech that the cable can lift */
 const LIFTS: ReadonlySet<HookOffer> = new Set(['CLIMB', 'HANG', 'CROSS']);
 /** Tall and thin, so that a mech can pull it over */
-const LOOSE: ReadonlySet<BuildingKind> = new Set(['stack', 'gantry', 'crane', 'comms', 'derrick']);
+const LOOSE: ReadonlySet<BuildingKind> = new Set(['stack', 'gantry', 'crane', 'comms', 'derrick', 'sweeper']);
 /** Seconds of the fall, shared with the picture */
 export const FALL = 1.7;
 /** Light things that come apart */
@@ -54,6 +54,8 @@ export class Hook {
   /** Where the end of the cable is */
   tip: Vec3 = { x: 0, y: 0, z: 0 };
   charge = 1;
+  /** Whether this mech has been told that it is too heavy to be lifted */
+  refused = false;
   private age = 0;
   private flight = 0;
   /** How fast the cable carries the mech through the air, 0..1 */
@@ -131,6 +133,16 @@ export class Hook {
     return this.lift(b, player.aim, o);
   }
 
+  /** Whether the mech stands so near to a wall that it cannot aim at its upper edge */
+  tooNear(b: Battle): boolean {
+    const { mech: m, chassis } = b.player;
+    const wall = b.aimed ? null : b.aimedBuilding;
+    if (!wall || !WINCH(chassis.tons) || this.work || m.airborne || Math.abs(m.speed) > 3 || LOOSE.has(wall.kind) || LIGHT.has(wall.kind)) return false;
+    const { far } = sideOf(wall, m.x, m.z);
+    const up = wall.y + wall.h - HOOK.edge - m.y - chassis.hip - chassis.eye.y;
+    return far < 40 && up > 0 && Math.atan2(up, Math.max(1, far)) > chassis.pitchUp && up < HOOK.reach * 0.6;
+  }
+
   /** Below its centre of mass a tower only trembles. */
   private low(o: Building, at: Vec3): boolean {
     return at.y - o.y < Math.min(HOOK.top, o.h * HOOK.high);
@@ -197,6 +209,7 @@ export class Hook {
       if (!elsewhere || !offer || !LIFTS.has(offer)) return this.release(b);
     }
     if (offer === 'AIM HIGHER') return b.report({ type: 'denied', text: 'Too low: up there it would tip over.' });
+    if (offer === 'TOO HEAVY') this.refused = true;
     if (offer === 'TOO HEAVY') return b.report({ type: 'denied', text: 'Your mech is too heavy for the winch.' });
     if (this.charge < 1) return b.report({ type: 'denied', text: 'Still recharging.' });
     const { player } = b;
@@ -761,6 +774,8 @@ export class Hook {
   fell(b: Battle, o: Building, yaw: number): void {
     if (o.lying || o.dead || this.falling.some((f) => f.b === o)) return;
     this.falling.push({ b: o, yaw: o.falls ?? yaw, age: 0 });
+    // A searchlight goes out as soon as its tower leans.
+    if (o.kind === 'sweeper') o.idle = true;
     b.report({ type: 'topple', building: o, yaw: o.falls ?? yaw });
   }
 

@@ -432,7 +432,7 @@ export class Effects {
           for (let i = 0; i < 46; i++) {
             const a = (i / 46) * 6.283;
             const to = { x: e.at.x + Math.cos(a) * 9, y: e.at.y + spread(2), z: e.at.z + Math.sin(a) * 9 };
-            if (i % 4 === 0) this.beam(e.at, { x: e.at.x + Math.cos(a) * 34, y: e.at.y + spread(5), z: e.at.z + Math.sin(a) * 34 }, 0x70b0ff, 0.8, 0.25);
+            if (i % 4 === 0) this.beam(e.at, { x: e.at.x + Math.cos(a) * e.radius, y: e.at.y + spread(5), z: e.at.z + Math.sin(a) * e.radius }, 0x70b0ff, 0.8, 0.25);
             this.color.set(0x70b8ff);
             this.fire.add({ ...to, vx: Math.cos(a) * 130, vy: 0, vz: Math.sin(a) * 130, size: 4, growth: 9, rotation: a, spin: 0, r: this.color.r * 1.6, g: this.color.g * 1.6, b: this.color.b * 1.6, alpha: 0.7, gravity: 0, drag: 0.7, age: 0, life: 0.75 });
           }
@@ -986,6 +986,15 @@ export class Effects {
     for (const u of units) {
       const m = u.mech;
       let t = (this.timers.get(u.id) ?? Math.random() * 0.2) - dt;
+      if (u.shocked && u.shutdown && alive(u) && Math.random() < dt * 14) {
+        // Charge creeps over the hull until the reactor is back.
+        const [r, h] = [u.chassis.radius * 0.8, u.chassis.height];
+        const spot = (): Vec3 => ({ x: m.x + spread(r), y: m.y + h * between(0.25, 1), z: m.z + spread(r) });
+        const [from, to] = [spot(), spot()];
+        this.beam(from, to, 0x80c8ff, 0.35, 0.12);
+        this.sparks(from, 4, 0x90d0ff);
+        this.emit(this.fire, to, 1, { color: 0x60a8ff, power: 1.6, size: 2.2, speed: 0.5, life: 0.18 });
+      }
       if (alive(u) && m.thrusting) {
         for (const side of [-0.8, 0.8]) {
           const at = torsoPoint(u, { x: side, y: 0.6, z: 1.7 });

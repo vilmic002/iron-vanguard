@@ -77,10 +77,10 @@ const STATIONS: readonly Station[] = [
   {
     name: 'Cable: the rock', x: 0, z: 10, radius: 120,
     tasks: [
-      { how: 'Hold RB and choose CABLE. Aim at the rock face, press D-pad ↓. The cable hangs loose; left stick forward pulls you to the rock.', when: winch, done: (b) => b.player.mech.hang !== null },
+      { how: 'Aim at the rock face and hold D-pad ↓. The cable hangs loose; left stick forward pulls you to the rock.', when: winch, done: (b) => b.player.mech.hang !== null },
       { how: 'While you hang, the left stick moves you up and down. Go down 5 m.', when: winch, done: (b, _, was) => b.player.mech.hang !== null && was.high - b.player.mech.y > 5 },
       { how: 'Let go (D-pad ↓), step back, aim at most 6 m under the edge and keep pulling: up the wall and over it.', when: winch, done: onRock },
-      { how: 'Hold RB, choose CABLE and aim at the rock: this mech is too heavy, and the display says so.', when: (u) => !winch(u), done: (b) => b.tool === 'hook' && b.hook.offer(b) === 'TOO HEAVY' },
+      { how: 'Aim at the rock and hold D-pad ↓: this mech is too heavy for the cable, and the display says so.', when: (u) => !winch(u), done: (b) => b.hook.refused },
     ],
   },
   {
@@ -118,7 +118,7 @@ const STATIONS: readonly Station[] = [
     tasks: [
       { how: 'Mines lie under the scrub to the north. Thermal vision (View) and a scan show them; the eye finds loose earth from near.', done: (b) => b.mines.some((m) => m.team === 1 && distance2d(m, b.player.mech) < 60) },
       { how: 'Shoot a mine from a distance. Under your feet, one takes most of the armor of a leg.', done: (b, _, was) => laid(b) < was.mines },
-      { how: 'Hold D-pad ↓ and draw an air strike over the houses. The view from above says what will fall, and what the rest will lose.', done: (b) => dead(b, 'house') },
+      { how: 'Hold RB, point at AIR STRIKE and press A, then draw it over the houses. The view from above says what will fall, and what the rest will lose.', done: (b) => dead(b, 'house') },
       { how: 'Fire at the bunker behind the houses with every weapon: each of them leaves a mark of its own.', done: (b) => b.arena.buildings.some((x) => x.tag === 'butt' && x.hp < x.maxHp) },
     ],
   },

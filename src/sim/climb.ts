@@ -53,12 +53,28 @@ export function cling(b: Battle, u: Unit, o: Building): void {
   b.report({ type: 'notice', text: 'CLIMBING' });
 }
 
+/** Whoever is too heavy to climb and pushes against a wall is told so, now and then. */
+function shove(b: Battle, u: Unit, c: MechControls, dt: number): void {
+  const { mech: m, chassis } = u;
+  b.shoved = Math.max(b.shoved - dt * 0.02, 0);
+  if (!b.climbing || chassis.tons <= 50 || u.fallen !== null || u.shutdown || m.airborne || c.throttle < 0.5 || Math.abs(m.speed) > 2.5 || b.shoved > 1) return;
+  const reach = chassis.radius + 2.4;
+  const o = b.arena.obstacle(m.x - Math.sin(m.heading) * reach, m.z - Math.cos(m.heading) * reach, m.y, 0.5);
+  if (!o || !rough(b, u, o) || o.h < 8 || Math.cos(m.heading - sideOf(o, m.x, m.z).face) < 0.75) return;
+  b.shoved += dt;
+  if (b.shoved < 1) return;
+  // It counts down slowly from here, so that nobody hears it at every corner.
+  b.shoved = 1.4;
+  b.report({ type: 'notice', text: chassis.tons <= 70 ? 'TOO HEAVY TO CLIMB: STEP BACK AND USE THE CABLE' : 'TOO HEAVY TO CLIMB' });
+}
+
 /** One step on a wall. Returns false when the mech walks by itself. */
 export function climb(b: Battle, u: Unit, c: MechControls, dt: number): boolean {
   if (!u.player) return false;
   const { mech: m, chassis } = u;
   const grip = gripOf(u);
   if (!m.cling) {
+    if (!grip) shove(b, u, c, dt);
     m.grab = !u.shutdown && c.throttle > (m.airborne ? 0.2 : 0.4) && wallAhead(b, u) ? m.grab + dt : 0;
     // From a jump the light ones catch the wall at once.
     if (!m.grab || (m.airborne ? grip !== LIGHT || c.jets || m.rest > 0 || m.vy > 3 || m.vy < -20 : m.grab < CLIMB.push)) return false;

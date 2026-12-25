@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import { createAi, think } from '../src/sim/ai';
 import { Battle, NO_INPUT, type BattleEvent, type MissionScript, type PlayerInput } from '../src/sim/battle';
 import { DIFFICULTIES } from '../src/sim/campaign';
+import type { Checkpoint } from '../src/sim/checkpoint';
 import type { Choices } from '../src/sim/choices';
 import { defaultLoadout, type Loadout } from '../src/sim/loadout';
 import { MISSIONS, createArena, type MissionId } from '../src/sim/missions';
@@ -16,9 +17,9 @@ import { distance2d } from '../src/sim/vec';
 export const DT = 1 / 60;
 export const idle: MissionScript = { start() {}, update() {} };
 
-export function missionBattle(id: MissionId, loadout: Loadout, seed: number, power: number = DIFFICULTIES[1].power, past: Choices = {}): Battle {
+export function missionBattle(id: MissionId, loadout: Loadout, seed: number, power: number = DIFFICULTIES[1].power, past: Choices = {}, from?: Checkpoint): Battle {
   const m = MISSIONS[id];
-  const b = new Battle({ arena: createArena(m), loadout, start: m.start, heading: m.heading, script: m.script(), enemyPower: power * (m.ease ?? 1), tactics: levelFor(power), seed, past });
+  const b = new Battle({ arena: createArena(m), loadout, start: from ?? m.start, heading: from?.heading ?? m.heading, from, script: m.script(), enemyPower: power * (m.ease ?? 1), tactics: levelFor(power), seed, past });
   deploy(b, m, usual(m));
   return b;
 }

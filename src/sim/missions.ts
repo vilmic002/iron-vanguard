@@ -468,11 +468,11 @@ function lessons(): Lesson[] {
     { text: 'A: hold to jump', say: 'Jump jets carry the mech while they have fuel. The left stick steers the flight.', needs: (b) => b.player.mobility.jetTime > 0, done: (b) => b.player.mech.airborne && b.player.mech.y - b.arena.terrain.height(b.player.mech.x, b.player.mech.z) > 8 },
     { text: 'Y: switch the view', needs: (b) => b.bumper, say: 'The Y button switches between cockpit and outside view.', begin: (b) => { memory = b.cameraMode === 'cockpit' ? 0 : 1; }, done: (b) => (b.cameraMode === 'cockpit' ? 0 : 1) !== memory },
     { text: 'D-pad ↑: mark an enemy in your sights', say: 'Aim at an enemy and press D-pad up to mark it. Marked enemies never leave your radar.', begin: (b) => { dummy(b, { x: 60, z: 20 }, 'truck'); dummy(b, { x: 90, z: 30 }); }, done: (b) => b.contacts.list.some((c) => c.marked) },
-    { text: 'D-pad ↓: sneak', say: 'D-pad down makes the mech crouch and walk quietly. Press it again to stand up.', begin: (b) => { b.tool = 'sneak'; }, done: (b) => b.player.silent },
+    { text: 'D-pad ↓: sneak', say: 'D-pad down makes the mech crouch and walk quietly. Press it again to stand up.', begin: (b) => { b.slots = { ...b.slots, down: 'sneak' }; }, done: (b) => b.player.silent },
     ...[true, false].map((bumper): Lesson => ({
-      text: bumper ? 'Hold RB: choose another tool with the right stick' : 'Hold Y: choose another tool with the right stick',
-      say: 'Sneaking is only one of your tools. Hold the button, point at another one and let go. D-pad down uses it.',
-      needs: (b) => b.bumper === bumper, begin: (b) => { b.tool = 'sneak'; }, done: (b) => b.tool !== 'sneak',
+      text: bumper ? 'Hold RB, point at another tool with the right stick, press D-pad ↓' : 'Hold Y, point at another tool with the right stick, press D-pad ↓',
+      say: 'Sneaking is only one of your tools. Hold the button, point at another one and press D-pad down. From then on it lies there. Press A instead to use it at once.',
+      needs: (b) => b.bumper === bumper, begin: (b) => { b.slots = { ...b.slots, down: 'sneak' }; }, done: (b) => b.slots.down !== 'sneak',
     })),
     { text: 'D-pad →: drop flares', say: 'D-pad right drops flares against missiles. Hold it for the special ability of your mech.', done: (b) => b.kit.flaring > 0 },
     {

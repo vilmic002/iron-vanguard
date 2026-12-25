@@ -21,6 +21,7 @@
 - Správanie nepriateľov: `src/sim/ai.ts`; pomoc pri mierení: `src/sim/battle.ts` (`ASSIST_CONE`)
 - Dlhé misie: `src/sim/highwater.ts`, `crucible.ts`, `dustline.ts`, `undertow.ts`; etapy a pomôcky na ich skladanie `src/sim/stages.ts`, opevnenia a hliadky `src/sim/fort.ts`. Poškodenie od nepriateľov v misii zmierňuje pole `ease` v `MissionDef`, čiastočnú opravu panciera po každej etape určuje `mend` v `staged`
 - Lano: `HOOK` v `src/sim/hook.ts`, navijak podľa hmotnosti `WINCH`, ťahanie blokov `TOW`, tvrdé nárazy `CRASH` a `BRACED`; lezenie po stenách: `CLIMB`, `LIGHT` a `MEDIUM` v `climb.ts`; tím ženistov: `CREW` v `crew.ts`; strelivo: `AMMO` v `ammo.ts`
+- Kruh nástrojov: čo na ktoré tlačidlo smie a čo má svoje natrvalo, `FIXED`, `assign` a `slotsOf` v `src/sim/tools.ts`. Kontrolný bod po prehre: pole `checkpoint` pri etape a `resume` v `staged`, obnova v `src/sim/checkpoint.ts`; zatiaľ len Dead Air
 - Pozornosť stráží (výbuch, zásah, vrak, rádio): `ALERT` v `src/sim/alert.ts`; pechota: `LAUNCH` v `infantry.ts`; míny a mínové polia: `FIELD` v `minefield.ts`
 - Denník misie: záznam `src/sim/journal.ts`, kresba pri mape `src/ui/MissionLog.ts`. Čo má hráč v etape urobiť, hovorí krátko pole `how`; dlhé misie ho majú pri každej etape
 - Proving ground (skúšobná mapa s ôsmimi stanovišťami): `STATIONS` v `src/sim/proving.ts`. Nová vec na vyskúšanie je nový záznam v `tasks`: čo urobiť (`how`), kedy je hotovo (`done`) a pre ktoré stroje platí (`when`)
@@ -71,6 +72,7 @@ Hotové, na iPhone ešte neskúšané:
 - velenie čate zhora (D-pad ←): presun, tlak, útok, smer alebo strana útoku ťahaním, poradie rozkazov, zákaz streľby; misia Divided Front. Automatický pilot na Normal s jednoduchým plánom rozkazov vyhral 6 z 12 behov (2 nestihol do 15 minút) a pozície udržal vo všetkých; keď ho čata iba nasledovala, prehral všetkých 6; keď robila, čo chcela, vyhral 3 zo 6 a vždy stratil aspoň jednu pozíciu
 - označenie budovy podržaním X (`src/sim/landmark.ts`): pohľad velenia sa potom otvorí nad ňou a jeden rozkaz na ňu pošle čatu; modrý kríž v mieridle na vlastných (`crossed` v `src/ui/Hud.ts`)
 - kabíny podľa tvaru mechov: okno, steny a palubovka každého stroja, vlastný trup pred sklom vo farbe náteru, tri kontrolky (teplo, prerazený pancier, rakety), rámy obrazoviek, kompas podľa kabíny; mieridlo je v základe všade rovnaké, podľa mechu sa zapína v nastaveniach (`Reticle`)
+- opravy z hlásení 17 až 26 bez zmeny náročnosti (25. 12. 2026, `docs/hlasenia.md`): priraďovanie nástrojov v kruhu, lano na podržaní D-pad ↓, viditeľný Shock pulse, svetlomety, opravárenské stanice, pokračovanie po prehre v Dead Air
 - opravy z hlásení 1 až 16 (24. 12. 2026, `docs/hlasenia.md`): lezenie, skok a lano podľa hmotnosti, stráže reagujú na výbuchy a zásahy, pechota mieri a kryje sa, míny sa dajú odpáliť a majú ich aj nepriatelia, denník misie
 - druhé kolo opráv po Proving ground (24. 12. 2026):
   - lano je závažie na lane: kým hráč neťahá (ľavá páčka dopredu), je voľné a prevísa; po rovine len pomáha nohám, cez priekopu sa mech zhupne a narazí do steny pod hranou, bez ťahania si ublíži na nohách; Colossus sa nezdvihne

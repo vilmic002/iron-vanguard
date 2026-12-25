@@ -83,6 +83,19 @@ export const SHAPES: Record<BuildingKind, () => Parts> = {
     const b = new ShapeBuilder(3).box(4, 2.6, 2, [0, 1.3, 0], { color: 0x4c545a, top: [0.9, 0.7], bevel: 0.15 }).box(3.4, 1.8, 0.5, [0, 3.5, 0], { color: 0x33393e, bevel: 0.1 });
     return { metal: b.build(), glow: new ShapeBuilder().box(2.9, 1.3, 0.62, [0, 3.5, 0], { color: 0x38ff9a }).box(0.25, 5, 0.25, [1.9, 6, 0], { color: 0x38ff9a }).build() };
   },
+  bay() {
+    // A gate of steel with a green cross over it that is seen from far away, and arms with welding torches
+    const b = new ShapeBuilder(3);
+    const g = new ShapeBuilder();
+    for (const s of [-1, 1]) {
+      b.box(1.8, 9, 3.4, [s * 3.5, 4.5, 0], { color: 0x59636a, top: [0.8, 0.8], bevel: 0.25 }).box(2.4, 1.2, 5, [s * 3.3, 0.6, 0], { color: 0x33393e, bevel: 0.2 });
+      b.box(0.7, 0.7, 3.6, [s * 2.2, 6.4, s * 1.6], { color: 0xb88c28, rot: [0.35 * s, 0, 0], bevel: 0.1 });
+      for (const f of [-1, 1]) g.box(0.5, 6.4, 0.2, [s * 3.5, 4.8, f * 1.75], { color: 0x38ff9a });
+    }
+    b.box(9, 1.6, 3, [0, 9, 0], { color: 0x4c545a, bevel: 0.25 }).box(5.2, 4.4, 0.9, [0, 11, 0], { color: 0x26302c, bevel: 0.15 });
+    for (const f of [-1, 1]) g.box(3.6, 1.1, 0.2, [0, 11, f * 0.5], { color: 0x38ff9a }).box(1.1, 3.6, 0.2, [0, 11, f * 0.5], { color: 0x38ff9a });
+    return { metal: b.build(), glow: g.build() };
+  },
   pillar() {
     const { w, d, h } = BUILDINGS.pillar;
     const b = new ShapeBuilder(8).box(w * 0.72, h, d * 0.72, [0, h / 2, 0], { color: 0x868c90, bevel: 0.8 }).box(w, 4, d, [0, 2, 0], { color: 0x6a7074, bevel: 0.5 }).box(w * 1.1, 3, d * 1.1, [0, h - 1.5, 0], { color: 0x5a6064, bevel: 0.4 });

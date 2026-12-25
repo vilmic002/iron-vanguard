@@ -50,7 +50,7 @@ describe('missions', () => {
       else if (l.startsWith('Y:')) (b.cameraMode = b.cameraMode === 'chase' ? 'cockpit' : 'chase'), say({}, 0.3);
       else if (l.startsWith('D-pad ↑')) b.contacts.mark(b.hostiles()[0]!), say({}, 0.3);
       else if (l.startsWith('D-pad ↓')) b.toggleSilent(), say({}, 0.3);
-      else if (l.startsWith('Hold RB')) (b.tool = 'strike'), say({}, 0.3);
+      else if (l.startsWith('Hold RB')) (b.slots = { ...b.slots, down: 'strike' }), say({}, 0.3);
       else if (l.startsWith('D-pad →')) b.flare(), say({}, 0.3);
       else if (l.startsWith('D-pad ←')) b.lance.give(b, b.wingmen, 'move', { at: b.player.mech }), say({}, 0.3);
       else {
