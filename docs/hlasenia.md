@@ -1,6 +1,6 @@
 # Hlásenia z hrania
 
-Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn. Pokyn na hlásenia 1 až 16 prišiel 24. 12. 2026. Text pod stavom je pôvodný rozbor pred opravou. Hlásenia 17 až 25 na pokyn čakajú.
+Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn. Pokyn na hlásenia 1 až 16 prišiel 24. 12. 2026. Text pod stavom je pôvodný rozbor pred opravou. Hlásenia 17 až 26 na pokyn čakajú.
 
 ## 1. Dust Line: tím je na palube, ale postavičky stoja na mape
 
@@ -539,6 +539,17 @@ Návrh:
 - Väčšia a svietiaca stavba, do ktorej sa mech postaví, namiesto malého pultu. Tým by názov zodpovedal tomu, čo hráč hľadá.
 
 Pri znižovaní opráv podľa hlásenia 24 sú viditeľné panely podmienkou.
+
+## 26. Prehra v kráteri znamená celú misiu odznova
+
+Stav: návrh agenta, čaká na pokyn. Vyplynul z prehry v Dead Air 25. 12. 2026, používateľ sa naň nesťažoval. Či bol záverečný útok priťažký, po prvom pokuse posúdiť nevie.
+
+Príčina: uložená hra (`Save` v `src/sim/campaign.ts`) drží len dokončené misie, rozohraná sa neukladá. Po prehre pri piatej úlohe zo šiestich sa začína od pristátia.
+
+Návrh:
+- Po prehre ponuka `Try again from here`, ktorá misiu spustí od začiatku poslednej väčšej úlohy. V Dead Air po umlčaní relé a po skopírovaní kódov.
+- Netreba ukladať celý stav bitky. Stačí si pamätať, ktorá úloha to bola, a misiu do nej pripraviť: splnené miesta hotové, stráže na nich preč, pancier aspoň na 60 %, plné strelivo.
+- Bonusy ostanú tak, ako boli. Na Hard kontrolné body vypnúť alebo znížiť odmenu.
 
 ## Zhodnotenie misie, 23. 12. 2026
 
