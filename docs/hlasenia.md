@@ -1,6 +1,6 @@
 # Hlásenia z hrania
 
-Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn. Pokyn na hlásenia 1 až 16 prišiel 24. 12. 2026. Text pod stavom je pôvodný rozbor pred opravou. Hlásenia 17 až 22 na pokyn čakajú.
+Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn. Pokyn na hlásenia 1 až 16 prišiel 24. 12. 2026. Text pod stavom je pôvodný rozbor pred opravou. Hlásenia 17 až 23 na pokyn čakajú.
 
 ## 1. Dust Line: tím je na palube, ale postavičky stoja na mape
 
@@ -482,6 +482,23 @@ Návrh:
 - Ponuky lana odlíšiť od šplhania: `CABLE ↓: PULL UP` namiesto `CLIMB` a `CABLE ↓: HANG` namiesto `HANG`.
 - Keď ťažký mech tlačí do steny: `TOO HEAVY TO CLIMB: USE THE CABLE`.
 - Keď je vybraté lano a mech stojí pri stene, na ktorej hranu nedomieri: `STEP BACK FOR THE CABLE`.
+
+## 23. Dead Air: tri počty pri jednej úlohe, ktoré k sebe nesedia
+
+Stav: zapísané, čaká na pokyn. Hlásené 25. 12. 2026. Nad ďalšou napájacou stanicou svieti žlté `3/6`, vľavo hore je `Cut the power of the three transmitters 4/5`.
+
+Čo čísla znamenajú:
+- `3/6` nad značkou: tretia úloha misie zo šiestich (`markers` v `src/ui/Hud.ts`, `step`/`steps`). So stanicami nesúvisí, ale stojí priamo nad jednou z nich, takže vyzerá ako jej poradie. Platí to vo všetkých misiách s etapami.
+- `4/5` v zozname: odpojené sú štyri stanice z piatich (`progress` v `src/sim/deadair.ts`).
+- „three transmitters“: tri vysielače, ktoré týchto päť staníc napája. Na západný a východný idú po dve stanice, na severný jedna. Zadanie to nikde nevysvetlí.
+
+Návrh:
+- Nad značkou namiesto `3/6` názov cieľa, tu napríklad `REACTOR`. Pole `label` na to už je. Poradie úlohy ostane v pásiku nad zoznamom a pri nástupe úlohy (`GOAL 3 OF 6`).
+- Text úlohy počíta to isté čo číslo: `Cut the five power stations 4/5`.
+- V nápovede vysvetliť vzťah: päť staníc napája tri vysielače, vysielač stíchne, až keď sú odpojené všetky jeho stanice. Prípadne aj stav vysielačov: `WEST OFF, EAST 1 LEFT, NORTH OFF`.
+- To isté prejsť v ostatných misiách: číslo pri úlohe má počítať to, čo úloha pomenúva.
+
+Zmena značky patrí do HUD, text úlohy do oblasti kampane.
 
 ## Zhodnotenie misie, 23. 12. 2026
 
