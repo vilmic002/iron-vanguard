@@ -1,6 +1,6 @@
 # Hlásenia z hrania
 
-Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn. Pokyn na hlásenia 1 až 16 prišiel 24. 12. 2026. Text pod stavom je pôvodný rozbor pred opravou.
+Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn. Pokyn na hlásenia 1 až 16 prišiel 24. 12. 2026. Text pod stavom je pôvodný rozbor pred opravou. Hlásenia 17 a 18 na pokyn čakajú.
 
 ## 1. Dust Line: tím je na palube, ale postavičky stoja na mape
 
@@ -318,6 +318,48 @@ Stav: hotové 24. 12. 2026. Hlásené 23. 12. 2026 po dohratí misie.
 Príčina (`updateVehicle` v `src/gfx/UnitModel.ts`): vrak lietadla sa otáča podľa času od zničenia a nič ho nezastaví pri dopade. Točí sa až do zmiznutia po 45 s a s ním aj rotor. Rovnako vrtuľníky.
 
 Návrh: otáčanie a rotor sa zastavia pri dopade, vrak ostane ležať naklonený, pri dopade iskry a prach. Malá oprava v oblasti grafiky.
+
+## 17. V kabíne nevidno, čo je na D-pade
+
+Stav: zapísané, čaká na pokyn. Hlásené 25. 12. 2026, pri hraní prvej misie na Verdigrise. Nová kabína sa inak páči a používateľovi to podľa jeho slov až tak neprekáža.
+
+Zistené na snímkach Dead Air zo všetkých piatich kabín (874 × 402 bodov): zoznam sa na pravej obrazovke kreslí v každej. Písmo má však najviac 9 bodov (`directions` v `src/ui/Hud.ts`), obrazovka je dole pri okraji a otočená. Dlhé stlačenie označuje len krátka čiarka pred názvom, ktorú nič nevysvetľuje.
+
+Neoverené: ktorý mech to bol a či nemá používateľ v nastaveniach vypnuté `D-pad help`. Vtedy zoznam chýba celý.
+
+Návrh:
+- Písmo aspoň 11 bodov. Miesto sa získa zmenšením postavy mecha, ktorá pri zapnutej pomoci zaberá asi tretinu obrazovky.
+- Pri dlhom stlačení namiesto čiarky slovo `HOLD`.
+- Riešiť spolu s hlásením 18, lebo to zmení, čo na D-pade je.
+
+## 18. Zariadenia sú raz na Y, raz na D-pade, raz na oboch
+
+Stav: zapísané, čaká na rozhodnutie. Hlásené 25. 12. 2026: to, čo sa vyberie cez RB, sa niekedy objaví na podržanom Y aj na D-pade, inokedy len na jednom z nich, a hráč nevie prečo.
+
+Príčina: nie je to náhodné, ale platia naraz štyri pravidlá a hra ich nikde nevysvetlí.
+
+| Výber v kruhu (RB) | D-pad ↓ krátko | D-pad ↓ podržať | Y podržať |
+| --- | --- | --- | --- |
+| zariadenie (štít, maskovanie, opravy, pulz, návnada, dym) | to isté | prvá podpora v poradí | to isté |
+| plíženie, svetlomet, lano, strelivo | to isté | prvá podpora v poradí | prvé zariadenie v poradí |
+| letecký útok, míny | to isté | prvá podpora, teda niekedy to isté | prvé zariadenie v poradí |
+
+- Y riadi `quick` v `src/sim/battle.ts`: vezme vybraný nástroj, ak je to zariadenie, inak prvé nainštalované. Výber preto raz zmení obe tlačidlá a raz len D-pad.
+- Podržaný D-pad ↓ berie vždy prvú podporu (`supportsOf(...)[0]` v `src/main.ts`), nech je vybraté čokoľvek.
+- Condor má navyše `BARRAGE` na podržanom D-pade → aj v kruhu (`shells` v `toolsOf`), so spoločným nabíjaním.
+- Keď sady zbraní prepína Y namiesto RB, kruh je na podržanom Y a rýchle zariadenie na X, ale len pri otvorenom kruhu.
+- Kruh ukazuje iba `USE IT WITH D-PAD ↓`, o Y nehovorí. Y je na obrazovke zbraní, D-pad na inej.
+- Na D-pade ↑ (označenie, scan) sa zo zariadení neobjaví nič.
+
+Návrh: jedna vec na jednom mieste.
+- V kruhu sa vyberá a D-pad ↓ vybrané použije. Nič iné výber nemení.
+- Podržané Y a podržaný D-pad ↓ prestanú zariadenia a podporu spúšťať a ostanú voľné.
+- `BARRAGE` ostane len na D-pade →, kde má špeciálnu funkciu každý mech.
+- Rovnako to bude platiť, aj keď sady prepína Y.
+
+Cena: štít či opravy už nebudú na jedno tlačidlo, kým je vybrané niečo iné. Čas pri otvorenom kruhu beží na pätinu, takže strata je malá.
+
+Druhá možnosť: Y podržať bude vždy zariadenie z prvého miesta v dielni, natrvalo a s nápisom `Y` pri tom mieste, a v kruhu nebude. Zachová rýchly štít, ale treba si pamätať dve miesta.
 
 ## Zhodnotenie misie, 23. 12. 2026
 
