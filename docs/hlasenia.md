@@ -1,6 +1,6 @@
 # Hlásenia z hrania
 
-Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn. Pokyn na hlásenia 1 až 16 prišiel 24. 12. 2026. Text pod stavom je pôvodný rozbor pred opravou. Hlásenia 17 až 23 na pokyn čakajú.
+Používateľ hlási počas hry, tu sa zapisuje príčina a návrh. Do kódu ide zmena až na jeho pokyn. Pokyn na hlásenia 1 až 16 prišiel 24. 12. 2026. Text pod stavom je pôvodný rozbor pred opravou. Hlásenia 17 až 24 na pokyn čakajú.
 
 ## 1. Dust Line: tím je na palube, ale postavičky stoja na mape
 
@@ -499,6 +499,33 @@ Návrh:
 - To isté prejsť v ostatných misiách: číslo pri úlohe má počítať to, čo úloha pomenúva.
 
 Zmena značky patrí do HUD, text úlohy do oblasti kampane.
+
+## 24. Tím na palube stále opravuje, hra je potom príliš ľahká
+
+Stav: zapísané, čaká na pokyn. Hlásené 25. 12. 2026 v Dead Air. Podľa používateľa sú misie samy osebe dosť jednoduché a priebežné opravy im berú zvyšok náročnosti.
+
+Čo v tejto misii vracia pancier, spolu ho má Condor so základnou výbavou 375 bodov:
+
+| Zdroj | Koľko | Kedy |
+| --- | --- | --- |
+| tím na palube (`tend` v `src/sim/crew.ts`) | 2,2 bodu za sekundu, spolu 170 | po 1,5 s státia, aj počas boja |
+| koniec úlohy (`mend: 0.3`) | 30 % každej časti, päťkrát | sám od seba |
+| dva opravárenské panely | po 120 bodov | pri paneli, raz |
+
+- Tím sám vráti 45 % panciera Condoru, zmerané asi za 80 s státia. Potom mu materiál dôjde a neopravuje, hra to však nepovie.
+- Opravy po úlohách dajú spolu až 150 % panciera, teda oveľa viac než tím. Zhora ich obmedzuje len plný pancier.
+- Opravuje sa len pancier. Zničené časti ostanú zničené.
+- Tím je v siedmich misiách: Dust Line, High Water, Crucible a všetky štyri na Verdigrise.
+
+Návrh:
+- Tím na palube prestane opravovať sám. Oprava bude rozkaz: mech zastaví, tím vystúpi a pracuje vonku, kde ho môžu zasiahnuť. Pod paľbou prestane.
+- Materiálu bude menej, asi 90 bodov na misiu, a zvyšok bude vidno pri tíme.
+- Oprava po úlohe v Dead Air klesne z 30 % na 10 %, alebo zmizne a ostanú len panely na mape. Bez toho zmena tímu veľa neurobí.
+- Na Easy ponechať dnešný stav.
+
+Riziko: slabšie opravy samy urobia misiu dlhšou a opatrnejšou, nie napínavejšou, ak nepriatelia ďalej ubližujú na 20 %. Preto spolu s hlásením 21 a až potom merať, či sa misia dá dohrať. Automatický pilot v testoch státie s tímom využíva (`tests/helpers.ts`).
+
+Patrí do oblasti mechaník (`crew.ts`) a kampane (`mend`).
 
 ## Zhodnotenie misie, 23. 12. 2026
 
