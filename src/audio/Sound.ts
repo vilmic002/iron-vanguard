@@ -1,3 +1,4 @@
+import { buttonNames } from '../input/layout';
 import type { Battle, BattleEvent } from '../sim/battle';
 import type { MechState } from '../sim/mech';
 import { alive, sectionAlive } from '../sim/unit';
@@ -252,6 +253,8 @@ export class Sound {
   /** Say a line: recorded in English, by the voice of the device in Slovak if it has one. */
   say(text: string, speaker: Speaker = 'computer', important = speaker !== 'computer'): void {
     if (!this.voiceOn || !this.running) return;
+    // The recordings call the buttons as on an Xbox controller; with another one such lines are only shown.
+    if (buttonNames(text) !== text) return;
     if (getLanguage() === 'sk' && 'speechSynthesis' in window) {
       const voices = speechSynthesis.getVoices();
       const voice = voices.find((v) => v.lang.startsWith('sk')) ?? voices.find((v) => v.lang.startsWith('cs'));

@@ -822,7 +822,7 @@ export class Hud {
     this.text(name, x, y - 14, 13, AMBER, 'center', true);
     this.text(text, x, y + 3, 9, PALE, 'center');
     this.text('USE IT WITH D-PAD ↓', x, y + 20, 9, GREEN, 'center', true);
-    if (!usesRightBumper()) this.text(`VIEW ${t('CAMERA')}`, x, h - this.inset.bottom - 8, 9, PALE, 'center');
+    if (!usesRightBumper()) this.text('VIEW CAMERA', x, h - this.inset.bottom - 8, 9, PALE, 'center');
   }
 
   /** Goals of the mission, and below them the wingman. */

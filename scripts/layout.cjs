@@ -1,7 +1,7 @@
 // Checks that every page of the menus fits on the screen without scrolling and that the D-pad reaches every control.
-// Needs Playwright with Chromium. Run `npx vite --mode e2e --port 5199`, then `node scripts/layout.cjs [width height side bottom]`.
+// Needs Playwright with Chromium. Run `npx vite --mode e2e --port 5199`, then `node scripts/layout.cjs [width height side bottom pad]`; pad 1 is the DualSense Edge.
 const { chromium } = require('playwright');
-const [w = 874, h = 402, side = 62, bottom = 21] = process.argv.slice(2).map(Number);
+const [w = 874, h = 402, side = 62, bottom = 21, pad = 0] = process.argv.slice(2).map(Number);
 
 (async () => {
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -15,6 +15,7 @@ const [w = 874, h = 402, side = 62, bottom = 21] = process.argv.slice(2).map(Num
   await page.waitForFunction(() => window.game?.());
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(1000);
+  await page.evaluate((pad) => ((game().settings.pad = pad), game().menus.host.store()), pad);
   const found = await page.evaluate(() => {
     const { menus, save } = game();
     const { root } = menus;

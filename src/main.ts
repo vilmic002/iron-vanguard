@@ -1,5 +1,5 @@
 import './ui/style.css';
-import { setButton, setRightBumper } from './input/layout';
+import { PADS, setButton, setPad, setRightBumper } from './input/layout';
 import { SET_NAMES } from './sim/sets';
 import { TOOLS, isSupport, supportsOf, toolsOf, type ToolId } from './sim/tools';
 import { pointed } from './ui/wheel';
@@ -166,6 +166,8 @@ function applySettings(): void {
   input.sensitivity = SENSITIVITIES[settings.sensitivity]!;
   input.invert = settings.invert;
   setRightBumper(settings.rightBumper);
+  setPad(settings.pad);
+  document.documentElement.classList.toggle('edge', settings.pad === 1);
   input.vibration = settings.vibration;
   if (session) session.battle.assist = settings.assist;
   sound.musicOn = settings.music;
@@ -301,7 +303,7 @@ function report(): string {
     `Steady: ${steady.fps.toFixed(1)} fps, 1% low ${steady.low.toFixed(1)} (last ${steady.seconds.toFixed(0)} s at ${Math.round(share() * 100)} %)`,
     `Scene: ${drawn.calls} draw calls, ${drawn.triangles} triangles, ${canvas.width}×${canvas.height}${settings.crt ? ', CRT' : ''}`,
     `Screen: ${screen.width}×${screen.height}, window ${innerWidth}×${innerHeight}`,
-    `Controller: ${pad ? `${pad.id}, mapping ${pad.mapping || 'non-standard'}, ${pad.buttons.length} buttons, axes ${pad.axes.map((v) => v.toFixed(1)).join(' ')}` : 'not connected'}, pressed so far: ${[...input.seen].sort((x, y) => x - y).join(' ') || 'none'}`,
+    `Controller: ${pad ? `${pad.id}, mapping ${pad.mapping || 'non-standard'}, ${pad.buttons.length} buttons, axes ${pad.axes.map((v) => v.toFixed(1)).join(' ')}` : 'not connected'}, pressed so far: ${[...input.seen].sort((x, y) => x - y).join(' ') || 'none'}, chosen: ${PADS[settings.pad]}`,
     ...(tested ? ['Performance test:', ...lines(tested)] : []),
     `Sound: ${sound.running ? 'running' : 'not running'}`,
     ...(history.length ? history.slice(-8) : ['No finished mission yet']),

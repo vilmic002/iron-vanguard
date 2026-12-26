@@ -1,6 +1,9 @@
 import type { Language } from '../i18n';
+import { PADS } from '../input/layout';
 
 export interface Settings {
+  /** Index into PADS */
+  pad: number;
   /** Index into SENSITIVITIES */
   sensitivity: number;
   invert: boolean;
@@ -33,7 +36,7 @@ export const QUALITIES = ['Automatic', 'Full', 'Reduced'] as const;
 
 export const COMPUTERS = 4;
 
-export const DEFAULTS: Settings = { sensitivity: 3, invert: false, rightBumper: true, assist: 1, vibration: true, music: true, voice: true, computer: 0, language: 'en', crt: false, fps: true, hints: true, ownReticle: false, intro: true, quality: 0 };
+export const DEFAULTS: Settings = { pad: 0, sensitivity: 3, invert: false, rightBumper: true, assist: 1, vibration: true, music: true, voice: true, computer: 0, language: 'en', crt: false, fps: true, hints: true, ownReticle: false, intro: true, quality: 0 };
 
 export function parseSettings(text: string | null): Settings {
   const s = { ...DEFAULTS };
@@ -48,6 +51,7 @@ export function parseSettings(text: string | null): Settings {
   if (SENSITIVITIES[s.sensitivity] === undefined) s.sensitivity = DEFAULTS.sensitivity;
   // Slovak is on hold and cannot be chosen; its texts stay in i18n.ts.
   s.language = 'en';
+  if (PADS[s.pad] === undefined) s.pad = DEFAULTS.pad;
   if (ASSISTS[s.assist] === undefined) s.assist = DEFAULTS.assist;
   if (QUALITIES[s.quality] === undefined) s.quality = DEFAULTS.quality;
   if (!Number.isInteger(s.computer) || s.computer < 0 || s.computer >= COMPUTERS) s.computer = DEFAULTS.computer;

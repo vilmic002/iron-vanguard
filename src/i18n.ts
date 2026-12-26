@@ -1,3 +1,5 @@
+import { buttonNames } from './input/layout';
+
 /** The game is written in English; Slovak is looked up by the English text. */
 export type Language = 'en' | 'sk';
 
@@ -7,9 +9,9 @@ export const setLanguage = (l: Language): void => {
 };
 export const getLanguage = (): Language => language;
 
-/** Text in the chosen language, with {0}, {1}… filled in. */
+/** Text in the chosen language and with the button names of the chosen controller, with {0}, {1}… filled in. */
 export function t(text: string, ...values: (string | number)[]): string {
-  const s = language === 'sk' ? (SLOVAK[text] ?? text) : text;
+  const s = buttonNames(language === 'sk' ? (SLOVAK[text] ?? text) : text);
   return values.length ? s.replace(/\{(\d)\}/g, (_, i) => String(values[Number(i)])) : s;
 }
 

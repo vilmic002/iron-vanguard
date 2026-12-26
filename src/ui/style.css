@@ -48,6 +48,7 @@ strong { color: #ff8a70; font-weight: 600; }
 button { font: inherit; letter-spacing: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; text-align: left; -webkit-tap-highlight-color: transparent; }
 kbd { display: inline-block; font: 700 11px/16px var(--font, sans-serif); min-width: 18px; padding: 0 4px; text-align: center; border-radius: 8px; background: #dfe8e2; color: #0c1510; letter-spacing: 0; }
 kbd.kA { background: #8ad36a; } kbd.kB { background: #ec7a62; } kbd.kX { background: #6db4ee; } kbd.kY { background: #f0c850; } kbd.none { background: #d8402c; color: #fff; }
+.edge kbd.kA { background: #7fb0ee; } .edge kbd.kB { background: #f07a72; } .edge kbd.kX { background: #e79ad0; } .edge kbd.kY { background: #5fd0b0; }
 
 /* Frame that all pages share */
 .tabs { position: absolute; inset: 0 0 auto; height: 30px; display: flex; align-items: center; gap: 2px; border-bottom: 1px solid var(--line); }

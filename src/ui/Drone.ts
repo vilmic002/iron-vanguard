@@ -111,7 +111,7 @@ export class Drone {
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       c.fillStyle = '#0a1410';
-      c.fillText(key, at + box / 2, 0);
+      c.fillText(t(key), at + box / 2, 0);
       this.pen.text(what, at + box + 5, 0, size, '#fff');
       at += widths[i]!;
     });

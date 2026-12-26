@@ -44,4 +44,6 @@ Zvuky, hlasy a hudba sú nahrávky v `src/audio`, vytvárajú ich `scripts/sound
 | Wingman: útoč, za mnou, stoj, voľne | D-pad ↑ ↓ ← → | 1 2 3 4 |
 | Pauza | Menu | Esc |
 
+Názvy tlačidiel a obrázok ovládania sa prepínajú v Settings → Controller → Buttons: Xbox alebo PS5 Edge (DualSense Edge). Pri PS5 Edge otvára mapu aj touchpad, ak ho prehliadač hlási. Zadné tlačidlá sa nastavujú v profile ovládača.
+
 Ak pravé horné tlačidlo RB nefunguje, vypni ho (Settings → Right bumper). Sady a kruh potom ovláda Y; zariadenie a kamera sú v otvorenom kruhu na X a View.

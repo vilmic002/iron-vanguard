@@ -16,7 +16,7 @@ import { AREAS, CAMPAIGN_IDS, MISSIONS, MISSION_IDS, THREATS, createArena, type 
 import { MAX_PRESETS, NAME_LENGTH, cleanName, freeName, fromPreset, presetNamed, presetsOf, storePreset } from '../sim/presets';
 import { SEATS, SQUAD_GEAR, SQUAD_MODULES, companions, going, loadoutOf, memberLoadout, pressure, resize, seats, type Member } from '../sim/squad';
 import { Btn } from '../input/gamepad';
-import { GROUP_ORDER, TRIGGERS, groupLabel, setLabel } from '../input/layout';
+import { GROUP_ORDER, PADS, TRIGGERS, groupLabel, setLabel } from '../input/layout';
 import { GROUPS, SET_NAMES, assign, buttonOf, inside, lead, placesOf, slotOf, together, unused, type Group } from '../sim/sets';
 import { stamp, type Chapter } from '../sim/journal';
 import { chart } from './chart';
@@ -419,13 +419,13 @@ export class Menus {
     const order = [Btn.B, Btn.Menu, Btn.View, Btn.X, Btn.Y] as number[];
     const items = list.filter((x) => x !== null).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([button, label, press, kind]) => {
       this.actions.push({ button, press });
-      return `<button class="key ${kind ?? ''}" data-a="${this.actions.length - 1}"><kbd class="k${KEYS[button]}">${KEYS[button]}</kbd>${t(label)}</button>`;
+      return `<button class="key ${kind ?? ''}" data-a="${this.actions.length - 1}"><kbd class="k${KEYS[button]}">${t(KEYS[button]!)}</kbd>${t(label)}</button>`;
     });
-    return `<div class="keys">${items.join('')}${confirm ? '<button class="key main" data-a="ok"><kbd class="kA">A</kbd><span class="does"></span></button>' : ''}</div>`;
+    return `<div class="keys">${items.join('')}${confirm ? `<button class="key main" data-a="ok"><kbd class="kA">${t('A')}</kbd><span class="does"></span></button>` : ''}</div>`;
   }
 
   private tabs(active: Page): string {
-    return `<div class="tabs"><kbd>LB</kbd>${TABS.map(([page, name], i) => `<button class="tab ${page === active ? 'active' : ''}" data-t="${i}">${t(name)}</button>`).join('')}<kbd>RB</kbd><span>${money(this.host.save.credits)}</span></div>`;
+    return `<div class="tabs"><kbd>${t('LB')}</kbd>${TABS.map(([page, name], i) => `<button class="tab ${page === active ? 'active' : ''}" data-t="${i}">${t(name)}</button>`).join('')}<kbd>${t('RB')}</kbd><span>${money(this.host.save.credits)}</span></div>`;
   }
 
   /** Row whose value changes with left and right. */
@@ -773,7 +773,7 @@ export class Menus {
           : `data-c="${this.add({ slot: at, gentle: true, does: id ? 'Change weapon' : 'Choose weapon', press: () => this.pick(at), info: () => about(h, at) })}"`;
         const keys = !id || !mine ? '' : missing.includes(gun) ? '<kbd class="none">?</kbd>' : sets.map((s) => {
           const g = buttonOf(s, gun);
-          return `<kbd class="${g ? '' : 'no'}">${g ? groupLabel(g) : ''}</kbd>`;
+          return `<kbd class="${g ? '' : 'no'}">${g ? t(groupLabel(g)) : ''}</kbd>`;
         }).join('');
         return `<div class="bay ${h.type}" data-slot="${at}" ${tie}><span class="art">${id ? block(id) : room(roomAt(h, weapons, at))}</span><em>${keys}</em></div>`;
       }).join('')}</div>`).join('');
@@ -787,7 +787,7 @@ export class Menus {
       const slot = set[g];
       const id = slot ? weapons[slot] : null;
       // With a finger the waiting weapon goes where one taps.
-      return `<button class="trigger ${id ? '' : 'idle'}" data-slot="${slot ?? ''}" data-a="${this.touch(() => ((this.side = side), this.map(TRIGGERS[g - 1]!)))}"><kbd>${groupLabel(g)}</kbd>${id ? label(l, slot!) : '—'}</button>`;
+      return `<button class="trigger ${id ? '' : 'idle'}" data-slot="${slot ?? ''}" data-a="${this.touch(() => ((this.side = side), this.map(TRIGGERS[g - 1]!)))}"><kbd>${t(groupLabel(g))}</kbd>${id ? label(l, slot!) : '—'}</button>`;
     }).join('')}</div>`).join('')}</div>` : '';
     const keys = this.shelf ? this.shelfKeys() : picking ? this.keys([[Btn.B, 'Cancel', () => this.back()]])
       // While a weapon waits for its button, B is one of those buttons.
@@ -986,7 +986,7 @@ export class Menus {
     const sockets = (label: string, n: number, list: readonly (ModuleId | GearId)[], from: Record<string, { name: string; tons: number; text: string }>, tool: boolean) =>
       `<div class="sockets"><h4>${t(label)}<small>${list.length} / ${n}</small></h4>${Array.from({ length: n }, (_, i) => {
         const id = list[i];
-        const control = this.add({ press: () => this.pick(i, tool), does: id ? 'Change' : 'Choose', info: () => (id ? `<b>${t(from[id]!.name)}</b> · ${t(from[id]!.text)}` : tool && mine ? t('In battle: hold {0} for the tool wheel, D-pad ↓ uses the tool', setLabel()) : t('Room for one more')) });
+        const control = this.add({ press: () => this.pick(i, tool), does: id ? 'Change' : 'Choose', info: () => (id ? `<b>${t(from[id]!.name)}</b> · ${t(from[id]!.text)}` : tool && mine ? t('In battle: hold {0} for the tool wheel, D-pad ↓ uses the tool', t(setLabel())) : t('Room for one more')) });
         return `<div class="socket ${tool ? 'device' : 'module'} ${id ? '' : 'empty'}" data-c="${control}">${id ? icon(id) : ''}<b>${id ? t(from[id]!.name) : t('empty')}</b><small>${id ? `${from[id]!.tons} t` : ''}</small></div>`;
       }).join('')}</div>`;
     const bad = problems(l)[0];
@@ -1058,7 +1058,8 @@ export class Menus {
       + set('Reticle', s.ownReticle ? 'Individual' : 'Default', () => (s.ownReticle = !s.ownReticle), s.ownReticle ? 'Shape and colour by mech' : 'The same in every mech')
       + flag('fps', 'Show fps', 'Frames per second in the corner of the display') + flag('hints', 'D-pad help', 'What the D-pad does, on the display in battle')
       + flag('intro', 'Opening scenes', 'Flight over the battlefield and the landing before a mission') + flag('crt', 'Old monitor', 'Scanlines and rounded glass');
-    const control = set('Aim speed', `${s.sensitivity + 1} / ${SENSITIVITIES.length}`, (by) => (s.sensitivity = Math.max(0, Math.min(SENSITIVITIES.length - 1, s.sensitivity + by))), 'How fast the right stick turns the torso')
+    const control = set('Buttons', PADS[s.pad]!, (by) => (s.pad = cycle(s.pad, by, PADS.length)), 'Button names and the picture of the controls: Xbox controller or DualSense Edge')
+      + set('Aim speed', `${s.sensitivity + 1} / ${SENSITIVITIES.length}`, (by) => (s.sensitivity = Math.max(0, Math.min(SENSITIVITIES.length - 1, s.sensitivity + by))), 'How fast the right stick turns the torso')
       + set('Aim assist', ASSISTS[s.assist]!, (by) => (s.assist = cycle(s.assist, by, ASSISTS.length)), 'Slows the reticle down over an enemy and pulls it closer')
       + set('Weapon sets', s.rightBumper ? 'RB' : 'Y', () => (s.rightBumper = !s.rightBumper), 'Button that switches between close and long range weapons. Choose Y if RB does not work on your controller.')
       + flag('invert', 'Inverted aim', 'Pushing the right stick up looks down') + flag('vibration', 'Vibration', 'Not every phone passes it on to the controller');

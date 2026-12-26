@@ -10,6 +10,8 @@ export const BUTTON_NAMES = [
 export const Btn = {
   A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7,
   View: 8, Menu: 9, L3: 10, R3: 11, Up: 12, Down: 13, Left: 14, Right: 15, Home: 16,
+  /** Pressing the touchpad of a PlayStation controller; not every browser passes it on. */
+  Pad: 17,
 } as const;
 
 export interface PadLike {

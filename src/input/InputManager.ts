@@ -1,7 +1,7 @@
 import type { PlayerInput } from '../sim/battle';
 import type { MechControls } from '../sim/mech';
 import { Btn, aimCurve, applyDeadzone, depth, isDown } from './gamepad';
-import { TRIGGERS, setButton } from './layout';
+import { TRIGGERS, setButton, usesEdge } from './layout';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 
@@ -121,6 +121,11 @@ export class InputManager {
         if (down.has(i)) continue;
         if (start >= 0) tapped.add(i);
         this.since.delete(i);
+      }
+      // The touchpad opens and closes the map at once, without the long press on Create.
+      if (usesEdge() && pressed.has(Btn.Pad)) {
+        pressed.add(Btn.View);
+        held.add(Btn.View);
       }
       this.previous = down;
       for (const b of down) this.seen.add(b);

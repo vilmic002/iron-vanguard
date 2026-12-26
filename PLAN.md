@@ -34,6 +34,7 @@
 - Úvodná scénka: spôsob príletu do misie `ARRIVALS` v `src/gfx/cinema.ts` (vznášanie, zhodenie za letu, špirála, pád z výšky), loď `src/gfx/Dropship.ts`
 - Modely mechov a vozidiel: `src/gfx/mechShapes.ts`; zbrane na nich `src/gfx/weaponShapes.ts`. Každá zbraň má vlastný predok (`GUNS`, `front`), raketnice jedného slotu sedia v spoločnej skrini, vysokej podľa ich počtu (`rackShape`) a hlavne na rukách Condora v kryte (`cuff`, šírku určuje `CUFFS`). Hlavne, ktoré sa točia a žeravejú (`barrels`), kreslí a otáča `UnitModel`; zapne ich `spin` v tabuľke zbraní. Kde ktorá zbraň v slote sedí, počíta `fitted` v `src/sim/loadout.ts`, lebo odtiaľ letia aj strely
 - Kabíny: tvar okna, stien, palubovky a trupu `src/gfx/cabins.ts`; miesta obrazoviek, farby a štýl HUD (`trim`) `CABINS` v `src/gfx/layouts.ts`; kresba podľa štýlu `panel`, `compass` a `sight` v `src/ui/Hud.ts`. Čo je v pohľade ďalej než 0,92 od stredu, na iPhone nevidno
+- Ovládače (Xbox, DualSense Edge): názvy tlačidiel `buttonNames` v `src/input/layout.ts`, obrázok `src/ui/controller.ts`. Texty píš s názvami Xboxu, `t()` ich premenuje. Nahovorená veta, ktorá menuje tlačidlo, sa pri DualSense len zobrazí
 - Farby a svetlo prostredí: `src/gfx/biomes.ts`; zvuk zbraní: `src/audio/Sound.ts` (`shot`)
 
 ## Vetvy

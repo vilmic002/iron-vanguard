@@ -1,23 +1,26 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { InputManager } from '../src/input/InputManager';
 import { Btn } from '../src/input/gamepad';
-import { GROUP_ORDER, groupLabel, setRightBumper } from '../src/input/layout';
+import { GROUP_ORDER, groupLabel, setPad, setRightBumper } from '../src/input/layout';
 import { newSave, parseSave } from '../src/sim/campaign';
 import { CHASSIS_IDS } from '../src/sim/chassis';
 import { defaultLoadout, playerLoadout } from '../src/sim/loadout';
 import { assign, defaultSets, place, unused } from '../src/sim/sets';
 import { NO_INPUT } from '../src/sim/battle';
 import { pointed, spoke } from '../src/ui/wheel';
+import { parseSettings } from '../src/ui/settings';
+import { t } from '../src/i18n';
 import { missionBattle, run } from './helpers';
 
 afterEach(() => {
   setRightBumper(false);
+  setPad(0);
   vi.unstubAllGlobals();
 });
 
-function controller() {
+function controller(count = 17) {
   const down = new Set<number>();
-  vi.stubGlobal('navigator', { getGamepads: () => [{ index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down.has(i), value: 0 })) }] });
+  vi.stubGlobal('navigator', { getGamepads: () => [{ index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: count }, (_, i) => ({ pressed: down.has(i), value: 0 })) }] });
   const input = new InputManager({ addEventListener() {} } as unknown as Window);
   input.poll(0);
   return { down, input };
@@ -143,4 +146,32 @@ it('a button fires only its weapon of the present set', () => {
   b.switchSet();
   expect(fired()).toEqual(['LASER L']);
   expect(b.player.mounts.filter((m) => m.cooldown > 0).length).toBe(2);
+});
+
+it('a DualSense Edge has its own button names, and ordinary words stay', () => {
+  setPad(1);
+  expect(t('Press RT, LT, LB or B for {0}', 'X')).toBe('Press R2, L2, L1 or ○ for X');
+  expect(['A', 'View', 'MENU', 'LB RB', 'X: select a target', 'Press A again to buy it', 'A / tap: skip', 'The battle waits. View or B closes the map', 'Hold View for the list'].map((s) => t(s)))
+    .toEqual(['✕', 'Create', 'OPTIONS', 'L1 R1', '□: select a target', 'Press ✕ again to buy it', '✕ / tap: skip', 'The battle waits. Create or ○ closes the map', 'Hold Create for the list']);
+  for (const s of ['A Colossus guards it.', 'View from above', 'D-PAD ↓', 'A STORM IS COMING', 'LASER L', 'R3 · MANUAL']) expect(t(s)).toBe(s);
+  setPad(0);
+  expect(t('Press RT, LT, LB or B for {0}', 'X')).toBe('Press RT, LT, LB or B for X');
+});
+
+it('the touchpad opens the map at once, only with a DualSense Edge', () => {
+  const { down, input } = controller(18);
+  down.add(Btn.Pad);
+  expect(input.poll(10).held.has(Btn.View)).toBe(false);
+  down.clear();
+  input.poll(20);
+  setPad(1);
+  down.add(Btn.Pad);
+  expect(input.poll(30).held.has(Btn.View)).toBe(true);
+  expect(input.poll(40).held.has(Btn.View)).toBe(false);
+});
+
+it('the chosen controller is kept, a broken choice is not', () => {
+  expect(parseSettings('{"pad":1}').pad).toBe(1);
+  expect(parseSettings('{"pad":7}').pad).toBe(0);
+  expect(parseSettings(null).pad).toBe(0);
 });
